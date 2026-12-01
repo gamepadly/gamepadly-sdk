@@ -941,8 +941,9 @@ export class ThreeLayerAudioEngine {
   public createContinuous(preset: ContinuousPreset): ContinuousHapticHandle {
     let stopped = false;
 
-    // Optional DualSense continuous bed
+    // Optional DualSense continuous bed (lazily bound so handles created before 4ch connect still activate)
     let dsNodes: {
+      ctx: AudioContext;
       osc: OscillatorNode;
       noise?: AudioBufferSourceNode;
       filter: BiquadFilterNode;
@@ -952,84 +953,128 @@ export class ThreeLayerAudioEngine {
       spkGain: GainNode;
     } | null = null;
 
-    if (this.dsCtx && this.dsChGains.length >= 4) {
-      const ctx = this.dsCtx;
-      const osc = ctx.createOscillator();
-      const filter = ctx.createBiquadFilter();
-      const master = ctx.createGain();
-      const gL = ctx.createGain();
-      const gR = ctx.createGain();
-      const spkGain = ctx.createGain();
-      master.gain.value = 0.0001;
-      gL.gain.value = 0.7;
-      gR.gain.value = 0.7;
-      spkGain.gain.value = 0.0001;
+    // Optional PC ambient bed (lazily bound so handles created before user gesture audio unlock still activate)
+    let pcNodes: {
+      ctx: AudioContext;
+      osc: OscillatorNode;
+      gain: GainNode;
+      panner: StereoPannerNode;
+    } | null = null;
 
-      const baseCfg: Record<ContinuousPreset, { wave: OscillatorType; f: number; filtF: number; spk: number }> = {
-        ice:     { wave: 'triangle', f: 240, filtF: 310, spk: 0.25 },
-        metal:   { wave: 'sine',     f: 150, filtF: 180, spk: 0.35 },
-        gravel:  { wave: 'sawtooth', f: 82,  filtF: 150, spk: 0.2 },
-        grass:   { wave: 'sine',     f: 65,  filtF: 110, spk: 0.1 },
-        water:   { wave: 'sine',     f: 48,  filtF: 85,  spk: 0.18 },
-        engine:  { wave: 'sawtooth', f: 42,  filtF: 160, spk: 0.05 },
-        tension: { wave: 'sawtooth', f: 78,  filtF: 210, spk: 0.4 },
-      };
-      const c = baseCfg[preset];
-      osc.type = c.wave;
-      osc.frequency.value = c.f;
-      filter.type = 'lowpass';
-      filter.frequency.value = c.filtF;
+    const cleanupDsNodes = () => {
+      if (!dsNodes) return;
+      try {
+        dsNodes.osc.stop();
+        dsNodes.noise?.stop();
+        dsNodes.master.disconnect();
+        dsNodes.spkGain.disconnect();
+      } catch {
+        // ignore
+      }
+      dsNodes = null;
+    };
 
-      let noise: AudioBufferSourceNode | undefined;
-      if (this.dsNoiseBuffer && (preset === 'water' || preset === 'gravel' || preset === 'ice')) {
-        noise = ctx.createBufferSource();
-        noise.buffer = this.dsNoiseBuffer;
-        noise.loop = true;
-        const nGain = ctx.createGain();
-        nGain.gain.value = 0.45;
-        noise.connect(nGain);
-        nGain.connect(filter);
-        noise.start();
+    const cleanupPcNodes = () => {
+      if (!pcNodes) return;
+      try {
+        pcNodes.osc.stop();
+        pcNodes.gain.disconnect();
+      } catch {
+        // ignore
+      }
+      pcNodes = null;
+    };
+
+    const ensureNodes = () => {
+      if (stopped) return;
+      if (dsNodes && dsNodes.ctx !== this.dsCtx) {
+        cleanupDsNodes();
+      }
+      if (!dsNodes && this.dsCtx && this.dsChGains.length >= 4) {
+        const ctx = this.dsCtx;
+        const osc = ctx.createOscillator();
+        const filter = ctx.createBiquadFilter();
+        const master = ctx.createGain();
+        const gL = ctx.createGain();
+        const gR = ctx.createGain();
+        const spkGain = ctx.createGain();
+        master.gain.value = 0.0001;
+        gL.gain.value = 0.7;
+        gR.gain.value = 0.7;
+        spkGain.gain.value = 0.0001;
+
+        const baseCfg: Record<ContinuousPreset, { wave: OscillatorType; f: number; filtF: number; spk: number }> = {
+          ice:     { wave: 'triangle', f: 240, filtF: 310, spk: 0.25 },
+          metal:   { wave: 'sine',     f: 150, filtF: 180, spk: 0.35 },
+          gravel:  { wave: 'sawtooth', f: 82,  filtF: 150, spk: 0.2 },
+          grass:   { wave: 'sine',     f: 65,  filtF: 110, spk: 0.1 },
+          water:   { wave: 'sine',     f: 48,  filtF: 85,  spk: 0.18 },
+          engine:  { wave: 'sawtooth', f: 42,  filtF: 160, spk: 0.05 },
+          tension: { wave: 'sawtooth', f: 78,  filtF: 210, spk: 0.4 },
+        };
+        const c = baseCfg[preset];
+        osc.type = c.wave;
+        osc.frequency.value = c.f;
+        filter.type = 'lowpass';
+        filter.frequency.value = c.filtF;
+
+        let noise: AudioBufferSourceNode | undefined;
+        if (this.dsNoiseBuffer && (preset === 'water' || preset === 'gravel' || preset === 'ice')) {
+          noise = ctx.createBufferSource();
+          noise.buffer = this.dsNoiseBuffer;
+          noise.loop = true;
+          const nGain = ctx.createGain();
+          nGain.gain.value = 0.45;
+          noise.connect(nGain);
+          nGain.connect(filter);
+          noise.start();
+        }
+
+        osc.connect(filter);
+        filter.connect(master);
+        master.connect(gL);
+        master.connect(gR);
+        gL.connect(this.dsChGains[2]);
+        gR.connect(this.dsChGains[3]);
+        master.connect(spkGain);
+        spkGain.connect(this.dsChGains[0]);
+        spkGain.connect(this.dsChGains[1]);
+        spkGain.gain.value = c.spk;
+        osc.start();
+
+        dsNodes = { ctx, osc, noise, filter, master, gL, gR, spkGain };
       }
 
-      osc.connect(filter);
-      filter.connect(master);
-      master.connect(gL);
-      master.connect(gR);
-      gL.connect(this.dsChGains[2]);
-      gR.connect(this.dsChGains[3]);
-      master.connect(spkGain);
-      spkGain.connect(this.dsChGains[0]);
-      spkGain.connect(this.dsChGains[1]);
-      spkGain.gain.value = c.spk;
-      osc.start();
+      if (pcNodes && pcNodes.ctx !== this.pcCtx) {
+        cleanupPcNodes();
+      }
+      if (!pcNodes && this.pcCtx && this.pcMasterGain && (preset === 'engine' || preset === 'tension' || preset === 'water')) {
+        const ctx = this.pcCtx;
+        const osc = ctx.createOscillator();
+        osc.type = preset === 'water' ? 'sine' : 'triangle';
+        osc.frequency.value = preset === 'engine' ? 75 : preset === 'tension' ? 210 : 120;
+        const gain = ctx.createGain();
+        gain.gain.value = 0.0001;
+        const panner = ctx.createStereoPanner();
+        osc.connect(gain);
+        gain.connect(panner);
+        panner.connect(this.pcMasterGain);
+        osc.start();
+        pcNodes = { ctx, osc, gain, panner };
+      }
+    };
 
-      dsNodes = { osc, noise, filter, master, gL, gR, spkGain };
-    }
-
-    // Optional PC ambient bed (for water/engine/tension)
-    let pcNodes: { osc: OscillatorNode; gain: GainNode; panner: StereoPannerNode } | null = null;
-    if (this.pcCtx && this.pcMasterGain && (preset === 'engine' || preset === 'tension' || preset === 'water')) {
-      const ctx = this.pcCtx;
-      const osc = ctx.createOscillator();
-      osc.type = preset === 'water' ? 'sine' : 'triangle';
-      osc.frequency.value = preset === 'engine' ? 75 : preset === 'tension' ? 210 : 120;
-      const gain = ctx.createGain();
-      gain.gain.value = 0.0001;
-      const panner = ctx.createStereoPanner();
-      osc.connect(gain);
-      gain.connect(panner);
-      panner.connect(this.pcMasterGain);
-      osc.start();
-      pcNodes = { osc, gain, panner };
-    }
+    ensureNodes();
 
     const handle: ContinuousHapticHandle = {
       update: ({ intensity = 0, speed = 0.5, pan = 0, freqScale = 1 } = {}) => {
         if (stopped) return;
+        if (intensity > 0.005) {
+          ensureNodes();
+        }
         const amp = Math.max(0.0001, Math.min(1, intensity));
         const p = Math.max(-1, Math.min(1, pan));
-        if (dsNodes && this.dsCtx) {
+        if (dsNodes && this.dsCtx && dsNodes.ctx === this.dsCtx) {
           const now = this.dsCtx.currentTime;
           dsNodes.master.gain.setTargetAtTime(amp * 0.85, now, 0.025);
           dsNodes.gL.gain.setTargetAtTime(Math.cos(((p + 1) * Math.PI) / 4), now, 0.025);
@@ -1037,7 +1082,7 @@ export class ThreeLayerAudioEngine {
           const baseF = preset === 'tension' ? 68 + speed * 150 : preset === 'engine' ? 35 + speed * 95 : 85 + speed * 140;
           dsNodes.osc.frequency.setTargetAtTime(Math.max(25, baseF * freqScale), now, 0.03);
         }
-        if (pcNodes && this.pcCtx) {
+        if (pcNodes && this.pcCtx && pcNodes.ctx === this.pcCtx) {
           const now = this.pcCtx.currentTime;
           pcNodes.gain.gain.setTargetAtTime(amp * 0.22, now, 0.03);
           pcNodes.panner.pan.setTargetAtTime(p * 0.7, now, 0.03);
@@ -1049,20 +1094,8 @@ export class ThreeLayerAudioEngine {
         if (stopped) return;
         stopped = true;
         this.activeContinuous.delete(handle);
-        try {
-          if (dsNodes) {
-            dsNodes.osc.stop();
-            dsNodes.noise?.stop();
-            dsNodes.master.disconnect();
-            dsNodes.spkGain.disconnect();
-          }
-          if (pcNodes) {
-            pcNodes.osc.stop();
-            pcNodes.gain.disconnect();
-          }
-        } catch {
-          // ignore
-        }
+        cleanupDsNodes();
+        cleanupPcNodes();
       },
     };
 

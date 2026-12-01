@@ -74,6 +74,47 @@ describe('createActionTracker', () => {
 
     tracker.dispose();
   });
+
+  it('ignores synthesized keyboard_mouse fallback states and latches rapid press+release between ticks', () => {
+    const tracker = createActionTracker({
+      attachWindowListeners: false,
+      actions: {
+        prevPreset: ['l1', 'left'],
+        fire: ['r2', 'Space'],
+      },
+      axes: {
+        moveX: { stick: 'lx', negativeKeys: ['KeyA'], positiveKeys: ['KeyD'] },
+      },
+    });
+
+    const synthInput = createEmptyInput();
+    synthInput.source = 'keyboard_mouse';
+    synthInput.buttons.l1 = true;
+    synthInput.buttons.left = true;
+    synthInput.r2 = 1;
+    synthInput.lx = 1;
+
+    // Synthesized keyboard_mouse fields must NOT leak into controller bindings
+    tracker.update(synthInput, 100);
+    expect(tracker.isPressed('prevPreset')).toBe(false);
+    expect(tracker.isPressed('fire')).toBe(false);
+    expect(tracker.axis('moveX')).toBe(0);
+
+    // Rapid tap (down + up before next update) must still latch a rising edge!
+    tracker.setKeyDown('Space', true);
+    tracker.setKeyDown('Space', false);
+    tracker.update(synthInput, 116);
+    expect(tracker.justPressed('fire')).toBe(true);
+    expect(tracker.isPressed('fire')).toBe(true);
+
+    // Subsequent tick sees the release cleanly
+    tracker.update(synthInput, 132);
+    expect(tracker.justPressed('fire')).toBe(false);
+    expect(tracker.justReleased('fire')).toBe(true);
+    expect(tracker.isPressed('fire')).toBe(false);
+
+    tracker.dispose();
+  });
 });
 
 describe('createGamepadly (multi-player P1/P2, haptics routing, capabilities change & dispose)', () => {
@@ -209,5 +250,23 @@ describe('createGamepadly (multi-player P1/P2, haptics routing, capabilities cha
     hub.dispose();
     const stopPacket = sent.find((p) => p.reportId === 0x10)!;
     expect([...stopPacket.data.slice(1, 9)]).toEqual([0x00, 0x01, 0x40, 0x40, 0x00, 0x01, 0x40, 0x40]);
+  });
+
+  it('restores the latest steady lightbar color after flash() instead of a stale pre-flash color', () => {
+    vi.useFakeTimers();
+    const mgr = new DualSenseControllerManager();
+    const setLightbarSpy = vi.spyOn(mgr, 'setLightbar').mockResolvedValue(true);
+    const hub = createGamepadly({ hid: mgr, capabilityPollMs: 0, autoHotplug: false, autoEmergencyReset: false });
+
+    hub.active.lightbar.setColor(48, 209, 88); // green before flash
+    hub.active.lightbar.flash(255, 69, 58, 200); // red flash
+    hub.active.lightbar.setColor(10, 132, 255); // steady target changed to blue during flash
+
+    vi.advanceTimersByTime(220);
+    const lastCall = setLightbarSpy.mock.calls[setLightbarSpy.mock.calls.length - 1];
+    expect(lastCall?.slice(0, 3)).toEqual([10, 132, 255]);
+
+    hub.dispose();
+    vi.useRealTimers();
   });
 });

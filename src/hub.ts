@@ -280,6 +280,7 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
   const createPlayerHandle = (target: number | string | 'active'): PlayerHandle => {
     let lastLightbarColor: [number, number, number] = [23, 23, 23];
     let lastLightbarSentAt = 0;
+    let activeFlashTimer: ReturnType<typeof setTimeout> | null = null;
 
     const resolveTarget = (): { slotId: string | undefined; connected: boolean; isPrimary: boolean } => {
       if (target === 'active') {
@@ -456,7 +457,12 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
           ) {
             return;
           }
-          if (now - lastLightbarSentAt < 45) return;
+          if (activeFlashTimer !== null) {
+            // Remember latest desired steady color; the active flash callback will restore it.
+            lastLightbarColor = [rCol, gCol, bCol];
+            return;
+          }
+          if (now - lastLightbarSentAt < 30) return;
           lastLightbarSentAt = now;
           lastLightbarColor = [rCol, gCol, bCol];
           const r = resolveTarget();
@@ -464,15 +470,22 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
         },
         flash: (rCol, gCol, bCol, durationMs = 240) => {
           if (disposed) return;
-          const prev: [number, number, number] = [...lastLightbarColor];
+          if (activeFlashTimer !== null) {
+            clearTimeout(activeFlashTimer);
+            timers.delete(activeFlashTimer);
+            activeFlashTimer = null;
+          }
           const r = resolveTarget();
           hid.setLightbar(rCol, gCol, bCol, r.slotId).catch(() => {});
           const t = setTimeout(() => {
             timers.delete(t);
+            if (activeFlashTimer === t) activeFlashTimer = null;
             if (!disposed) {
-              hid.setLightbar(prev[0], prev[1], prev[2], r.slotId).catch(() => {});
+              const latest = lastLightbarColor;
+              hid.setLightbar(latest[0], latest[1], latest[2], r.slotId).catch(() => {});
             }
           }, durationMs);
+          activeFlashTimer = t;
           timers.add(t);
         },
       },
