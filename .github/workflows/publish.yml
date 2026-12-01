@@ -29,6 +29,15 @@ jobs:
       - name: Install
         run: pnpm install
 
+      - name: Verify tag matches package.json version
+        shell: bash
+        run: |
+          PKG_VER="v$(node -p "require('./package.json').version")"
+          if [ "${GITHUB_REF_NAME}" != "${PKG_VER}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match package.json version ${PKG_VER}"
+            exit 1
+          fi
+
       - name: Typecheck, Test & Build
         run: pnpm typecheck && pnpm test && pnpm build
 
