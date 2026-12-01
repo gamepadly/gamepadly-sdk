@@ -1,0 +1,593 @@
+import {
+  DualSenseControllerManager,
+  applyDeadzone,
+  type CapabilityId,
+  type CapabilityStatus,
+  type ControllerIdentity,
+  type ControllerSlotInfo,
+  type SwitchHdRumbleSpec,
+  type TriggerEffectSpec,
+  type UnifiedInputState,
+} from './hid/index.js';
+import {
+  TRIGGER_PRESETS,
+  type TactilePresetId,
+  type TriggerPresetId,
+} from './haptics/presets.js';
+import {
+  routeHapticPulse,
+  routeHapticSweep,
+  routeTactilePreset,
+  type ComboPresetId,
+  type ContinuousHapticHandle,
+  type ContinuousPreset,
+  type HapticAudioSink,
+  type HapticPulseSpec,
+  type HapticSweepSpec,
+  type ImpulseTriggerSpec,
+  type NoiseBurstSpec,
+  type ToneSpec,
+} from './haptics/router.js';
+import {
+  createActionTracker,
+  type ActionMapSpec,
+  type ActionTracker,
+} from './input/actions.js';
+
+export type HardwareTier =
+  | 'dualsense_full_4ch'
+  | 'dualsense_hid_only'
+  | 'switch_pro_hid'
+  | 'xbox_impulse'
+  | 'standard_gamepad'
+  | 'keyboard_mouse';
+
+export interface PlayerCapabilities {
+  slotId: string | null;
+  tier: HardwareTier;
+  identity: ControllerIdentity;
+  matrix: Record<CapabilityId, CapabilityStatus>;
+  has(cap: CapabilityId): boolean;
+  hasAdaptiveTriggers: boolean;
+  hasImpulseTriggers: boolean;
+  hasHdRumble: boolean;
+  hasDualRumble: boolean;
+  has4ChHaptics: boolean;
+  hasControllerSpeaker: boolean;
+  hasGyro: boolean;
+  hasTouchpad: boolean;
+}
+
+export interface PlayerHandle {
+  /** Resolves the current physical slot ID bound to this handle, or `null` if disconnected. */
+  getSlotId(): string | null;
+  getCapabilities(): PlayerCapabilities;
+
+  readonly input: {
+    getState(): UnifiedInputState;
+    applyDeadzone(value: number, threshold?: number): number;
+  };
+
+  readonly triggers: {
+    reset(): void;
+    setLeft(effect: TriggerEffectSpec): void;
+    setRight(effect: TriggerEffectSpec): void;
+    setBoth(left: TriggerEffectSpec, right: TriggerEffectSpec): void;
+    applyPreset(presetId: TriggerPresetId, side?: 'left' | 'right' | 'both'): void;
+    pulseImpulse(spec: ImpulseTriggerSpec): void;
+  };
+
+  readonly haptics: {
+    pulse(spec: HapticPulseSpec): void;
+    sweep(spec: HapticSweepSpec): void;
+    rumble(opts: { weak: number; strong: number; durationMs: number }): void;
+    hdRumble(spec: SwitchHdRumbleSpec): void;
+    hdSequence(steps: Array<SwitchHdRumbleSpec & { delayMs: number }>): void;
+    playPreset(presetId: TactilePresetId, opts?: { pan?: number; intensity?: number }): void;
+    createContinuous(preset: ContinuousPreset): ContinuousHapticHandle;
+    playComboPreset(presetId: ComboPresetId, pan?: number): void;
+    stop(): void;
+  };
+
+  readonly audio: {
+    playPcTone(spec: ToneSpec): void;
+    playPcNoise(opts: NoiseBurstSpec): void;
+    playControllerSpeakerTone(spec: ToneSpec): void;
+  };
+
+  readonly lightbar: {
+    setColor(r: number, g: number, b: number): void;
+    flash(r: number, g: number, b: number, durationMs?: number): void;
+  };
+
+  /** Creates a semantic Action Map tracker scoped to this hub's disposal lifecycle. */
+  createActions<TActions extends string = string, TAxes extends string = string>(
+    spec: ActionMapSpec<TActions, TAxes>
+  ): ActionTracker<TActions, TAxes>;
+}
+
+export interface GamepadlyHubOptions {
+  /** Reuse an existing controller manager (e.g. from a host app context). */
+  hid?: DualSenseControllerManager;
+  /** Optional 3-layer audio / 4ch Link engine (from `@gamepadly/sdk/link`). */
+  audio?: HapticAudioSink | null;
+  /** Automatically listen for WebHID hotplug & Gamepad API connect/disconnect events. Default true. */
+  autoHotplug?: boolean;
+  /** Automatically attach keyboard fallback on the underlying manager when owned. Default false. */
+  attachKeyboardFallback?: boolean;
+  /** Automatically reset triggers/rumble on `pagehide` / `beforeunload`. Default true. */
+  autoEmergencyReset?: boolean;
+  /** Poll interval (ms) for detecting Gamepad API capability changes. Default 250. Set 0 to disable. */
+  capabilityPollMs?: number;
+}
+
+export interface CapabilitiesChangeEvent {
+  slots: ControllerSlotInfo[];
+  active: PlayerCapabilities;
+}
+
+export interface GamepadlyHub {
+  readonly hid: DualSenseControllerManager;
+  /** Connects a DualSense / Switch Pro controller via browser WebHID picker (must be called in a user gesture). */
+  connectWebHID(): Promise<boolean>;
+  /** Re-attaches previously authorized WebHID controllers with zero prompts. */
+  reconnectAuthorized(): Promise<boolean>;
+  /** Attaches or detaches a 3-layer audio / Link engine at runtime. */
+  attachAudio(audio: HapticAudioSink | null): void;
+  /** Lists all deduplicated connected controllers (P1..P4). */
+  getSlots(): ControllerSlotInfo[];
+  /** Gets the currently active player handle (single-player convenience). */
+  get active(): PlayerHandle;
+  /**
+   * Returns a player handle by 0-based player index (`0` = P1, `1` = P2, ...) or explicit `slotId`.
+   * If `target` is omitted or `'active'`, follows the manager's active slot.
+   */
+  player(target?: number | string): PlayerHandle;
+  /** Subscribes to controller connect/disconnect, WebHID upgrade, slot switch, or 4ch audio changes. */
+  onCapabilitiesChange(listener: (event: CapabilitiesChangeEvent) => void): () => void;
+  /** Manually checks and emits capability changes if anything changed (useful in tests or custom loops). */
+  syncCapabilities(): void;
+  /** Stops all active haptics/rumble/continuous audio, resets triggers & lightbar, and frees listeners. */
+  dispose(): void;
+}
+
+const NOOP_CONTINUOUS: ContinuousHapticHandle = {
+  update() {},
+  stop() {},
+};
+
+function computeCapabilities(
+  hid: DualSenseControllerManager,
+  audio: HapticAudioSink | null,
+  slotId: string | undefined,
+  allow4ChAudio: boolean
+): PlayerCapabilities {
+  const has4Ch = allow4ChAudio && Boolean(audio && audio.dsMode !== 'none' && audio.dsMaxChannelCount >= 4);
+  const hasSpk = allow4ChAudio && Boolean(audio && audio.dsMode !== 'none');
+  const input = hid.getInputState(slotId);
+  const matrix = hid.getCapabilityMatrixForSlot(slotId, {
+    has4ChAudio: has4Ch,
+    hasControllerSpeaker: hasSpk,
+  });
+  const has = (cap: CapabilityId) => matrix[cap]?.availability === 'ready';
+
+  let tier: HardwareTier = 'keyboard_mouse';
+  if (has('adaptive_triggers') && has4Ch) tier = 'dualsense_full_4ch';
+  else if (has('adaptive_triggers')) tier = 'dualsense_hid_only';
+  else if (has('hd_rumble')) tier = 'switch_pro_hid';
+  else if (has('impulse_triggers')) tier = 'xbox_impulse';
+  else if (input.source === 'gamepad') tier = 'standard_gamepad';
+
+  return {
+    slotId: slotId ?? hid.getActiveSlotId(),
+    tier,
+    identity: input.identity,
+    matrix,
+    has,
+    hasAdaptiveTriggers: has('adaptive_triggers'),
+    hasImpulseTriggers: has('impulse_triggers'),
+    hasHdRumble: has('hd_rumble'),
+    hasDualRumble: has('dual_motor_rumble'),
+    has4ChHaptics: has4Ch,
+    hasControllerSpeaker: hasSpk,
+    hasGyro: has('gyro'),
+    hasTouchpad: has('touchpad'),
+  };
+}
+
+function buildCapabilitySignature(slots: ControllerSlotInfo[], active: PlayerCapabilities): string {
+  const slotSig = slots
+    .map((s) => `${s.id}:${s.source}:${s.identity.model}:${s.identity.transport}`)
+    .join(',');
+  return [
+    slotSig,
+    active.slotId ?? '',
+    active.tier,
+    active.hasAdaptiveTriggers ? 1 : 0,
+    active.hasImpulseTriggers ? 1 : 0,
+    active.hasHdRumble ? 1 : 0,
+    active.has4ChHaptics ? 1 : 0,
+    active.hasControllerSpeaker ? 1 : 0,
+    active.hasGyro ? 1 : 0,
+  ].join('|');
+}
+
+export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub {
+  const ownsHid = !options.hid;
+  const hid = options.hid ?? new DualSenseControllerManager();
+  let audio: HapticAudioSink | null = options.audio ?? null;
+  let disposed = false;
+
+  const continuousHandles = new Set<ContinuousHapticHandle>();
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  const trackers = new Set<ActionTracker<string, string>>();
+  const capListeners = new Set<(event: CapabilitiesChangeEvent) => void>();
+
+  if (options.autoHotplug !== false) {
+    hid.attachHidHotplug();
+  }
+  if (options.attachKeyboardFallback && ownsHid) {
+    hid.attachKeyboardFallback();
+  }
+
+  let lastCapSig = '';
+  const syncCapabilities = () => {
+    if (disposed) return;
+    const slots = hid.getConnectedControllers();
+    const active = computeCapabilities(hid, audio, undefined, true);
+    const nextSig = buildCapabilitySignature(slots, active);
+    if (nextSig === lastCapSig) return;
+    lastCapSig = nextSig;
+    for (const fn of capListeners) {
+      try {
+        fn({ slots, active });
+      } catch {
+        // isolate subscriber errors
+      }
+    }
+  };
+
+  // Seed initial signature so future diffs fire cleanly
+  lastCapSig = buildCapabilitySignature(
+    hid.getConnectedControllers(),
+    computeCapabilities(hid, audio, undefined, true)
+  );
+
+  const unsubHidStatus = hid.onStatusChange(() => {
+    syncCapabilities();
+  });
+
+  const onGamepadEvent = () => syncCapabilities();
+  const onPageHide = () => hid.emergencyReset();
+
+  if (typeof window !== 'undefined') {
+    if (options.autoHotplug !== false) {
+      window.addEventListener('gamepadconnected', onGamepadEvent);
+      window.addEventListener('gamepaddisconnected', onGamepadEvent);
+    }
+    if (options.autoEmergencyReset !== false) {
+      window.addEventListener('pagehide', onPageHide);
+      window.addEventListener('beforeunload', onPageHide);
+    }
+  }
+
+  let pollInterval: ReturnType<typeof setInterval> | null = null;
+  const pollMs = options.capabilityPollMs ?? 250;
+  if (pollMs > 0 && typeof setInterval !== 'undefined') {
+    pollInterval = setInterval(syncCapabilities, pollMs);
+  }
+
+  const createPlayerHandle = (target: number | string | 'active'): PlayerHandle => {
+    let lastLightbarColor: [number, number, number] = [23, 23, 23];
+    let lastLightbarSentAt = 0;
+
+    const resolveTarget = (): { slotId: string | undefined; connected: boolean; isPrimary: boolean } => {
+      if (target === 'active') {
+        return { slotId: undefined, connected: true, isPrimary: true };
+      }
+      if (typeof target === 'number') {
+        const slots = hid.getConnectedControllers();
+        const slot = slots[target];
+        if (!slot) return { slotId: `__unassigned_${target}`, connected: false, isPrimary: target === 0 };
+        const activeId = hid.getActiveSlotId();
+        return { slotId: slot.id, connected: true, isPrimary: slot.id === activeId || target === 0 };
+      }
+      const activeId = hid.getActiveSlotId();
+      return { slotId: target, connected: true, isPrimary: target === activeId };
+    };
+
+    const getRouteCtx = () => {
+      const r = resolveTarget();
+      return {
+        hid,
+        audio,
+        slotId: r.slotId,
+        allow4ChAudio: r.isPrimary,
+      };
+    };
+
+    return {
+      getSlotId() {
+        const r = resolveTarget();
+        if (r.slotId === undefined) return hid.getActiveSlotId();
+        return r.connected ? r.slotId : null;
+      },
+
+      getCapabilities() {
+        const r = resolveTarget();
+        return computeCapabilities(hid, audio, r.slotId, r.isPrimary);
+      },
+
+      input: {
+        getState: () => {
+          const r = resolveTarget();
+          return hid.getInputState(r.slotId);
+        },
+        applyDeadzone,
+      },
+
+      triggers: {
+        reset: () => {
+          if (disposed) return;
+          const r = resolveTarget();
+          hid.resetTriggers(r.slotId).catch(() => {});
+        },
+        setLeft: (effect) => {
+          if (disposed) return;
+          const r = resolveTarget();
+          hid.setTriggers(effect, undefined, r.slotId).catch(() => {});
+        },
+        setRight: (effect) => {
+          if (disposed) return;
+          const r = resolveTarget();
+          hid.setTriggers(undefined, effect, r.slotId).catch(() => {});
+        },
+        setBoth: (left, right) => {
+          if (disposed) return;
+          const r = resolveTarget();
+          hid.setTriggers(left, right, r.slotId).catch(() => {});
+        },
+        applyPreset: (presetId, side = 'both') => {
+          if (disposed) return;
+          const effect = TRIGGER_PRESETS[presetId];
+          if (!effect) return;
+          const r = resolveTarget();
+          if (side === 'left') hid.setTriggers(effect, undefined, r.slotId).catch(() => {});
+          else if (side === 'right') hid.setTriggers(undefined, effect, r.slotId).catch(() => {});
+          else hid.setTriggers(effect, effect, r.slotId).catch(() => {});
+        },
+        pulseImpulse: (spec) => {
+          if (disposed) return;
+          const r = resolveTarget();
+          void hid.playTriggerRumble(
+            spec.left ?? 0,
+            spec.right ?? 0,
+            spec.durationMs ?? 80,
+            spec.weakGrip ?? 0,
+            spec.strongGrip ?? 0,
+            r.slotId
+          );
+        },
+      },
+
+      haptics: {
+        pulse: (spec) => {
+          if (disposed) return;
+          routeHapticPulse(getRouteCtx(), spec);
+        },
+        sweep: (spec) => {
+          if (disposed) return;
+          routeHapticSweep(getRouteCtx(), spec);
+        },
+        rumble: (opts) => {
+          if (disposed) return;
+          const r = resolveTarget();
+          hid.triggerGamepadRumbleFallback(opts.weak, opts.strong, opts.durationMs, r.slotId);
+        },
+        hdRumble: (spec) => {
+          if (disposed) return;
+          const r = resolveTarget();
+          void hid.playSwitchHdRumble(spec, r.slotId);
+        },
+        hdSequence: (steps) => {
+          if (disposed) return;
+          const r = resolveTarget();
+          void hid.playSwitchHdRumbleSequence(steps, r.slotId);
+        },
+        playPreset: (presetId, opts) => {
+          if (disposed) return;
+          routeTactilePreset(getRouteCtx(), presetId, opts);
+        },
+        createContinuous: (preset) => {
+          if (disposed || !audio) return NOOP_CONTINUOUS;
+          const handle = audio.createContinuous(preset);
+          continuousHandles.add(handle);
+          return {
+            update: (p) => {
+              if (!disposed) handle.update(p);
+            },
+            stop: () => {
+              continuousHandles.delete(handle);
+              handle.stop();
+            },
+          };
+        },
+        playComboPreset: (presetId, pan = 0) => {
+          if (disposed) return;
+          const r = resolveTarget();
+          audio?.playComboPreset(presetId, pan);
+          if (!audio || !r.isPrimary || audio.dsMode === 'none' || audio.dsMaxChannelCount < 4) {
+            const strong = presetId === 'shotgun' || presetId === 'thunder' ? 0.85 : 0.4;
+            const dur = presetId === 'ratchet_tick' ? 30 : 120;
+            routeHapticPulse(getRouteCtx(), {
+              pan,
+              freqHz: presetId === 'ratchet_tick' ? 190 : 95,
+              durationMs: dur,
+              intensity: strong,
+            });
+          }
+        },
+        stop: () => {
+          const r = resolveTarget();
+          hid.stopGamepadRumble(r.slotId);
+        },
+      },
+
+      audio: {
+        playPcTone: (spec) => {
+          if (!disposed) audio?.playPcTone(spec);
+        },
+        playPcNoise: (noiseOpts) => {
+          if (!disposed) audio?.playPcNoiseBurst(noiseOpts);
+        },
+        playControllerSpeakerTone: (spec) => {
+          if (!disposed) audio?.playControllerSpeakerTone(spec);
+        },
+      },
+
+      lightbar: {
+        setColor: (rCol, gCol, bCol) => {
+          if (disposed) return;
+          const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+          if (
+            lastLightbarColor[0] === rCol &&
+            lastLightbarColor[1] === gCol &&
+            lastLightbarColor[2] === bCol
+          ) {
+            return;
+          }
+          if (now - lastLightbarSentAt < 45) return;
+          lastLightbarSentAt = now;
+          lastLightbarColor = [rCol, gCol, bCol];
+          const r = resolveTarget();
+          hid.setLightbar(rCol, gCol, bCol, r.slotId).catch(() => {});
+        },
+        flash: (rCol, gCol, bCol, durationMs = 240) => {
+          if (disposed) return;
+          const prev: [number, number, number] = [...lastLightbarColor];
+          const r = resolveTarget();
+          hid.setLightbar(rCol, gCol, bCol, r.slotId).catch(() => {});
+          const t = setTimeout(() => {
+            timers.delete(t);
+            if (!disposed) {
+              hid.setLightbar(prev[0], prev[1], prev[2], r.slotId).catch(() => {});
+            }
+          }, durationMs);
+          timers.add(t);
+        },
+      },
+
+      createActions<TActions extends string = string, TAxes extends string = string>(
+        spec: ActionMapSpec<TActions, TAxes>
+      ) {
+        const tracker = createActionTracker(spec);
+        trackers.add(tracker as ActionTracker<string, string>);
+        return {
+          ...tracker,
+          dispose() {
+            trackers.delete(tracker as ActionTracker<string, string>);
+            tracker.dispose();
+          },
+        };
+      },
+    };
+  };
+
+  const activePlayer = createPlayerHandle('active');
+
+  return {
+    hid,
+
+    async connectWebHID() {
+      const ok = await hid.connect();
+      syncCapabilities();
+      return ok;
+    },
+
+    async reconnectAuthorized() {
+      const ok = await hid.reconnectAuthorized();
+      syncCapabilities();
+      return ok;
+    },
+
+    attachAudio(nextAudio) {
+      audio = nextAudio;
+      syncCapabilities();
+    },
+
+    getSlots() {
+      return hid.getConnectedControllers();
+    },
+
+    get active() {
+      return activePlayer;
+    },
+
+    player(target?: number | string) {
+      if (target === undefined || target === 'active') return activePlayer;
+      return createPlayerHandle(target);
+    },
+
+    onCapabilitiesChange(listener) {
+      capListeners.add(listener);
+      return () => {
+        capListeners.delete(listener);
+      };
+    },
+
+    syncCapabilities,
+
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      if (pollInterval !== null) {
+        clearInterval(pollInterval);
+        pollInterval = null;
+      }
+      unsubHidStatus();
+      capListeners.clear();
+
+      if (typeof window !== 'undefined') {
+        if (options.autoHotplug !== false) {
+          window.removeEventListener('gamepadconnected', onGamepadEvent);
+          window.removeEventListener('gamepaddisconnected', onGamepadEvent);
+        }
+        if (options.autoEmergencyReset !== false) {
+          window.removeEventListener('pagehide', onPageHide);
+          window.removeEventListener('beforeunload', onPageHide);
+        }
+      }
+
+      for (const t of timers) clearTimeout(t);
+      timers.clear();
+
+      for (const tr of trackers) {
+        try {
+          tr.dispose();
+        } catch {
+          // ignore
+        }
+      }
+      trackers.clear();
+
+      for (const h of continuousHandles) {
+        try {
+          h.stop();
+        } catch {
+          // ignore
+        }
+      }
+      continuousHandles.clear();
+
+      // Always silence ALL actuators (DualSense triggers + lightbar + Switch Pro HD Rumble + Gamepad rumble)
+      hid.stopGamepadRumble();
+      hid.resetTriggers().catch(() => {});
+      hid.setLightbar(23, 23, 23).catch(() => {});
+
+      if (ownsHid) {
+        if (options.autoHotplug !== false) hid.detachHidHotplug();
+        if (options.attachKeyboardFallback) hid.detachKeyboardFallback();
+      }
+    },
+  };
+}
