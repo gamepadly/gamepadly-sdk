@@ -1,0 +1,81 @@
+{
+  "name": "@gamepadly/sdk",
+  "version": "0.1.0",
+  "description": "Headless, framework-agnostic Web Gamepad, WebHID (DualSense Adaptive Triggers, Switch Pro HD Rumble, Gyro), Xbox Impulse Triggers, 4ch Audio Haptics (Gamepadly Link) and H5 Key/Mouse Bridge SDK.",
+  "license": "MIT",
+  "type": "module",
+  "author": "Gamepadly (https://gamepadly.com)",
+  "homepage": "https://gamepadly.com",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gamepadly/gamepadly-sdk.git"
+  },
+  "bugs": {
+    "url": "https://github.com/gamepadly/gamepadly-sdk/issues"
+  },
+  "keywords": [
+    "gamepad",
+    "controller",
+    "webhid",
+    "dualsense",
+    "adaptive-triggers",
+    "switch-pro",
+    "hd-rumble",
+    "xbox",
+    "impulse-triggers",
+    "haptics",
+    "audio-haptics",
+    "html5-game",
+    "gamepad-bridge",
+    "gamepadly"
+  ],
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "SECURITY.md"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./link": {
+      "types": "./dist/link/index.d.ts",
+      "import": "./dist/link/index.js"
+    },
+    "./bridge": {
+      "types": "./dist/bridge/index.d.ts",
+      "import": "./dist/bridge/index.js"
+    },
+    "./loop": {
+      "types": "./dist/loop/index.d.ts",
+      "import": "./dist/loop/index.js"
+    },
+    "./browser": {
+      "types": "./dist/browser.d.ts",
+      "import": "./dist/browser.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "prepublishOnly": "pnpm typecheck && pnpm test && pnpm build"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/w3c-web-hid": "^1.0.7",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.7"
+  }
+}

@@ -1,0 +1,273 @@
+import type {
+  DualSenseControllerManager,
+  SwitchHdRumbleSpec,
+} from '../hid/index.js';
+import {
+  TACTILE_PRESETS,
+  buildSwitchHdFromPulse,
+  type TactilePresetId,
+} from './presets.js';
+
+export interface HapticPulseSpec {
+  pan?: number; // -1 (Left) .. +1 (Right)
+  freqHz: number; // 25..360Hz ideal VCM band
+  endFreqHz?: number;
+  durationMs: number;
+  intensity: number; // 0..1
+  wave?: OscillatorType;
+  delayMs?: number;
+}
+
+export interface HapticSweepSpec {
+  fromPan: number;
+  toPan: number;
+  fromHz: number;
+  toHz: number;
+  durationMs: number;
+  intensity: number;
+  wave?: OscillatorType;
+}
+
+export interface ToneSpec {
+  freqHz: number;
+  endFreqHz?: number;
+  durationMs: number;
+  intensity?: number; // 0..1
+  pan?: number; // -1..1
+  wave?: OscillatorType;
+  delayMs?: number;
+}
+
+export interface NoiseBurstSpec {
+  durationMs: number;
+  filterType?: BiquadFilterType;
+  freqHz: number;
+  endFreqHz?: number;
+  q?: number;
+  intensity?: number;
+  pan?: number;
+  delayMs?: number;
+}
+
+export type ContinuousPreset = 'ice' | 'metal' | 'gravel' | 'grass' | 'water' | 'engine' | 'tension';
+
+export interface ContinuousHapticHandle {
+  update(params: { intensity?: number; speed?: number; pan?: number; freqScale?: number }): void;
+  stop(): void;
+}
+
+export type ComboPresetId =
+  | 'ratchet_tick'
+  | 'lock_sweet_spot'
+  | 'lock_unlock'
+  | 'fish_bite'
+  | 'fish_splash'
+  | 'pistol'
+  | 'shotgun'
+  | 'bow_release'
+  | 'thunder';
+
+export interface ImpulseTriggerSpec {
+  left?: number; // 0..1
+  right?: number; // 0..1
+  durationMs?: number;
+  weakGrip?: number; // 0..1
+  strongGrip?: number; // 0..1
+}
+
+/**
+ * Structural audio/4ch-haptics sink satisfied by `ThreeLayerAudioEngine` in `@gamepadly/sdk/link`.
+ * Keeping this interface in core ensures `@gamepadly/sdk` stays tree-shakable with zero audio dependency.
+ */
+export interface HapticAudioSink {
+  readonly dsMode: 'companion' | 'setsinkid' | 'none';
+  readonly dsMaxChannelCount: number;
+  playHapticPulse(spec: HapticPulseSpec): void;
+  playHapticSweep(spec: HapticSweepSpec): void;
+  createContinuous(preset: ContinuousPreset): ContinuousHapticHandle;
+  playComboPreset(presetId: ComboPresetId, pan?: number): void;
+  playPcTone(spec: ToneSpec): void;
+  playPcNoiseBurst(opts: NoiseBurstSpec): void;
+  playControllerSpeakerTone(spec: ToneSpec): void;
+}
+
+export interface HapticRouteContext {
+  hid: DualSenseControllerManager;
+  audio?: HapticAudioSink | null;
+  slotId?: string;
+  /** Whether this slot can use the attached 4ch audio stream (true for active/primary DualSense). */
+  allow4ChAudio?: boolean;
+}
+
+function canUse4Ch(ctx: HapticRouteContext): boolean {
+  if (ctx.allow4ChAudio === false) return false;
+  return Boolean(ctx.audio && ctx.audio.dsMode !== 'none' && ctx.audio.dsMaxChannelCount >= 4);
+}
+
+/**
+ * Routes a tactile pulse across hardware tiers with faithful stereo & frequency preservation:
+ * 1. DualSense 4ch VCM audio (when attached & active)
+ * 2. Nintendo Switch Pro dual-band LRA HD Rumble (preserves pan + freqHz)
+ * 3. Xbox Series Impulse Triggers (maps pan + crisp frequencies into L/R trigger motors)
+ * 4. Standard Gamepad / DualSense legacy dual-motor fallback
+ */
+export function routeHapticPulse(ctx: HapticRouteContext, spec: HapticPulseSpec): void {
+  if (canUse4Ch(ctx)) {
+    ctx.audio!.playHapticPulse(spec);
+    return;
+  }
+
+  const matrix = ctx.hid.getCapabilityMatrixForSlot(ctx.slotId);
+  const intensity = Math.max(0, Math.min(1, spec.intensity));
+  const durationMs = Math.max(25, Math.min(2500, Math.round(spec.durationMs)));
+  const pan = Math.max(-1, Math.min(1, spec.pan ?? 0));
+
+  if (matrix.hd_rumble?.availability === 'ready') {
+    const hdSpec = buildSwitchHdFromPulse({
+      pan,
+      freqHz: spec.freqHz,
+      intensity,
+      durationMs,
+    });
+    void ctx.hid.playSwitchHdRumble(hdSpec, ctx.slotId);
+    return;
+  }
+
+  if (matrix.impulse_triggers?.availability === 'ready') {
+    const leftGain = Math.min(1, 1 - Math.max(0, pan));
+    const rightGain = Math.min(1, 1 + Math.min(0, pan));
+    const crispBias = spec.freqHz >= 120 ? 0.85 : 0.45;
+    const gripBias = spec.freqHz < 120 ? 0.78 : 0.35;
+    void ctx.hid.playTriggerRumble(
+      intensity * leftGain * crispBias,
+      intensity * rightGain * crispBias,
+      durationMs,
+      intensity * (spec.freqHz >= 120 ? 0.65 : 0.35),
+      intensity * gripBias,
+      ctx.slotId
+    );
+    return;
+  }
+
+  const strong = spec.freqHz < 120 ? intensity * 0.8 : intensity * 0.3;
+  const weak = spec.freqHz >= 120 ? intensity * 0.85 : intensity * 0.4;
+  ctx.hid.triggerGamepadRumbleFallback(weak, strong, durationMs, ctx.slotId);
+}
+
+/**
+ * Routes a tactile sweep across hardware tiers:
+ * 1. DualSense 4ch VCM audio sweep
+ * 2. Switch Pro multi-step stereo HD Rumble sequence (interpolating pan & frequency)
+ * 3. Xbox / standard dual-motor fallback
+ */
+export function routeHapticSweep(ctx: HapticRouteContext, spec: HapticSweepSpec): void {
+  if (canUse4Ch(ctx)) {
+    ctx.audio!.playHapticSweep(spec);
+    return;
+  }
+
+  const matrix = ctx.hid.getCapabilityMatrixForSlot(ctx.slotId);
+  const intensity = Math.max(0, Math.min(1, spec.intensity));
+  const durationMs = Math.max(40, Math.min(2500, Math.round(spec.durationMs)));
+
+  if (matrix.hd_rumble?.availability === 'ready') {
+    const stepsCount = Math.max(2, Math.min(6, Math.round(durationMs / 55)));
+    const stepDur = Math.max(30, Math.round(durationMs / stepsCount));
+    const steps: Array<SwitchHdRumbleSpec & { delayMs: number }> = [];
+    for (let i = 0; i < stepsCount; i++) {
+      const t = stepsCount === 1 ? 0 : i / (stepsCount - 1);
+      const pan = spec.fromPan + (spec.toPan - spec.fromPan) * t;
+      const freqHz = spec.fromHz + (spec.toHz - spec.fromHz) * t;
+      steps.push({
+        ...buildSwitchHdFromPulse({ pan, freqHz, intensity, durationMs: stepDur }),
+        delayMs: i * stepDur,
+      });
+    }
+    void ctx.hid.playSwitchHdRumbleSequence(steps, ctx.slotId);
+    return;
+  }
+
+  if (matrix.impulse_triggers?.availability === 'ready') {
+    const midPan = (spec.fromPan + spec.toPan) * 0.5;
+    const leftGain = Math.min(1, 1 - Math.max(0, midPan));
+    const rightGain = Math.min(1, 1 + Math.min(0, midPan));
+    void ctx.hid.playTriggerRumble(
+      intensity * leftGain * 0.7,
+      intensity * rightGain * 0.7,
+      durationMs,
+      intensity * 0.5,
+      intensity * 0.6,
+      ctx.slotId
+    );
+    return;
+  }
+
+  ctx.hid.triggerGamepadRumbleFallback(intensity * 0.55, intensity * 0.65, durationMs, ctx.slotId);
+}
+
+/**
+ * Plays a named cross-brand tactile preset with optional pan & intensity scale overrides.
+ */
+export function routeTactilePreset(
+  ctx: HapticRouteContext,
+  presetId: TactilePresetId,
+  opts: { pan?: number; intensity?: number } = {}
+): void {
+  const preset = TACTILE_PRESETS[presetId];
+  if (!preset) return;
+
+  const pan = Math.max(-1, Math.min(1, opts.pan ?? 0));
+  const intensity = Math.max(0, Math.min(1, (opts.intensity ?? 1) * preset.intensity));
+
+  if (canUse4Ch(ctx)) {
+    ctx.audio!.playHapticPulse({
+      pan,
+      freqHz: preset.freqHz,
+      endFreqHz: preset.endFreqHz,
+      durationMs: preset.durationMs,
+      intensity,
+      wave: preset.wave,
+    });
+    return;
+  }
+
+  const matrix = ctx.hid.getCapabilityMatrixForSlot(ctx.slotId);
+  if (matrix.hd_rumble?.availability === 'ready' && preset.switchHd) {
+    const hdSpec = buildSwitchHdFromPulse({
+      pan,
+      freqHz: preset.freqHz,
+      intensity,
+      durationMs: preset.durationMs,
+      highFreqHz: preset.switchHd.highFreqHz,
+      lowFreqHz: preset.switchHd.lowFreqHz,
+      highWeight: preset.switchHd.highWeight,
+      lowWeight: preset.switchHd.lowWeight,
+    });
+    void ctx.hid.playSwitchHdRumble(hdSpec, ctx.slotId);
+    return;
+  }
+
+  if (matrix.impulse_triggers?.availability === 'ready' && preset.triggerEmphasis) {
+    const leftGain = Math.min(1, 1 - Math.max(0, pan));
+    const rightGain = Math.min(1, 1 + Math.min(0, pan));
+    const trig = intensity * preset.triggerEmphasis;
+    void ctx.hid.playTriggerRumble(
+      trig * leftGain,
+      trig * rightGain,
+      Math.max(30, preset.durationMs),
+      intensity * 0.45,
+      intensity * 0.55,
+      ctx.slotId
+    );
+    return;
+  }
+
+  routeHapticPulse(ctx, {
+    pan,
+    freqHz: preset.freqHz,
+    endFreqHz: preset.endFreqHz,
+    durationMs: preset.durationMs,
+    intensity,
+    wave: preset.wave,
+  });
+}

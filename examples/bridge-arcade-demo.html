@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@gamepadly/sdk/bridge — Open-Source H5 Arcade Adapter Demo</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: -apple-system, BlinkMacSystemFont, 'Inter', sans-serif;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: #111113;
+        color: #f5f5f7;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+        padding: 24px;
+      }
+      .bar {
+        width: min(760px, 100%);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      button {
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        background: #0a84ff;
+        color: #fff;
+        font-weight: 600;
+        border-radius: 999px;
+        padding: 8px 16px;
+        cursor: pointer;
+      }
+      button.secondary {
+        background: #2c2c2e;
+      }
+      canvas {
+        width: min(760px, 100%);
+        aspect-ratio: 16 / 10;
+        background: #1c1c1e;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 18px;
+        display: block;
+      }
+      .pill {
+        font-size: 12px;
+        padding: 6px 12px;
+        border-radius: 999px;
+        background: #2c2c2e;
+        color: #d1d1d6;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="bar">
+      <div>
+        <strong>@gamepadly/sdk/bridge Demo</strong>
+        <span class="pill" id="status">Keyboard mode (connect any controller)</span>
+      </div>
+      <div style="display: flex; gap: 8px">
+        <button id="btnHid">Connect PS5 / Switch Pro (WebHID)</button>
+        <button class="secondary" id="btnReset">Reset Score</button>
+      </div>
+    </div>
+
+    <canvas id="game" width="760" height="475"></canvas>
+
+    <div class="pill">
+      Original game only listens to <code>ArrowLeft</code> / <code>ArrowRight</code> / <code>Space</code>.
+      <code>createKeyMouseBridge</code> adds full controller play + DualSense trigger wall + cross-brand haptics!
+    </div>
+
+    <script type="module">
+      // Run `pnpm build` in packages/sdk, then serve packages/sdk over localhost (e.g. `npx serve .`)
+      import { createGamepadly, createKeyMouseBridge } from '../dist/browser.js';
+
+      // ------------------------------------------------------------------
+      // 1. An ordinary keyboard-only HTML5 game (zero controller code!)
+      // ------------------------------------------------------------------
+      const canvas = document.getElementById('game');
+      const ctx = canvas.getContext('2d');
+      const keys = new Set();
+      let shipX = canvas.width / 2;
+      let score = 0;
+      const bullets = [];
+      const targets = [];
+      let spawnCooldown = 0;
+      let fireCooldown = 0;
+
+      // Optional event callback where we layer source-level haptics on top of the bridge
+      let onGameEvent = () => {};
+
+      window.addEventListener('keydown', (e) => keys.add(e.code));
+      window.addEventListener('keyup', (e) => keys.delete(e.code));
+
+      function spawnTarget() {
+        targets.push({
+          x: 60 + Math.random() * (canvas.width - 120),
+          y: -20,
+          r: 16 + Math.random() * 10,
+          vy: 75 + Math.random() * 80,
+        });
+      }
+
+      let last = performance.now();
+      function gameLoop(now) {
+        const dt = Math.min(0.05, (now - last) / 1000);
+        last = now;
+
+        const move = (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0);
+        shipX = Math.max(36, Math.min(canvas.width - 36, shipX + move * 420 * dt));
+
+        fireCooldown = Math.max(0, fireCooldown - dt);
+        if (keys.has('Space') && fireCooldown <= 0) {
+          bullets.push({ x: shipX, y: canvas.height - 56, vy: -580 });
+          fireCooldown = 0.16;
+          onGameEvent('shoot', (shipX / canvas.width) * 2 - 1);
+        }
+
+        spawnCooldown -= dt;
+        if (spawnCooldown <= 0) {
+          spawnTarget();
+          spawnCooldown = 0.85;
+        }
+
+        for (let i = bullets.length - 1; i >= 0; i--) {
+          bullets[i].y += bullets[i].vy * dt;
+          if (bullets[i].y < -10) bullets.splice(i, 1);
+        }
+
+        for (let i = targets.length - 1; i >= 0; i--) {
+          const t = targets[i];
+          t.y += t.vy * dt;
+          if (t.y > canvas.height + 30) {
+            targets.splice(i, 1);
+            continue;
+          }
+          for (let j = bullets.length - 1; j >= 0; j--) {
+            const b = bullets[j];
+            if (Math.hypot(b.x - t.x, b.y - t.y) < t.r + 6) {
+              score += 100;
+              onGameEvent('hit', (t.x / canvas.width) * 2 - 1);
+              targets.splice(i, 1);
+              bullets.splice(j, 1);
+              break;
+            }
+          }
+        }
+
+        ctx.fillStyle = '#1c1c1e';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Targets
+        ctx.fillStyle = '#ff9f0a';
+        for (const t of targets) {
+          ctx.beginPath();
+          ctx.arc(t.x, t.y, t.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Bullets
+        ctx.fillStyle = '#64d2ff';
+        for (const b of bullets) {
+          ctx.fillRect(b.x - 3, b.y - 10, 6, 16);
+        }
+
+        // Ship
+        ctx.fillStyle = '#0a84ff';
+        ctx.beginPath();
+        ctx.moveTo(shipX, canvas.height - 54);
+        ctx.lineTo(shipX - 20, canvas.height - 24);
+        ctx.lineTo(shipX + 20, canvas.height - 24);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#f5f5f7';
+        ctx.font = '600 18px ui-monospace, monospace';
+        ctx.fillText(`SCORE ${score}`, 20, 32);
+
+        requestAnimationFrame(gameLoop);
+      }
+      requestAnimationFrame(gameLoop);
+
+      // ------------------------------------------------------------------
+      // 2. Adapt the keyboard game to any controller in ~15 lines!
+      // ------------------------------------------------------------------
+      const hub = createGamepadly();
+      const bridge = createKeyMouseBridge({
+        player: hub,
+        profile: {
+          name: 'Arcade Shooter',
+          keys: {
+            left: 'ArrowLeft',
+            right: 'ArrowRight',
+            'lx-': { code: 'ArrowLeft', threshold: 0.25 },
+            'lx+': { code: 'ArrowRight', threshold: 0.25 },
+            r2: { code: 'Space', threshold: 0.4, hapticOnPress: 'recoil' },
+            cross: { code: 'Space', hapticOnPress: 'click' },
+          },
+          triggers: {
+            right: 'weapon',
+          },
+        },
+      });
+      bridge.start();
+
+      // Optional source-level haptic hook on target explosions with stereo pan
+      onGameEvent = (type, pan) => {
+        if (type === 'hit') bridge.triggerHaptic('heavy_impact', { pan, intensity: 0.85 });
+      };
+
+      const statusEl = document.getElementById('status');
+      const renderStatus = () => {
+        const caps = hub.active.getCapabilities();
+        statusEl.textContent =
+          caps.tier === 'keyboard_mouse'
+            ? 'Keyboard mode (press any controller button)'
+            : `${caps.identity.displayName} (${caps.tier})`;
+      };
+      renderStatus();
+      hub.onCapabilitiesChange(renderStatus);
+
+      document.getElementById('btnHid').addEventListener('click', () => {
+        hub.connectWebHID().catch((err) => alert(err.message));
+      });
+      document.getElementById('btnReset').addEventListener('click', () => {
+        score = 0;
+        targets.length = 0;
+        bullets.length = 0;
+      });
+    </script>
+  </body>
+</html>
