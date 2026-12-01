@@ -41,6 +41,11 @@ export interface ActionMapSpec<
   attachWindowListeners?: boolean;
   /** Optional DOM element for mouse button tracking (defaults to `window`). */
   mouseTarget?: EventTarget;
+  /**
+   * Call `preventDefault()` on bound navigation/scroll keys (`Space`, `Arrow*`, `Tab`) when focus
+   * is not inside a form field. Default `true`.
+   */
+  preventDefaultKeys?: boolean;
 }
 
 export interface ActionState {
@@ -94,6 +99,23 @@ const BUTTON_NAMES = new Set<string>([
   'touchpadClick',
 ]);
 
+const SCROLL_NAV_KEYS = new Set<string>([
+  'Space',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'Tab',
+]);
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!target || typeof target !== 'object') return false;
+  const el = target as { tagName?: string; isContentEditable?: boolean };
+  if (el.isContentEditable) return true;
+  const tag = (el.tagName || '').toUpperCase();
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+}
+
 function evalBindingValue(
   binding: string,
   input: UnifiedInputState,
@@ -101,18 +123,21 @@ function evalBindingValue(
   mouseDown: ReadonlySet<MouseButtonBinding>,
   threshold: number
 ): number {
-  if (binding === 'l2') return input.l2;
-  if (binding === 'r2') return input.r2;
-  if (binding === 'lx+') return Math.max(0, input.lx);
-  if (binding === 'lx-') return Math.max(0, -input.lx);
-  if (binding === 'ly+') return Math.max(0, input.ly);
-  if (binding === 'ly-') return Math.max(0, -input.ly);
-  if (binding === 'rx+') return Math.max(0, input.rx);
-  if (binding === 'rx-') return Math.max(0, -input.rx);
-  if (binding === 'ry+') return Math.max(0, input.ry);
-  if (binding === 'ry-') return Math.max(0, -input.ry);
+  // Ignore synthesized keyboard_mouse fallback states from DualSenseControllerManager so
+  // explicit ActionMap keyboard bindings never collide with implicit fallback mappings.
+  const useControllerInput = input.source !== 'keyboard_mouse';
+  if (binding === 'l2') return useControllerInput ? input.l2 : 0;
+  if (binding === 'r2') return useControllerInput ? input.r2 : 0;
+  if (binding === 'lx+') return useControllerInput ? Math.max(0, input.lx) : 0;
+  if (binding === 'lx-') return useControllerInput ? Math.max(0, -input.lx) : 0;
+  if (binding === 'ly+') return useControllerInput ? Math.max(0, input.ly) : 0;
+  if (binding === 'ly-') return useControllerInput ? Math.max(0, -input.ly) : 0;
+  if (binding === 'rx+') return useControllerInput ? Math.max(0, input.rx) : 0;
+  if (binding === 'rx-') return useControllerInput ? Math.max(0, -input.rx) : 0;
+  if (binding === 'ry+') return useControllerInput ? Math.max(0, input.ry) : 0;
+  if (binding === 'ry-') return useControllerInput ? Math.max(0, -input.ry) : 0;
   if (BUTTON_NAMES.has(binding)) {
-    return input.buttons[binding as ButtonName] ? 1 : 0;
+    return useControllerInput && input.buttons[binding as ButtonName] ? 1 : 0;
   }
   if (binding === 'MouseLeft' || binding === 'MouseRight' || binding === 'MouseMiddle') {
     return mouseDown.has(binding) ? 1 : 0;
@@ -130,9 +155,28 @@ export function createActionTracker<
   const threshold = spec.analogThreshold ?? 0.45;
   const actionsDef = (spec.actions ?? {}) as Record<string, ActionBinding[]>;
   const axesDef = (spec.axes ?? {}) as Record<string, AxisActionSpec>;
+  const preventDefaultKeys = spec.preventDefaultKeys !== false;
+
+  // Collect bound scroll/navigation keys so only keys this tracker actually uses are prevented.
+  const boundPreventKeys = new Set<string>();
+  for (const bindings of Object.values(actionsDef)) {
+    for (const b of bindings) {
+      if (SCROLL_NAV_KEYS.has(b)) boundPreventKeys.add(b);
+    }
+  }
+  for (const def of Object.values(axesDef)) {
+    for (const k of def.negativeKeys ?? []) {
+      if (SCROLL_NAV_KEYS.has(k)) boundPreventKeys.add(k);
+    }
+    for (const k of def.positiveKeys ?? []) {
+      if (SCROLL_NAV_KEYS.has(k)) boundPreventKeys.add(k);
+    }
+  }
 
   const keysDown = new Set<string>();
+  const latchedKeysDown = new Set<string>();
   const mouseDown = new Set<MouseButtonBinding>();
+  const latchedMouseDown = new Set<MouseButtonBinding>();
 
   const states = new Map<string, ActionState>();
   const pressedAt = new Map<string, number>();
@@ -154,7 +198,21 @@ export function createActionTracker<
 
   const onKeyDown = (e: Event) => {
     const ke = e as KeyboardEvent;
-    if (ke.code) keysDown.add(ke.code);
+    if (!ke.code) return;
+    if (
+      preventDefaultKeys &&
+      boundPreventKeys.has(ke.code) &&
+      !ke.ctrlKey &&
+      !ke.metaKey &&
+      !ke.altKey &&
+      !isEditableTarget(ke.target)
+    ) {
+      ke.preventDefault();
+    }
+    if (!keysDown.has(ke.code)) {
+      latchedKeysDown.add(ke.code);
+    }
+    keysDown.add(ke.code);
   };
   const onKeyUp = (e: Event) => {
     const ke = e as KeyboardEvent;
@@ -163,7 +221,10 @@ export function createActionTracker<
   const onPointerDown = (e: Event) => {
     const pe = e as PointerEvent;
     const mapped = mapMouseButton(pe.button);
-    if (mapped) mouseDown.add(mapped);
+    if (mapped) {
+      if (!mouseDown.has(mapped)) latchedMouseDown.add(mapped);
+      mouseDown.add(mapped);
+    }
   };
   const onPointerUp = (e: Event) => {
     const pe = e as PointerEvent;
@@ -172,7 +233,9 @@ export function createActionTracker<
   };
   const onBlur = () => {
     keysDown.clear();
+    latchedKeysDown.clear();
     mouseDown.clear();
+    latchedMouseDown.clear();
   };
 
   const shouldAttach = spec.attachWindowListeners !== false && typeof window !== 'undefined';
@@ -197,10 +260,17 @@ export function createActionTracker<
 
   return {
     update(input: UnifiedInputState, nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now()) {
+      const effectiveKeys =
+        latchedKeysDown.size > 0 ? new Set([...keysDown, ...latchedKeysDown]) : keysDown;
+      const effectiveMouse =
+        latchedMouseDown.size > 0 ? new Set([...mouseDown, ...latchedMouseDown]) : mouseDown;
+      latchedKeysDown.clear();
+      latchedMouseDown.clear();
+
       for (const [name, bindings] of Object.entries(actionsDef)) {
         let maxVal = 0;
         for (const b of bindings) {
-          const v = evalBindingValue(b, input, keysDown, mouseDown, threshold);
+          const v = evalBindingValue(b, input, effectiveKeys, effectiveMouse, threshold);
           if (v > maxVal) maxVal = v;
         }
         const pressed = maxVal >= threshold;
@@ -222,18 +292,19 @@ export function createActionTracker<
         prev.value = Math.max(0, Math.min(1, maxVal));
       }
 
+      const useControllerInput = input.source !== 'keyboard_mouse';
       for (const [name, def] of Object.entries(axesDef)) {
         let value = 0;
-        if (def.stick) {
+        if (def.stick && useControllerInput) {
           const raw = input[def.stick];
           const dz = def.deadzone ?? 0.08;
           value = applyDeadzone(raw, dz);
         }
         let digital = 0;
-        if (def.negativeButtons?.some((b) => input.buttons[b])) digital -= 1;
-        if (def.positiveButtons?.some((b) => input.buttons[b])) digital += 1;
-        if (def.negativeKeys?.some((k) => keysDown.has(k))) digital -= 1;
-        if (def.positiveKeys?.some((k) => keysDown.has(k))) digital += 1;
+        if (useControllerInput && def.negativeButtons?.some((b) => input.buttons[b])) digital -= 1;
+        if (useControllerInput && def.positiveButtons?.some((b) => input.buttons[b])) digital += 1;
+        if (def.negativeKeys?.some((k) => effectiveKeys.has(k))) digital -= 1;
+        if (def.positiveKeys?.some((k) => effectiveKeys.has(k))) digital += 1;
 
         const combined = Math.abs(digital) > Math.abs(value) ? digital : value;
         const clamped = Math.max(-1, Math.min(1, combined));
@@ -262,13 +333,21 @@ export function createActionTracker<
     },
 
     setKeyDown(code, down) {
-      if (down) keysDown.add(code);
-      else keysDown.delete(code);
+      if (down) {
+        if (!keysDown.has(code)) latchedKeysDown.add(code);
+        keysDown.add(code);
+      } else {
+        keysDown.delete(code);
+      }
     },
 
     setMouseButton(button, down) {
-      if (down) mouseDown.add(button);
-      else mouseDown.delete(button);
+      if (down) {
+        if (!mouseDown.has(button)) latchedMouseDown.add(button);
+        mouseDown.add(button);
+      } else {
+        mouseDown.delete(button);
+      }
     },
 
     dispose() {
@@ -280,7 +359,9 @@ export function createActionTracker<
         window.removeEventListener('pointerup', onPointerUp);
       }
       keysDown.clear();
+      latchedKeysDown.clear();
       mouseDown.clear();
+      latchedMouseDown.clear();
       pressedAt.clear();
     },
   };
