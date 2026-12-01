@@ -8,7 +8,7 @@
   "homepage": "https://gamepadly.com",
   "repository": {
     "type": "git",
-    "url": "https://github.com/gamepadly/gamepadly-sdk.git"
+    "url": "git+https://github.com/gamepadly/gamepadly-sdk.git"
   },
   "bugs": {
     "url": "https://github.com/gamepadly/gamepadly-sdk/issues"

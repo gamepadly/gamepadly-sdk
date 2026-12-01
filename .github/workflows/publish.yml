@@ -22,7 +22,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          registry-url: https://registry.npmjs.org
+
+      - name: Upgrade npm for OIDC Trusted Publishing (>= 11.5.1)
+        run: npm install -g npm@latest
 
       - name: Install
         run: pnpm install
@@ -30,7 +32,5 @@ jobs:
       - name: Typecheck, Test & Build
         run: pnpm typecheck && pnpm test && pnpm build
 
-      - name: Publish
+      - name: Publish to npm (OIDC Trusted Publisher + Provenance)
         run: npm publish --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
