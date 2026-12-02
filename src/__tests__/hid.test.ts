@@ -238,4 +238,145 @@ describe('DualSenseControllerManager multi-slot & resetTriggers', () => {
     expect(latest.data[21]).toBe(0x05);
     expect(latest.data[10]).toBe(0x05);
   });
+
+  it('parses DualSense Mute & DualSense Edge Fn/Back Paddle bits and writes player/mute LEDs', async () => {
+    const usb = createMockDualSenseDevice('usb');
+    usb.device.productId = 0x0df2;
+    let inputCb: ((evt: { reportId: number; data: DataView }) => void) | null = null;
+    usb.device.addEventListener = vi.fn((type: string, cb: (evt: { reportId: number; data: DataView }) => void) => {
+      if (type === 'inputreport') inputCb = cb;
+    });
+
+    vi.stubGlobal('navigator', {
+      hid: {
+        getDevices: vi.fn(async () => [usb.device]),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      },
+    });
+
+    const mgr = new DualSenseControllerManager();
+    await mgr.reconnectAuthorized();
+
+    expect(inputCb).not.toBeNull();
+    const raw = new Uint8Array(48);
+    raw[0] = 128;
+    raw[1] = 128;
+    raw[2] = 128;
+    raw[3] = 128;
+    raw[7] = 0x08; // neutral D-pad
+    raw[9] = 0x04 | 0x10 | 0x20 | 0x40 | 0x80; // mute + fnL + fnR + paddleL + paddleR
+    inputCb!({ reportId: 0x01, data: new DataView(raw.buffer) });
+
+    const snap = mgr.getInputState();
+    expect(snap.identity.model).toBe('dualsense_edge');
+    expect(snap.buttons.mute).toBe(true);
+    expect(snap.buttons.fnL).toBe(true);
+    expect(snap.buttons.fnR).toBe(true);
+    expect(snap.buttons.paddleL).toBe(true);
+    expect(snap.buttons.paddleR).toBe(true);
+
+    expect(await mgr.setPlayerLeds(0x1f)).toBe(true);
+    expect(usb.sent.at(-1)!.data[43]).toBe(0x1f);
+
+    expect(await mgr.setMuteLed('pulse')).toBe(true);
+    const mutePkt = usb.sent.at(-1)!.data;
+    expect(mutePkt[1] & 0x01).toBe(0x01);
+    expect(mutePkt[8]).toBe(0x02);
+
+    // Battery byte at USB offset 52: state=2 (full) reports 100%
+    const battRaw = new Uint8Array(63);
+    battRaw[0] = 128;
+    battRaw[1] = 128;
+    battRaw[2] = 128;
+    battRaw[3] = 128;
+    battRaw[7] = 0x08;
+    battRaw[52] = (2 << 4) | 8; // full state with level 8 -> clamped to 100%
+    inputCb!({ reportId: 0x01, data: new DataView(battRaw.buffer) });
+    expect(mgr.getInputState().battery).toEqual({
+      percent: 100,
+      charging: false,
+      full: true,
+      known: true,
+    });
+  });
+
+  it('extracts Gamepad API productId when exposed and leaves XInput productId undefined', () => {
+    const chromeXbox = identifyGamepadFromId('Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)');
+    expect(chromeXbox.vendorId).toBe(0x045e);
+    expect(chromeXbox.productId).toBe(0x0b13);
+
+    const xinput360 = identifyGamepadFromId('Xbox 360 Controller (XInput STANDARD GAMEPAD)');
+    expect(xinput360.vendorId).toBe(0x045e);
+    expect(xinput360.productId).toBeUndefined();
+
+    const genericPad = identifyGamepadFromId('8BitDo Ultimate (Vendor: 2dc8 Product: 3106)');
+    expect(genericPad.vendorId).toBe(0x2dc8);
+    expect(genericPad.productId).toBe(0x3106);
+  });
+
+  it('requests and parses Switch Pro firmware version from read-only subcommand 0x02', async () => {
+    const sent: Array<{ reportId: number; data: Uint8Array }> = [];
+    let inputCb: ((evt: { reportId: number; data: DataView }) => void) | null = null;
+    const swDevice = {
+      vendorId: 0x057e,
+      productId: 0x2009,
+      productName: 'Pro Controller',
+      opened: false,
+      collections: [
+        {
+          outputReports: [
+            { reportId: 0x01, items: [{ reportSize: 8, reportCount: 48 }] },
+            { reportId: 0x10, items: [{ reportSize: 8, reportCount: 9 }] },
+            { reportId: 0x80, items: [{ reportSize: 8, reportCount: 1 }] },
+          ],
+          inputReports: [{ reportId: 0x30 }, { reportId: 0x21 }],
+          featureReports: [],
+        },
+      ],
+      open: vi.fn(async () => {
+        swDevice.opened = true;
+      }),
+      close: vi.fn(async () => {
+        swDevice.opened = false;
+      }),
+      sendReport: vi.fn(async (reportId: number, data: BufferSource) => {
+        const bytes =
+          data instanceof Uint8Array
+            ? new Uint8Array(data)
+            : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+        sent.push({ reportId, data: bytes });
+      }),
+      addEventListener: vi.fn((type: string, cb: (evt: { reportId: number; data: DataView }) => void) => {
+        if (type === 'inputreport') inputCb = cb;
+      }),
+      removeEventListener: vi.fn(),
+    };
+
+    vi.stubGlobal('navigator', {
+      hid: {
+        getDevices: vi.fn(async () => [swDevice]),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      },
+    });
+
+    const mgr = new DualSenseControllerManager();
+    await mgr.reconnectAuthorized();
+
+    expect(sent.some((p) => p.reportId === 0x01 && p.data[9] === 0x02)).toBe(true);
+    expect(inputCb).not.toBeNull();
+
+    const reply = new Uint8Array(48);
+    reply[1] = (4 << 5); // 100% battery
+    reply[12] = 0x82; // ACK
+    reply[13] = 0x02; // subcmd 0x02
+    reply[14] = 3; // major
+    reply[15] = 48; // minor
+    reply[16] = 3; // Pro Controller
+    inputCb!({ reportId: 0x21, data: new DataView(reply.buffer) });
+
+    expect(mgr.firmwareInfo?.fwVersionHex).toBe('v3.48');
+    expect(mgr.getInputState().identity.firmwareInfo?.fwVersionHex).toBe('v3.48');
+  });
 });
