@@ -30,6 +30,7 @@ export {
   type ControllerSlotInfo,
   type DualSenseFirmwareInfo,
   type HIDStatusEvent,
+  type MuteLedMode,
   type SwitchHdRumbleSide,
   type SwitchHdRumbleSpec,
   type TouchFinger,

@@ -16,6 +16,7 @@
 
 export type TransportType = 'usb' | 'bluetooth' | 'unknown' | 'disconnected';
 export type AudioRouteMode = 'speaker' | 'headphone' | 'both';
+export type MuteLedMode = 'off' | 'on' | 'pulse';
 export type ControllerBrand = 'sony' | 'xbox' | 'nintendo' | 'generic' | 'none';
 export type ControllerModel =
   | 'dualsense'
@@ -98,7 +99,12 @@ export type ButtonName =
   | 'create'
   | 'options'
   | 'ps'
-  | 'touchpadClick';
+  | 'touchpadClick'
+  | 'mute'
+  | 'fnL'
+  | 'fnR'
+  | 'paddleL'
+  | 'paddleR';
 
 export type TriggerEffectSpec =
   | { type: 'off' }
@@ -253,6 +259,11 @@ function parseGamepadVendorId(lower: string): string | undefined {
   return (lower.match(/vendor:\s*([0-9a-f]{4})/) ?? lower.match(/^([0-9a-f]{1,4})-[0-9a-f]{1,4}-/))?.[1]?.padStart(4, '0');
 }
 
+/** Parses the USB product id from Chrome (`Vendor: 054c Product: 0ce6`) or Firefox (`054c-0ce6-Name`) ids. */
+function parseGamepadProductId(lower: string): string | undefined {
+  return (lower.match(/product:\s*([0-9a-f]{4})/) ?? lower.match(/^[0-9a-f]{1,4}-([0-9a-f]{1,4})-/))?.[1]?.padStart(4, '0');
+}
+
 type KnownBrand = 'sony' | 'xbox' | 'nintendo';
 
 /**
@@ -275,39 +286,50 @@ function detectGamepadBrand(lower: string): KnownBrand | undefined {
 
 export function identifyGamepadFromId(rawId: string): Omit<ControllerIdentity, 'source' | 'transport'> {
   const lower = (rawId || '').toLowerCase();
+  const parsedVidHex = parseGamepadVendorId(lower);
+  const parsedPidHex = parseGamepadProductId(lower);
+  const parsedVid = parsedVidHex ? Number.parseInt(parsedVidHex, 16) : undefined;
+  const parsedPid = parsedPidHex ? Number.parseInt(parsedPidHex, 16) : undefined;
   const brand = detectGamepadBrand(lower);
   if (brand === 'sony') {
     if (/0df2|edge/.test(lower)) {
-      return { brand: 'sony', model: 'dualsense_edge', displayName: 'DualSense Edge', rawId, vendorId: 0x054c, productId: 0x0df2 };
+      return { brand: 'sony', model: 'dualsense_edge', displayName: 'DualSense Edge', rawId, vendorId: 0x054c, productId: parsedPid ?? 0x0df2 };
     }
     if (/0ce6|dualsense/.test(lower)) {
-      return { brand: 'sony', model: 'dualsense', displayName: 'PlayStation DualSense', rawId, vendorId: 0x054c, productId: 0x0ce6 };
+      return { brand: 'sony', model: 'dualsense', displayName: 'PlayStation DualSense', rawId, vendorId: 0x054c, productId: parsedPid ?? 0x0ce6 };
     }
     if (/05c4|09cc|dualshock/.test(lower)) {
-      return { brand: 'sony', model: 'dualshock4', displayName: 'DualShock 4', rawId, vendorId: 0x054c };
+      return { brand: 'sony', model: 'dualshock4', displayName: 'DualShock 4', rawId, vendorId: 0x054c, productId: parsedPid };
     }
-    return { brand: 'sony', model: 'dualsense', displayName: 'PlayStation Controller', rawId, vendorId: 0x054c };
+    return { brand: 'sony', model: 'dualsense', displayName: 'PlayStation Controller', rawId, vendorId: 0x054c, productId: parsedPid };
   }
   if (brand === 'xbox') {
     if (/0b12|0b13|0b20|0b21|0b22|series/.test(lower)) {
-      return { brand: 'xbox', model: 'xbox_series', displayName: 'Xbox Wireless Controller', rawId, vendorId: 0x045e };
+      return { brand: 'xbox', model: 'xbox_series', displayName: 'Xbox Wireless Controller', rawId, vendorId: 0x045e, productId: parsedPid };
     }
     if (/028e|360/.test(lower)) {
-      return { brand: 'xbox', model: 'xbox_360', displayName: 'Xbox 360 Controller', rawId, vendorId: 0x045e };
+      return { brand: 'xbox', model: 'xbox_360', displayName: 'Xbox 360 Controller', rawId, vendorId: 0x045e, productId: parsedPid };
     }
-    return { brand: 'xbox', model: 'xbox_series', displayName: 'Xbox Controller', rawId, vendorId: 0x045e };
+    return { brand: 'xbox', model: 'xbox_series', displayName: 'Xbox Controller', rawId, vendorId: 0x045e, productId: parsedPid };
   }
   if (brand === 'nintendo') {
     if (/2069|pro 2|switch 2/.test(lower)) {
-      return { brand: 'nintendo', model: 'switch2_pro', displayName: 'Nintendo Switch 2 Pro Controller', rawId, vendorId: 0x057e, productId: 0x2069 };
+      return { brand: 'nintendo', model: 'switch2_pro', displayName: 'Nintendo Switch 2 Pro Controller', rawId, vendorId: 0x057e, productId: parsedPid ?? 0x2069 };
     }
     if (/joy-con|2006|2007/.test(lower)) {
-      return { brand: 'nintendo', model: 'joycon', displayName: 'Nintendo Joy-Con', rawId, vendorId: 0x057e };
+      return { brand: 'nintendo', model: 'joycon', displayName: 'Nintendo Joy-Con', rawId, vendorId: 0x057e, productId: parsedPid };
     }
-    return { brand: 'nintendo', model: 'switch_pro', displayName: 'Nintendo Switch Pro Controller', rawId, vendorId: 0x057e, productId: 0x2009 };
+    return { brand: 'nintendo', model: 'switch_pro', displayName: 'Nintendo Switch Pro Controller', rawId, vendorId: 0x057e, productId: parsedPid ?? 0x2009 };
   }
   if (rawId) {
-    return { brand: 'generic', model: 'generic', displayName: rawId.split('(')[0].trim() || rawId, rawId };
+    return {
+      brand: 'generic',
+      model: 'generic',
+      displayName: rawId.split('(')[0].trim() || rawId,
+      rawId,
+      vendorId: parsedVid,
+      productId: parsedPid,
+    };
   }
   return { brand: 'none', model: 'none', displayName: 'No Controller Detected', rawId: '' };
 }
@@ -451,6 +473,11 @@ export function createEmptyInput(): UnifiedInputState {
       options: false,
       ps: false,
       touchpadClick: false,
+      mute: false,
+      fnL: false,
+      fnR: false,
+      paddleL: false,
+      paddleR: false,
     },
     touch: { active: false, x: 0.5, y: 0.5 },
     touch2: { active: false, x: 0.5, y: 0.5 },
@@ -490,6 +517,7 @@ interface HidOutState {
   speakerPreamp: number;
   lightbar: [number, number, number];
   playerLeds: number;
+  muteLed: MuteLedMode;
   leftTrigger: Uint8Array;
   rightTrigger: Uint8Array;
   legacyRumbleActive: boolean;
@@ -556,6 +584,7 @@ function createDefaultOutState(playerIndex = 0): HidOutState {
     speakerPreamp: 7,
     lightbar: [23, 23, 23],
     playerLeds: PS5_PLAYER_LED_PATTERNS[playerIndex % PS5_PLAYER_LED_PATTERNS.length],
+    muteLed: 'off',
     leftTrigger: encodeTriggerEffect({ type: 'off' }),
     rightTrigger: encodeTriggerEffect({ type: 'off' }),
     legacyRumbleActive: false,
@@ -1234,9 +1263,30 @@ export class DualSenseControllerManager {
       await sleepMs(20);
       // Read-only SPI factory calibration for left & right sticks (0x603D, 18 bytes)
       await this.sendSwitchSubcommand(session, 0x10, [0x3d, 0x60, 0x00, 0x00, 18]).catch(() => {});
+      await sleepMs(20);
+      // Read-only device info (firmware major/minor version)
+      await this.sendSwitchSubcommand(session, 0x02).catch(() => {});
     } catch {
       // Allow partial init if a third-party Pro-compatible pad rejects an optional subcommand
     }
+  }
+
+  private parseSwitchDeviceInfo(session: HidDeviceSession, data: DataView): void {
+    // WebHID report 0x21 (without reportId byte):
+    // byte 12 = ACK (0x82), byte 13 = subcmd 0x02, byte 14 = fw major, byte 15 = fw minor
+    if (data.byteLength < 17) return;
+    if (data.getUint8(13) !== 0x02) return;
+    const major = data.getUint8(14);
+    const minor = data.getUint8(15);
+    if (major === 0 && minor === 0) return;
+    const fw: DualSenseFirmwareInfo = {
+      buildDate: '',
+      buildTime: '',
+      hwInfoHex: '',
+      fwVersionHex: `v${major}.${minor}`,
+    };
+    session.firmwareInfo = fw;
+    session.input.identity.firmwareInfo = fw;
   }
 
   private parseSwitchStickCalibration(session: HidDeviceSession, data: DataView): void {
@@ -1281,6 +1331,7 @@ export class DualSenseControllerManager {
     const { reportId, data } = event;
     if (reportId === 0x21) {
       this.parseSwitchStickCalibration(session, data);
+      this.parseSwitchDeviceInfo(session, data);
     }
     if ((reportId !== 0x30 && reportId !== 0x21) || data.byteLength < 11) {
       return;
@@ -1542,9 +1593,14 @@ export class DualSenseControllerManager {
 
     input.buttons.ps = Boolean(btn2 & 0x01);
     input.buttons.touchpadClick = Boolean(btn2 & 0x02);
+    input.buttons.mute = Boolean(btn2 & 0x04);
+    input.buttons.fnL = Boolean(btn2 & 0x10);
+    input.buttons.fnR = Boolean(btn2 & 0x20);
+    input.buttons.paddleL = Boolean(btn2 & 0x40);
+    input.buttons.paddleR = Boolean(btn2 & 0x80);
 
     // Track fresh button edge press for multi-controller pill activity indicator
-    const btnMask = ((btn0 & 0xf0) | (dpad < 8 ? 1 : 0)) | (btn1 << 8) | ((btn2 & 0x03) << 16);
+    const btnMask = ((btn0 & 0xf0) | (dpad < 8 ? 1 : 0)) | (btn1 << 8) | ((btn2 & 0xf7) << 16);
     if ((btnMask & ~session.prevBtnMask) !== 0) {
       session.lastActivityAt = now;
     }
@@ -1584,9 +1640,10 @@ export class DualSenseControllerManager {
       const battByte = data.getUint8(offset + 52);
       const level = battByte & 0x0f; // 0..10
       const state = (battByte >> 4) & 0x0f;
-      input.battery.percent = Math.min(100, Math.round(((level + 0.5) / 10) * 100));
       input.battery.charging = state === 1;
       input.battery.full = state === 2;
+      input.battery.percent =
+        state === 2 ? 100 : Math.min(100, Math.round(((level + 0.5) / 10) * 100));
       input.battery.known = true;
     }
   }
@@ -2173,7 +2230,8 @@ export class DualSenseControllerManager {
     }
 
     if (includeLeds) {
-      flag1 |= 0x04 | 0x10;
+      flag1 |= 0x01 | 0x04 | 0x10;
+      common[8] = outState.muteLed === 'on' ? 0x01 : outState.muteLed === 'pulse' ? 0x02 : 0x00;
       common[38] = 0x02;
       common[41] = 0x02;
       common[42] = 0x00;
@@ -2305,6 +2363,7 @@ export class DualSenseControllerManager {
       session.outState.legacyLeft = 0;
       session.outState.legacyRight = 0;
       session.outState.lightbar = [23, 23, 23];
+      session.outState.muteLed = 'off';
       void this.flushSessionOutput(session, { includeTriggers: true, includeLeds: true }).catch(() => {});
     }
   }
@@ -2313,6 +2372,32 @@ export class DualSenseControllerManager {
     const session = this.getHidSessionForSlot(slotId);
     if (!session || session.kind !== 'dualsense') return false;
     session.outState.lightbar = [r & 0xff, g & 0xff, b & 0xff];
+    return this.flushSessionOutput(session, { includeLeds: true });
+  }
+
+  /**
+   * Sets the player indicator LED bitmask over WebHID:
+   * - DualSense / DualSense Edge: 5 white LEDs below touchpad (`0x00..0x1f`, e.g. `0x04` = center, `0x1f` = all 5).
+   * - Switch Pro: 4 green LEDs on bottom edge (`0x00..0x0f`, e.g. `0x01`, `0x03`, `0x07`, `0x0f`).
+   */
+  public async setPlayerLeds(mask: number, slotId?: string): Promise<boolean> {
+    const session = this.getHidSessionForSlot(slotId);
+    if (!session || !session.device.opened) return false;
+    if (session.kind === 'switch_pro') {
+      await this.sendSwitchSubcommand(session, 0x30, [mask & 0x0f]);
+      return true;
+    }
+    session.outState.playerLeds = mask & 0x1f;
+    return this.flushSessionOutput(session, { includeLeds: true });
+  }
+
+  /**
+   * Controls the DualSense / DualSense Edge orange microphone mute button LED (`'off' | 'on' | 'pulse'`).
+   */
+  public async setMuteLed(mode: MuteLedMode, slotId?: string): Promise<boolean> {
+    const session = this.getHidSessionForSlot(slotId);
+    if (!session || session.kind !== 'dualsense') return false;
+    session.outState.muteLed = mode;
     return this.flushSessionOutput(session, { includeLeds: true });
   }
 

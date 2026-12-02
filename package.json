@@ -1,6 +1,6 @@
 {
   "name": "@gamepadly/sdk",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Headless, framework-agnostic Web Gamepad, WebHID (DualSense Adaptive Triggers, Switch Pro HD Rumble, Gyro), Xbox Impulse Triggers, 4ch Audio Haptics (Gamepadly Link) and H5 Key/Mouse Bridge SDK.",
   "license": "MIT",
   "type": "module",
