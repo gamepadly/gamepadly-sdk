@@ -38,6 +38,7 @@ export function createMicLevelMeter(options: MicLevelOptions = {}): MicLevelMete
   const gain = options.gain ?? 2.6;
   let input: MicInput | null = null;
   let buf: Uint8Array<ArrayBuffer> | null = null;
+  let opSeq = 0;
   const state: MicLevelState = {
     status: 'idle',
     level: 0,
@@ -48,6 +49,7 @@ export function createMicLevelMeter(options: MicLevelOptions = {}): MicLevelMete
   };
 
   const stop = () => {
+    opSeq++;
     input?.close();
     input = null;
     buf = null;
@@ -59,7 +61,12 @@ export function createMicLevelMeter(options: MicLevelOptions = {}): MicLevelMete
   return {
     async start() {
       stop();
+      const mySeq = opSeq;
       const opened = await openMicInput({ fftSize: 256, smoothing: 0.65, ...options });
+      if (mySeq !== opSeq) {
+        if (typeof opened !== 'string') opened.close();
+        return false;
+      }
       if (typeof opened === 'string') {
         state.status = opened;
         return false;

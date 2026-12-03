@@ -10,6 +10,7 @@ import {
   type UnifiedInputState,
 } from '../hid/index.js';
 import type { ContinuousHapticHandle } from '../haptics/router.js';
+import { NOOP_SAMPLE_HANDLE } from '../haptics/samples.js';
 import {
   createGamepadly,
   type CapabilitiesChangeEvent,
@@ -164,7 +165,15 @@ export function createGameHost<TLocale extends string = string>(
         playComboPreset: (presetId, pan) => resolveHandle()?.haptics.playComboPreset(presetId, pan),
         stop: () => resolveHandle()?.haptics.stop(),
       },
-      audio: active.audio,
+      audio: {
+        playPcTone: (spec) => resolveHandle()?.audio.playPcTone(spec),
+        playPcNoise: (o) => resolveHandle()?.audio.playPcNoise(o),
+        playControllerSpeakerTone: (spec) => resolveHandle()?.audio.playControllerSpeakerTone(spec),
+        loadSample: (id, source) => active.audio.loadSample(id, source),
+        hasSample: (id) => active.audio.hasSample(id),
+        unloadSample: (id) => active.audio.unloadSample(id),
+        playSample: (id, o) => resolveHandle()?.audio.playSample(id, o) ?? NOOP_SAMPLE_HANDLE,
+      },
       lightbar: {
         setColor: (r, g, b) => resolveHandle()?.lightbar.setColor(r, g, b),
         flash: (r, g, b, durationMs) => resolveHandle()?.lightbar.flash(r, g, b, durationMs),
