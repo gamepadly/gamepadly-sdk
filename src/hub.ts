@@ -26,6 +26,7 @@ import {
   type HapticSweepSpec,
   type ImpulseTriggerSpec,
   type NoiseBurstSpec,
+  type SampleAudioSink,
   type ToneSpec,
 } from './haptics/router.js';
 import {
@@ -33,6 +34,12 @@ import {
   type ActionMapSpec,
   type ActionTracker,
 } from './input/actions.js';
+import {
+  NOOP_SAMPLE_HANDLE,
+  type PlaySampleOptions,
+  type SamplePlaybackHandle,
+  type SampleSource,
+} from './haptics/samples.js';
 
 export type HardwareTier =
   | 'dualsense_full_4ch'
@@ -93,6 +100,10 @@ export interface PlayerHandle {
     playPcTone(spec: ToneSpec): void;
     playPcNoise(opts: NoiseBurstSpec): void;
     playControllerSpeakerTone(spec: ToneSpec): void;
+    loadSample(id: string, source: SampleSource): Promise<boolean>;
+    hasSample(id: string): boolean;
+    unloadSample(id: string): void;
+    playSample(id: string, options?: PlaySampleOptions): SamplePlaybackHandle;
   };
 
   readonly lightbar: {
@@ -111,6 +122,13 @@ export interface GamepadlyHubOptions {
   hid?: DualSenseControllerManager;
   /** Optional 3-layer audio / 4ch Link engine (from `@gamepadly/sdk/link`). */
   audio?: HapticAudioSink | null;
+  /**
+   * Optional 4-channel sample bank (`createSampleBank(provider)` from `@gamepadly/sdk/audio`).
+   * Not needed when `audio` is created via `createLinkAudio()`, which already bundles a sample bank.
+   * Controller-routed samples (`'speaker'` / `'vcm'` / `'quad'`) only reach the DualSense when
+   * `audio` reports a bound 4-channel device for this player.
+   */
+  samples?: SampleAudioSink | null;
   /** Automatically listen for WebHID hotplug & Gamepad API connect/disconnect events. Default true. */
   autoHotplug?: boolean;
   /** Automatically attach keyboard fallback on the underlying manager when owned. Default false. */
@@ -216,9 +234,11 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
   const ownsHid = !options.hid;
   const hid = options.hid ?? new DualSenseControllerManager();
   let audio: HapticAudioSink | null = options.audio ?? null;
+  const samples: SampleAudioSink | null = options.samples ?? null;
   let disposed = false;
 
   const continuousHandles = new Set<ContinuousHapticHandle>();
+  const sampleHandles = new Set<SamplePlaybackHandle>();
   const timers = new Set<ReturnType<typeof setTimeout>>();
   const trackers = new Set<ActionTracker<string, string>>();
   const capListeners = new Set<(event: CapabilitiesChangeEvent) => void>();
@@ -444,6 +464,77 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
         playControllerSpeakerTone: (spec) => {
           if (!disposed) audio?.playControllerSpeakerTone(spec);
         },
+        loadSample: (id, source) => {
+          const sink = samples ?? audio;
+          if (disposed || !sink?.loadSample) return Promise.resolve(false);
+          return sink.loadSample(id, source);
+        },
+        hasSample: (id) => {
+          const sink = samples ?? audio;
+          if (disposed || !sink?.hasSample) return false;
+          return sink.hasSample(id);
+        },
+        unloadSample: (id) => {
+          const sink = samples ?? audio;
+          if (!disposed) sink?.unloadSample?.(id);
+        },
+        playSample: (id, opts = {}) => {
+          if (disposed) return NOOP_SAMPLE_HANDLE;
+          // Drop handles whose samples already finished so long sessions don't accumulate them.
+          for (const h of sampleHandles) {
+            if (!h.active) sampleHandles.delete(h);
+          }
+
+          const r = resolveTarget();
+          const route = opts.route ?? 'pc';
+          const ownsControllerAudio = Boolean(audio && r.isPrimary && audio.dsMode !== 'none');
+          const can4Ch = Boolean(ownsControllerAudio && audio && audio.dsMaxChannelCount >= 4);
+
+          // Cross-brand fallback haptics when a game plays a VCM/Quad sample on Switch Pro / Xbox / standard pad
+          if ((route === 'vcm' || route === 'quad') && !can4Ch) {
+            const fb = opts.fallbackHaptic;
+            routeHapticPulse(getRouteCtx(), {
+              pan: opts.pan ?? 0,
+              freqHz: fb?.freqHz ?? 145,
+              durationMs: fb?.durationMs ?? (opts.loop ? 90 : 65),
+              intensity: fb?.intensity ?? Math.min(1, (opts.gain ?? 0.85) * 0.72),
+            });
+          }
+
+          const sink = samples ?? audio;
+          if (!sink?.playSample) return NOOP_SAMPLE_HANDLE;
+
+          // The bound DualSense audio device belongs to the primary player only. Never let another
+          // player's controller-routed sample reach it: VCM-only samples are skipped (fallback
+          // haptics above already fired) and speaker/quad samples are played on the PC bus instead.
+          let sinkOpts: PlaySampleOptions = opts;
+          if (route !== 'pc' && !ownsControllerAudio) {
+            if (route === 'vcm') return NOOP_SAMPLE_HANDLE;
+            sinkOpts = {
+              ...opts,
+              route: 'pc',
+              gain: (opts.gain ?? 0.85) * (route === 'speaker' ? 0.45 : 0.5),
+            };
+          }
+
+          const rawHandle = sink.playSample(id, sinkOpts);
+          if (!rawHandle.active) return rawHandle;
+
+          const tracked: SamplePlaybackHandle = {
+            get active() {
+              return !disposed && rawHandle.active;
+            },
+            update: (p) => {
+              if (!disposed) rawHandle.update(p);
+            },
+            stop: (fadeOutMs) => {
+              sampleHandles.delete(tracked);
+              rawHandle.stop(fadeOutMs);
+            },
+          };
+          sampleHandles.add(tracked);
+          return tracked;
+        },
       },
 
       lightbar: {
@@ -591,6 +682,15 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
         }
       }
       continuousHandles.clear();
+
+      for (const s of sampleHandles) {
+        try {
+          s.stop();
+        } catch {
+          // ignore
+        }
+      }
+      sampleHandles.clear();
 
       // Always silence ALL actuators (DualSense triggers + lightbar + Switch Pro HD Rumble + Gamepad rumble)
       hid.stopGamepadRumble();

@@ -8,26 +8,34 @@ import * as esbuild from 'esbuild';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const distDir = path.join(root, 'dist');
 
+async function collectTsEntries(dir) {
+  const entries = [];
+  for (const item of await fs.readdir(dir, { withFileTypes: true })) {
+    const full = path.join(dir, item.name);
+    if (item.isDirectory()) {
+      if (item.name === '__tests__') continue;
+      entries.push(...(await collectTsEntries(full)));
+    } else if (item.name.endsWith('.ts') && !item.name.endsWith('.test.ts') && item.name !== 'browser.ts') {
+      entries.push(full);
+    }
+  }
+  return entries;
+}
+
 await fs.rm(distDir, { recursive: true, force: true });
 
-// 1. Tree-shakable multi-entry ESM build (subpaths share chunks cleanly without duplicating protocol code)
+// 1. Preserve-modules ESM build (optimal file-level tree-shaking & lazy chunk splitting for Vite/Rollup/Webpack)
+const srcEntries = await collectTsEntries(path.join(root, 'src'));
 await esbuild.build({
   absWorkingDir: root,
-  entryPoints: {
-    index: 'src/index.ts',
-    'link/index': 'src/link/index.ts',
-    'bridge/index': 'src/bridge/index.ts',
-    'loop/index': 'src/loop/index.ts',
-  },
+  entryPoints: srcEntries,
+  outbase: 'src',
   outdir: 'dist',
-  bundle: true,
-  splitting: true,
+  bundle: false,
   format: 'esm',
   platform: 'browser',
   target: 'es2022',
   sourcemap: true,
-  treeShaking: true,
-  chunkNames: 'chunks/[name]-[hash]',
 });
 
 // 2. Single-file zero-bundler browser ESM bundles (for <script type="module"> via CDN / local HTML)
