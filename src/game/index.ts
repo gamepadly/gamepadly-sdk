@@ -36,3 +36,14 @@ export {
   toggleSeatAssignment,
   type SeatSlotCandidate,
 } from './seats.js';
+
+export {
+  DEFAULT_TAB_CHANNEL,
+  attachTabOwnershipClaimer,
+  claimControllerTab,
+  createTabActivityGate,
+  getControllerTabId,
+  releaseControllerTab,
+  type TabActivityGate,
+  type TabActivityGateOptions,
+} from './tabActivity.js';

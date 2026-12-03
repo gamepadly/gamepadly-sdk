@@ -30,6 +30,50 @@ describe('createGameLoop', () => {
 
     loop.dispose();
   });
+
+  it('skips updates while document.hidden is true when autoPauseOnHidden is enabled', () => {
+    const docTarget = new EventTarget();
+    const doc = {
+      hidden: false,
+      addEventListener: docTarget.addEventListener.bind(docTarget),
+      removeEventListener: docTarget.removeEventListener.bind(docTarget),
+    };
+    vi.stubGlobal('document', doc);
+
+    try {
+      const updates: number[] = [];
+      const renders: number[] = [];
+      const loop = createGameLoop({
+        maxDelta: 0.1,
+        onUpdate: (dt) => updates.push(dt),
+        onRender: (alpha) => renders.push(alpha),
+      });
+
+      loop.step(1000);
+      loop.step(1020);
+      expect(updates).toHaveLength(2);
+      expect(renders).toHaveLength(2);
+
+      // Hide tab: stepping must not advance simulation or render
+      doc.hidden = true;
+      docTarget.dispatchEvent(new Event('visibilitychange'));
+      loop.step(1040);
+      loop.step(5000);
+      expect(updates).toHaveLength(2);
+      expect(renders).toHaveLength(2);
+
+      // Return to foreground: reseeds lastNow so no huge delta spike occurs
+      doc.hidden = false;
+      docTarget.dispatchEvent(new Event('visibilitychange'));
+      loop.step(5020);
+      expect(updates).toHaveLength(3);
+      expect(updates[2]).toBe(0);
+
+      loop.dispose();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe('createDisposables', () => {

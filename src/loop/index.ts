@@ -240,9 +240,13 @@ export function createGameLoop(options: GameLoopOptions): GameLoop {
   let lastNow = 0;
   let accumulator = 0;
 
+  const isHiddenPaused = (): boolean =>
+    autoPause && typeof document !== 'undefined' && Boolean(document.hidden);
+
   const step = (nowMs: number) => {
-    if (paused) {
-      lastNow = nowMs;
+    if (paused || isHiddenPaused()) {
+      lastNow = 0;
+      accumulator = 0;
       return;
     }
     if (lastNow === 0) {
