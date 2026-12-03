@@ -11,8 +11,9 @@ Build controller-first browser games or adapt existing open-source HTML5/Canvas/
   * **L0 (Zero prompts)**: Gamepad API with 0% hidden deadzone + native **Xbox Series Impulse Triggers** (`trigger-rumble`).
   * **L1 (One-click WebHID, USB & Bluetooth)**: **DualSense / Edge** 10-zone Adaptive Triggers, 6-axis Gyro/Accel, dual-finger Touchpad, RGB Lightbar, Player/Mute LEDs & read-only firmware info; **Nintendo Switch Pro** dual-band LRA **HD Rumble**, 6-axis Gyro/Accel & read-only SPI calibration.
   * **L2 (Optional `@gamepadly/sdk/link`)**: 3-layer audio & **4-channel 48 kHz voice-coil haptics + controller speaker** (synthesis + **sample-driven `AudioBuffer` / 4ch Quad playback**) via browser `setSinkId()` or the standalone MIT companion [`gamepadly-link`](https://github.com/gamepadly/gamepadly-link).
-* **Sensors & Gestures (`v0.3.0`)** — 6-axis complementary-filter pose & flick/shake tracker (`createMotionTracker`), DualSense dual-finger touchpad gestures (`createTouchpadGestures`: swipe velocity, tap/double-tap, drag, two-finger pinch), and a DualSense-aware microphone blow sensor (`@gamepadly/sdk/mic`).
+* **Sensors & Gestures** — 6-axis complementary-filter pose & flick/shake tracker (`createMotionTracker`), DualSense dual-finger touchpad gestures (`createTouchpadGestures`: swipe velocity, tap/double-tap, drag, two-finger pinch), and a DualSense-aware microphone blow sensor (`@gamepadly/sdk/mic`).
 * **Portable mini-game contract (`@gamepadly/sdk/game`)** — write a game once as `{ manifest, mount(container, sdk) }`, run it on your own page with `createGameHost()`, and unit-test it without hardware via `createMockGameSDK()`.
+* **Build your own controller tester (`@gamepadly/sdk/diagnostics`, `v0.4.0`)** — framework-agnostic 72-sector stick circularity, resting-drift and micro-switch bounce verdicts, tested-button memory and intentional-input auto-switching between connected controllers.
 * **Multi-controller P1–P4** — independent slot polling, per-player triggers/haptics, and `onCapabilitiesChange` hotplug notifications.
 * **Semantic Action Map** — fuse gamepad sticks/buttons/triggers with keyboard & mouse fallbacks, complete with `justPressed`, `justReleased`, and `heldMs`.
 * **Declarative Key/Mouse Bridge (`@gamepadly/sdk/bridge`)** — turn existing keyboard/mouse open-source H5 games into controller + haptics experiences in minutes.
@@ -40,9 +41,10 @@ Or use directly in plain HTML with zero bundler:
 | :--- | :--- |
 | `@gamepadly/sdk` | Core `createGamepadly()` hub, P1–P4 players, `ActionTracker`, pure `createMotionTracker()` / `createTouchpadGestures()` / `createTactileBuffer()`, cross-brand tactile presets & haptics router, low-level `ControllerManager` & protocol encoders |
 | `@gamepadly/sdk/audio` | Optional `createSampleBank()` for **sample-driven PC / Speaker / VCM / 4ch Quad playback** on any `AudioRoutingProvider` (`createPcAudioRouting(ctx)` or the Link engine) |
-| `@gamepadly/sdk/mic` | Optional `createMicBlowSensor()` / `analyzeBlowSpectrum()` (prefers a DualSense mic, works with any mic) |
-| `@gamepadly/sdk/link` | Optional `ThreeLayerAudioEngine` / `createLinkAudio()` (PC synth + DualSense 4ch, sample bank pre-wired), browser `setSinkId` routing, and `Gamepadly Link` `protocol/v1` |
-| `@gamepadly/sdk/game` | Optional portable mini-game contract (`GameModule`, `GameSDK`, `defineGame`), reference `createGameHost()`, and `createMockGameSDK()` for tests |
+| `@gamepadly/sdk/mic` | Optional `createMicBlowSensor()` / `analyzeBlowSpectrum()`, `createMicLevelMeter()` and raw `openMicInput()` (prefers a DualSense mic, works with any mic) |
+| `@gamepadly/sdk/link` | Optional `ThreeLayerAudioEngine` / `createLinkAudio()` (PC synth + DualSense 4ch, sample bank pre-wired), one-call `connectDualSenseViaCompanion()` / `connectDualSenseViaBrowser()`, and `Gamepadly Link` `protocol/v1` |
+| `@gamepadly/sdk/diagnostics` | Optional tester core: `createControllerTelemetry()`, `createCircularity()` / `buildSectorPath()`, `StickDriftTracker`, `ButtonBounceTracker` |
+| `@gamepadly/sdk/game` | Optional portable mini-game contract (`GameModule`, `GameSDK`, `defineGame`), reference `createGameHost()`, `createMockGameSDK()` for tests, and P1–P4 seat helpers |
 | `@gamepadly/sdk/bridge` | Optional `createKeyMouseBridge()` + built-in profiles (`platformer`, `arcade-4way`, `racing`, `twin-stick`) for adapting keyboard/mouse H5 games |
 | `@gamepadly/sdk/loop` | Optional `createCanvasStage()`, `createGameLoop({ fixedStep })`, and `createDisposables()` |
 | `@gamepadly/sdk/browser` | All-in-one single-file browser ESM bundle for zero-bundler HTML usage |
@@ -116,15 +118,21 @@ See [`examples/bridge-arcade-demo.html`](./examples/bridge-arcade-demo.html) for
 
 ```ts
 import { createGamepadly } from '@gamepadly/sdk';
-import { createLinkAudio } from '@gamepadly/sdk/link';
+import { connectDualSenseViaBrowser, connectDualSenseViaCompanion, createLinkAudio } from '@gamepadly/sdk/link';
 
 const audio = createLinkAudio(); // custom { httpBase, wsBase } supported
 const hub = createGamepadly({ audio });
 
-// Must be triggered from a user click (Chrome LNA loopback compliance)
+// Must be triggered from a user click (Chrome LNA loopback compliance). Never throws.
 connectLinkBtn.addEventListener('click', async () => {
-  await audio.initPcOutput();
-  await audio.bindDualSenseViaCompanion();
+  const res = await connectDualSenseViaCompanion(audio); // on Windows, starts Link via gamepadly-link://start if needed
+  if (!res.ok) showError(res.error); // 'link_not_running' | 'failed'
+  hub.syncCapabilities();
+});
+
+// Zero-install alternative: desktop Chrome/Edge + DualSense on USB-C via AudioContext.setSinkId()
+browserSinkBtn.addEventListener('click', async () => {
+  const res = await connectDualSenseViaBrowser(audio); // 'no_set_sink_id' | 'dualsense_audio_not_found' | 'failed'
   hub.syncCapabilities();
 });
 ```
@@ -165,6 +173,45 @@ enableMicBtn.addEventListener('click', () => mic.start());
 > Controller-routed samples (`'speaker'`, `'vcm'`, `'quad'`) only reach the DualSense for the player that owns the
 > bound 4-channel device (the primary player). Other players' samples play on the PC bus, and VCM-only samples are
 > replaced by their cross-brand fallback haptic.
+
+## Build Your Own Controller Tester (`@gamepadly/sdk/diagnostics`, `v0.4.0`)
+
+The same measurement core that powers gamepadly.com's tester, with no UI attached. Use raw axes (no deadzone):
+circularity is the mean radial error over the 72 sectors you have swept at the rim.
+
+```ts
+import { createGamepadly } from '@gamepadly/sdk';
+import { buildSectorPath, createControllerTelemetry } from '@gamepadly/sdk/diagnostics';
+import { createMicLevelMeter } from '@gamepadly/sdk/mic';
+
+const hub = createGamepadly();
+connectBtn.addEventListener('click', () => hub.connectWebHID()); // optional DualSense / Switch Pro upgrade
+
+const telemetry = createControllerTelemetry({ source: hub.hid /* , brandFilter: 'sony' */ });
+function frame(now: number) {
+  const f = telemetry.update(now); // auto-switches to the controller the user is actually moving
+  const left = f.diagnostics.circularity.left; // coveragePct, avgErrorPct
+  const drift = f.diagnostics.drift.getSnapshot(); // left.verdict / right.verdict: 'waiting' | 'normal' | 'mild' | 'drift'
+  const bounced = f.diagnostics.bounce.getBouncedButtons(); // suspected double-clicks
+  svgPath.setAttribute('d', buildSectorPath(left.sectors, 80, 80, 58));
+  render(f.input, f.diagnostics.tested, left, drift, bounced);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// Microphone level meter (prefers the DualSense mic); start() inside a click
+const meter = createMicLevelMeter();
+micBtn.addEventListener('click', () => meter.start());
+// each frame: meter.sample().level (0..1)
+
+// Revoke the WebHID permission so the browser stops auto-reconnecting it
+forgetBtn.addEventListener('click', () => hub.disconnectWebHID(undefined, { forget: true }));
+```
+
+`createGamepadly()` resets triggers/rumble and stops continuous audio haptics on `pagehide`; pass
+`teardownAudioOnExit: true` to also release the DualSense 4-channel output. Hosts that drive a
+`DualSenseControllerManager` directly (e.g. a React context) can reuse the same hotplug / polling /
+page-exit core without the multi-player hub via `attachControllerLifecycle(hid, { audio, onChange })`.
 
 ## Build a Portable Mini-Game (`@gamepadly/sdk/game`)
 
