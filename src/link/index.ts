@@ -1,10 +1,12 @@
 /**
- * @gamepadly/sdk/link — Optional 3-Layer Audio & Gamepadly Link 4-Channel WASAPI Client
+ * @gamepadly/sdk/link — Optional 3-Layer Audio, Sample Bank, Mic Blow Sensor & Gamepadly Link 4-Channel WASAPI Client
  */
 export {
   COMPANION_HTTP_BASE,
   COMPANION_WS_BASE,
   ThreeLayerAudioEngine,
+  type AudioGraphEvent,
+  type AudioRoutingSnapshot,
   type BrowserAudioDeviceInfo,
   type ComboPresetId,
   type CompanionHealth,
@@ -22,9 +24,46 @@ export {
   type WasapiEndpointInfo,
 } from './engine.js';
 
-import { ThreeLayerAudioEngine, type ThreeLayerAudioEngineOptions } from './engine.js';
+export {
+  type PlaySampleOptions,
+  type RawPcmSample,
+  type SamplePlaybackHandle,
+  type SampleRoute,
+  type SampleSource,
+} from '../haptics/samples.js';
 
-/** Convenience factory creating a standalone ThreeLayerAudioEngine / Gamepadly Link client. */
-export function createLinkAudio(options?: ThreeLayerAudioEngineOptions): ThreeLayerAudioEngine {
-  return new ThreeLayerAudioEngine(options);
+export { createSampleBank, type SampleBank } from './sampleBank.js';
+
+export {
+  analyzeBlowSpectrum,
+  createMicBlowSensor,
+  type BlowSpectrumMetrics,
+  type MicBlowOptions,
+  type MicBlowSensor,
+  type MicBlowState,
+  type MicBlowStatus,
+} from './mic.js';
+
+import { ThreeLayerAudioEngine, type ThreeLayerAudioEngineOptions } from './engine.js';
+import { createSampleBank, type SampleBank } from './sampleBank.js';
+
+export type LinkAudioEngine = ThreeLayerAudioEngine &
+  Pick<SampleBank, 'loadSample' | 'hasSample' | 'unloadSample' | 'playSample'> & {
+    stopAllSamples(fadeOutMs?: number): void;
+  };
+
+/**
+ * Convenience factory creating a standalone ThreeLayerAudioEngine / Gamepadly Link client
+ * pre-wired with a 4-channel sample playback bank (`loadSample`, `playSample`, `stopAllSamples`).
+ */
+export function createLinkAudio(options?: ThreeLayerAudioEngineOptions): LinkAudioEngine {
+  const engine = new ThreeLayerAudioEngine(options);
+  const bank = createSampleBank(engine);
+  return Object.assign(engine, {
+    loadSample: bank.loadSample,
+    hasSample: bank.hasSample,
+    unloadSample: bank.unloadSample,
+    playSample: bank.playSample,
+    stopAllSamples: bank.stopAll,
+  });
 }

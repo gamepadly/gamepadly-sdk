@@ -9,8 +9,9 @@ Build controller-first browser games or adapt existing open-source HTML5/Canvas/
 * **Zero runtime dependencies & tree-shakable subpaths** — works with Vite, Webpack, Next.js, Three.js, Phaser, PixiJS, React, Vue, Electron, or plain `<script type="module">` HTML.
 * **Capability-Driven across brands (L0 → L1 → L2)**:
   * **L0 (Zero prompts)**: Gamepad API with 0% hidden deadzone + native **Xbox Series Impulse Triggers** (`trigger-rumble`).
-  * **L1 (One-click WebHID, USB & Bluetooth)**: **DualSense / Edge** 10-zone Adaptive Triggers, 6-axis Gyro/Accel, dual-finger Touchpad, RGB Lightbar & read-only firmware info; **Nintendo Switch Pro** dual-band LRA **HD Rumble**, 6-axis Gyro/Accel & read-only SPI calibration.
-  * **L2 (Optional `@gamepadly/sdk/link`)**: 3-layer audio & **4-channel 48 kHz voice-coil haptics + controller speaker** via browser `setSinkId()` or the standalone MIT companion [`gamepadly-link`](https://github.com/gamepadly/gamepadly-link).
+  * **L1 (One-click WebHID, USB & Bluetooth)**: **DualSense / Edge** 10-zone Adaptive Triggers, 6-axis Gyro/Accel, dual-finger Touchpad, RGB Lightbar, Player/Mute LEDs & read-only firmware info; **Nintendo Switch Pro** dual-band LRA **HD Rumble**, 6-axis Gyro/Accel & read-only SPI calibration.
+  * **L2 (Optional `@gamepadly/sdk/link`)**: 3-layer audio & **4-channel 48 kHz voice-coil haptics + controller speaker** (synthesis + **sample-driven `AudioBuffer` / 4ch Quad playback**) via browser `setSinkId()` or the standalone MIT companion [`gamepadly-link`](https://github.com/gamepadly/gamepadly-link).
+* **Astro-Ready Sensors & Gestures (`v0.3.0`)** — 6-axis complementary-filter pose & flick/shake tracker (`createMotionTracker`), DualSense dual-finger touchpad gestures (`createTouchpadGestures`: swipe velocity, tap/double-tap, drag, two-finger pinch), and a DualSense-aware microphone blow sensor (`createMicBlowSensor`).
 * **Multi-controller P1–P4** — independent slot polling, per-player triggers/haptics, and `onCapabilitiesChange` hotplug notifications.
 * **Semantic Action Map** — fuse gamepad sticks/buttons/triggers with keyboard & mouse fallbacks, complete with `justPressed`, `justReleased`, and `heldMs`.
 * **Declarative Key/Mouse Bridge (`@gamepadly/sdk/bridge`)** — turn existing keyboard/mouse open-source H5 games into controller + haptics experiences in minutes.
@@ -36,8 +37,8 @@ Or use directly in plain HTML with zero bundler:
 
 | Import | Purpose |
 | :--- | :--- |
-| `@gamepadly/sdk` | Core `createGamepadly()` hub, P1–P4 players, `ActionTracker`, cross-brand tactile presets & haptics router, low-level `ControllerManager` & protocol encoders |
-| `@gamepadly/sdk/link` | Optional `ThreeLayerAudioEngine` / `createLinkAudio()` for PC synth audio, browser `setSinkId` 4ch routing, and `Gamepadly Link` `protocol/v1` |
+| `@gamepadly/sdk` | Core `createGamepadly()` hub, P1–P4 players, `ActionTracker`, `createMotionTracker()`, `createTouchpadGestures()`, `createTactileBuffer()`, cross-brand tactile presets & haptics router, low-level `ControllerManager` & protocol encoders |
+| `@gamepadly/sdk/link` | Optional `ThreeLayerAudioEngine` / `createLinkAudio()` for PC synth & **4ch sample-driven VCM/Speaker/Quad playback**, `createMicBlowSensor()`, browser `setSinkId` routing, and `Gamepadly Link` `protocol/v1` |
 | `@gamepadly/sdk/bridge` | Optional `createKeyMouseBridge()` + built-in profiles (`platformer`, `arcade-4way`, `racing`, `twin-stick`) for adapting keyboard/mouse H5 games |
 | `@gamepadly/sdk/loop` | Optional `createCanvasStage()`, `createGameLoop({ fixedStep })`, and `createDisposables()` |
 | `@gamepadly/sdk/browser` | All-in-one single-file browser ESM bundle for zero-bundler HTML usage |
@@ -122,6 +123,36 @@ connectLinkBtn.addEventListener('click', async () => {
   await audio.bindDualSenseViaCompanion();
   hub.syncCapabilities();
 });
+```
+
+## Advanced Game Capabilities (`v0.3.0`): 4ch Samples, Motion Pose, Touchpad Gestures & Mic Blow
+
+```ts
+import { createGamepadly, createTactileBuffer } from '@gamepadly/sdk';
+import { createLinkAudio, createMicBlowSensor } from '@gamepadly/sdk/link';
+
+const audio = createLinkAudio();
+const hub = createGamepadly({ audio });
+const p1 = hub.player(0);
+
+// 1. Sample-driven 4-channel audio/haptics (URL, ArrayBuffer, or 48 kHz quad PCM)
+await p1.audio.loadSample('ice_step', createTactileBuffer('footstep_ice'));
+// Routes Ch0/1 -> DualSense Speaker, Ch2/3 -> L/R VCM (auto-falls back on Switch Pro & Xbox)
+p1.audio.playSample('ice_step', { route: 'quad', pan: -0.7, playbackRate: 1.1 });
+
+// 2. 6-axis pose + flick/shake tracker
+const motion = p1.createMotionTracker();
+// Call motion.recenter() to zero comfortable lap pose; read pitch/roll/yaw, justFlicked, shakeIntensity
+const pose = motion.update(p1.input.getState(), 1 / 60);
+
+// 3. DualSense dual-finger touchpad gestures (swipe velocity, taps, drag, pinch)
+const touchpad = p1.createTouchpadGestures();
+const tp = touchpad.update(p1.input.getState(), 1 / 60); // tp.vx, tp.justSwiped, tp.pinchScale
+
+// 4. Blow-into-mic sensor (prefers DualSense mic, disables browser noiseSuppression)
+const mic = createMicBlowSensor();
+enableMicBtn.addEventListener('click', () => mic.start());
+// In your game loop: const blow = mic.sample(); // blow.intensity (0..1), blow.blowing
 ```
 
 ## Development
