@@ -1,6 +1,6 @@
 {
   "name": "@gamepadly/sdk",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Headless, framework-agnostic Web Gamepad, WebHID (DualSense Adaptive Triggers, Switch Pro HD Rumble, Gyro), Xbox Impulse Triggers, 4ch Audio Haptics (Gamepadly Link) and H5 Key/Mouse Bridge SDK.",
   "license": "MIT",
   "type": "module",
@@ -47,6 +47,18 @@
     "./link": {
       "types": "./dist/link/index.d.ts",
       "import": "./dist/link/index.js"
+    },
+    "./audio": {
+      "types": "./dist/audio/index.d.ts",
+      "import": "./dist/audio/index.js"
+    },
+    "./mic": {
+      "types": "./dist/mic/index.d.ts",
+      "import": "./dist/mic/index.js"
+    },
+    "./game": {
+      "types": "./dist/game/index.d.ts",
+      "import": "./dist/game/index.js"
     },
     "./bridge": {
       "types": "./dist/bridge/index.d.ts",

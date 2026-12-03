@@ -10,6 +10,10 @@
  *  - 'setsinkid': Zero-install browser-native AudioContext.setSinkId() 4ch discrete routing
  */
 
+import type { AudioGraphEvent, AudioRoutingProvider, AudioRoutingSnapshot } from '../audio/routing.js';
+
+export type { AudioGraphEvent, AudioRoutingSnapshot };
+
 export const COMPANION_HTTP_BASE = 'http://127.0.0.1:5178';
 export const COMPANION_WS_BASE = 'ws://127.0.0.1:5178';
 
@@ -116,7 +120,7 @@ export interface ThreeLayerAudioEngineOptions {
   wsBase?: string;
 }
 
-export class ThreeLayerAudioEngine {
+export class ThreeLayerAudioEngine implements AudioRoutingProvider {
   private readonly httpBase: string;
   private readonly wsBase: string;
 
@@ -168,8 +172,35 @@ export class ThreeLayerAudioEngine {
     }
   }
 
-  // Track active continuous handles for clean disposal
+  // Track active continuous handles & graph lifecycle subscribers
   private activeContinuous = new Set<ContinuousHapticHandle>();
+  private audioGraphListeners = new Set<(event: AudioGraphEvent) => void>();
+
+  public onAudioGraphChange(listener: (event: AudioGraphEvent) => void): () => void {
+    this.audioGraphListeners.add(listener);
+    return () => {
+      this.audioGraphListeners.delete(listener);
+    };
+  }
+
+  public getAudioRouting(): AudioRoutingSnapshot {
+    return {
+      pcCtx: this.pcCtx,
+      pcMasterGain: this.pcMasterGain,
+      dsCtx: this.dsCtx,
+      dsChGains: this.dsChGains,
+    };
+  }
+
+  private emitAudioGraph(event: AudioGraphEvent): void {
+    for (const fn of this.audioGraphListeners) {
+      try {
+        fn(event);
+      } catch {
+        // ignore
+      }
+    }
+  }
 
   // Companion WebSocket lifecycle & auto-reconnect
   private companionToken = '';
@@ -398,6 +429,7 @@ export class ThreeLayerAudioEngine {
 
     this.pcAnalysers = [anL, anR];
     this.pcNoiseBuffer = this.createNoiseBuffer(ctx);
+    this.emitAudioGraph('pc_ready');
   }
 
   // =========================================================================
@@ -646,6 +678,7 @@ export class ThreeLayerAudioEngine {
       this.dsMerger.connect(ctx.destination);
     }
     this.dsNoiseBuffer = this.createNoiseBuffer(ctx);
+    this.emitAudioGraph('ds_ready');
   }
 
   public async teardownDsOutput(): Promise<void> {
@@ -655,6 +688,7 @@ export class ThreeLayerAudioEngine {
       this.reconnectTimer = null;
     }
     this.stopAllContinuous();
+    this.emitAudioGraph('ds_teardown');
     if (this.dsWorklet) {
       try {
         this.dsWorklet.port.onmessage = null;

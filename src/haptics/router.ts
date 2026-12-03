@@ -7,6 +7,11 @@ import {
   buildSwitchHdFromPulse,
   type TactilePresetId,
 } from './presets.js';
+import type {
+  PlaySampleOptions,
+  SamplePlaybackHandle,
+  SampleSource,
+} from './samples.js';
 
 export interface HapticPulseSpec {
   pan?: number; // -1 (Left) .. +1 (Right)
@@ -75,6 +80,14 @@ export interface ImpulseTriggerSpec {
   strongGrip?: number; // 0..1
 }
 
+/** Structural 4-channel sample playback sink satisfied by `SampleBank` and `LinkAudioEngine`. */
+export interface SampleAudioSink {
+  loadSample(id: string, source: SampleSource): Promise<boolean>;
+  hasSample(id: string): boolean;
+  unloadSample(id: string): void;
+  playSample(id: string, options?: PlaySampleOptions): SamplePlaybackHandle;
+}
+
 /**
  * Structural audio/4ch-haptics sink satisfied by `ThreeLayerAudioEngine` in `@gamepadly/sdk/link`.
  * Keeping this interface in core ensures `@gamepadly/sdk` stays tree-shakable with zero audio dependency.
@@ -89,6 +102,10 @@ export interface HapticAudioSink {
   playPcTone(spec: ToneSpec): void;
   playPcNoiseBurst(opts: NoiseBurstSpec): void;
   playControllerSpeakerTone(spec: ToneSpec): void;
+  loadSample?(id: string, source: SampleSource): Promise<boolean>;
+  hasSample?(id: string): boolean;
+  unloadSample?(id: string): void;
+  playSample?(id: string, options?: PlaySampleOptions): SamplePlaybackHandle;
 }
 
 export interface HapticRouteContext {

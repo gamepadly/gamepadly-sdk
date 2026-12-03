@@ -1,10 +1,15 @@
 /**
- * @gamepadly/sdk/link — Optional 3-Layer Audio & Gamepadly Link 4-Channel WASAPI Client
+ * @gamepadly/sdk/link — Optional 3-Layer Audio Engine & Gamepadly Link 4-Channel WASAPI Client
+ *
+ * Sample playback lives in `@gamepadly/sdk/audio` and the mic blow sensor in `@gamepadly/sdk/mic`;
+ * `createLinkAudio()` simply pre-wires a sample bank onto the engine for convenience.
  */
 export {
   COMPANION_HTTP_BASE,
   COMPANION_WS_BASE,
   ThreeLayerAudioEngine,
+  type AudioGraphEvent,
+  type AudioRoutingSnapshot,
   type BrowserAudioDeviceInfo,
   type ComboPresetId,
   type CompanionHealth,
@@ -23,8 +28,25 @@ export {
 } from './engine.js';
 
 import { ThreeLayerAudioEngine, type ThreeLayerAudioEngineOptions } from './engine.js';
+import { createSampleBank, type SampleBank } from '../audio/sampleBank.js';
 
-/** Convenience factory creating a standalone ThreeLayerAudioEngine / Gamepadly Link client. */
-export function createLinkAudio(options?: ThreeLayerAudioEngineOptions): ThreeLayerAudioEngine {
-  return new ThreeLayerAudioEngine(options);
+export type LinkAudioEngine = ThreeLayerAudioEngine &
+  Pick<SampleBank, 'loadSample' | 'hasSample' | 'unloadSample' | 'playSample'> & {
+    stopAllSamples(fadeOutMs?: number): void;
+  };
+
+/**
+ * Convenience factory creating a standalone ThreeLayerAudioEngine / Gamepadly Link client
+ * pre-wired with a 4-channel sample playback bank (`loadSample`, `playSample`, `stopAllSamples`).
+ */
+export function createLinkAudio(options?: ThreeLayerAudioEngineOptions): LinkAudioEngine {
+  const engine = new ThreeLayerAudioEngine(options);
+  const bank = createSampleBank(engine);
+  return Object.assign(engine, {
+    loadSample: bank.loadSample,
+    hasSample: bank.hasSample,
+    unloadSample: bank.unloadSample,
+    playSample: bank.playSample,
+    stopAllSamples: bank.stopAll,
+  });
 }
