@@ -10,16 +10,9 @@
  *  - 'setsinkid': Zero-install browser-native AudioContext.setSinkId() 4ch discrete routing
  */
 
-export type AudioGraphEvent = 'pc_ready' | 'ds_ready' | 'ds_teardown';
+import type { AudioGraphEvent, AudioRoutingProvider, AudioRoutingSnapshot } from '../audio/routing.js';
 
-export interface AudioRoutingSnapshot {
-  pcCtx: AudioContext | null;
-  pcMasterGain: GainNode | null;
-  dsCtx: AudioContext | null;
-  dsChGains: ReadonlyArray<GainNode>;
-  dsMode: DualSenseAudioMode;
-  dsMaxChannelCount: number;
-}
+export type { AudioGraphEvent, AudioRoutingSnapshot };
 
 export const COMPANION_HTTP_BASE = 'http://127.0.0.1:5178';
 export const COMPANION_WS_BASE = 'ws://127.0.0.1:5178';
@@ -127,7 +120,7 @@ export interface ThreeLayerAudioEngineOptions {
   wsBase?: string;
 }
 
-export class ThreeLayerAudioEngine {
+export class ThreeLayerAudioEngine implements AudioRoutingProvider {
   private readonly httpBase: string;
   private readonly wsBase: string;
 
@@ -196,8 +189,6 @@ export class ThreeLayerAudioEngine {
       pcMasterGain: this.pcMasterGain,
       dsCtx: this.dsCtx,
       dsChGains: this.dsChGains,
-      dsMode: this.dsMode,
-      dsMaxChannelCount: this.dsMaxChannelCount,
     };
   }
 

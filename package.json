@@ -48,6 +48,18 @@
       "types": "./dist/link/index.d.ts",
       "import": "./dist/link/index.js"
     },
+    "./audio": {
+      "types": "./dist/audio/index.d.ts",
+      "import": "./dist/audio/index.js"
+    },
+    "./mic": {
+      "types": "./dist/mic/index.d.ts",
+      "import": "./dist/mic/index.js"
+    },
+    "./game": {
+      "types": "./dist/game/index.d.ts",
+      "import": "./dist/game/index.js"
+    },
     "./bridge": {
       "types": "./dist/bridge/index.d.ts",
       "import": "./dist/bridge/index.js"
