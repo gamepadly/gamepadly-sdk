@@ -1,0 +1,179 @@
+/**
+ * Framework-agnostic controller tester core: per-controller 360° circularity, resting drift,
+ * micro-switch bounce and tested-button memory, plus intentional-input auto-switching between
+ * connected controllers. Call `update(now)` once per animation frame and render the frame however
+ * you like (React, Vue, Canvas, plain DOM).
+ */
+import {
+  createEmptyInput,
+  type ButtonName,
+  type ControllerBrand,
+  type ControllerSlotInfo,
+  type UnifiedInputState,
+} from '../hid/index.js';
+import { SlotAutoSwitcher, type SlotMotionSample } from '../input/slotSwitcher.js';
+import { createCircularity, updateCircularity, type CircularityStats } from './circularity.js';
+import {
+  ButtonBounceTracker,
+  StickDriftTracker,
+  type ButtonBounceTrackerOptions,
+  type StickDriftTrackerOptions,
+} from './stick.js';
+
+/** The subset of `DualSenseControllerManager` the telemetry reads (any compatible source works). */
+export interface TelemetrySource {
+  getConnectedControllers(): ControllerSlotInfo[];
+  getActiveSlotId(): string | null;
+  getInputState(slotId?: string): UnifiedInputState;
+  setActiveSlot(slotId: string): boolean;
+}
+
+export interface ControllerTelemetryOptions {
+  source: TelemetrySource;
+  /** Only bind controllers of this brand (brand-dedicated tester pages). Others go to `otherSlots`. */
+  brandFilter?: ControllerBrand;
+  /**
+   * Called to change the active controller (auto-switch, brand scoping, `selectSlot`).
+   * Defaults to `source.setActiveSlot`; pass your own to keep host UI state in sync.
+   */
+  setActiveSlot?: (slotId: string) => void;
+  drift?: StickDriftTrackerOptions;
+  bounce?: ButtonBounceTrackerOptions;
+}
+
+export interface SlotDiagnostics {
+  circularity: { left: CircularityStats; right: CircularityStats };
+  drift: StickDriftTracker;
+  bounce: ButtonBounceTracker;
+  tested: Set<ButtonName>;
+}
+
+export interface TelemetryFrame {
+  now: number;
+  /** Controllers bound to this tester (all, or only `brandFilter` matches). */
+  slots: ControllerSlotInfo[];
+  /** Connected controllers excluded by `brandFilter`. */
+  otherSlots: ControllerSlotInfo[];
+  activeSlotId: string | null;
+  /** Key of the per-controller memory used this frame (`activeSlotId` or a placeholder). */
+  slotKey: string;
+  /** Raw input of the active controller (empty state when none is bound). */
+  input: UnifiedInputState;
+  /** True when any bound controller received intentional input this frame. */
+  triggered: boolean;
+  /** Live per-controller measurements (mutated in place by later frames). */
+  diagnostics: SlotDiagnostics;
+}
+
+export interface ControllerTelemetry {
+  /** Samples all controllers once; call every animation frame with `performance.now()`. */
+  update(now: number): TelemetryFrame;
+  /** Manually selects a controller and pauses auto-switching briefly so it isn't undone. */
+  selectSlot(slotId: string, now: number): void;
+  /** Clears circularity, drift, bounce and tested-button memory for the current controller. */
+  resetActive(): void;
+  /** Returns (creating if needed) the stored measurements for a controller key. */
+  getDiagnostics(slotKey: string): SlotDiagnostics;
+}
+
+export function createControllerTelemetry(options: ControllerTelemetryOptions): ControllerTelemetry {
+  const { source, brandFilter } = options;
+  const setActive = options.setActiveSlot ?? ((id: string) => void source.setActiveSlot(id));
+  const switcher = new SlotAutoSwitcher();
+  const memory = new Map<string, SlotDiagnostics>();
+  let latestSamples: SlotMotionSample[] = [];
+  let activeKey = brandFilter ? `__none_${brandFilter}__` : '__none__';
+
+  const createDiagnostics = (): SlotDiagnostics => ({
+    circularity: { left: createCircularity(), right: createCircularity() },
+    drift: new StickDriftTracker(options.drift),
+    bounce: new ButtonBounceTracker(options.bounce),
+    tested: new Set<ButtonName>(),
+  });
+
+  const getDiagnostics = (key: string): SlotDiagnostics => {
+    let d = memory.get(key);
+    if (!d) {
+      d = createDiagnostics();
+      memory.set(key, d);
+    }
+    return d;
+  };
+
+  return {
+    update(now) {
+      const allSlots = source.getConnectedControllers();
+      const slots = brandFilter ? allSlots.filter((s) => s.identity.brand === brandFilter) : allSlots;
+      const otherSlots = brandFilter ? allSlots.filter((s) => s.identity.brand !== brandFilter) : [];
+
+      const globalActiveId = source.getActiveSlotId();
+      let activeSlotId: string | null = globalActiveId;
+      if (brandFilter) {
+        if (slots.length === 0) {
+          activeSlotId = null;
+        } else if (!globalActiveId || !slots.some((s) => s.id === globalActiveId)) {
+          activeSlotId = slots[0].id;
+          setActive(activeSlotId);
+        }
+      }
+
+      let triggered = false;
+      if (slots.length > 0) {
+        latestSamples = slots.map((slot) => {
+          const s = source.getInputState(slot.id);
+          return {
+            id: slot.id,
+            lastActivityAt: slot.lastActivityAt,
+            lx: s.lx,
+            ly: s.ly,
+            rx: s.rx,
+            ry: s.ry,
+            l2: s.l2,
+            r2: s.r2,
+          };
+        });
+        const { switchTo, triggeredSlotId } = switcher.evaluate(latestSamples, activeSlotId, now);
+        if (switchTo && switchTo !== activeSlotId) {
+          activeSlotId = switchTo;
+          setActive(switchTo);
+        }
+        triggered = triggeredSlotId !== null;
+      } else {
+        latestSamples = [];
+      }
+
+      const slotKey = activeSlotId ?? (brandFilter ? `__none_${brandFilter}__` : '__none__');
+      activeKey = slotKey;
+      const diagnostics = getDiagnostics(slotKey);
+
+      const input = activeSlotId
+        ? source.getInputState(activeSlotId)
+        : brandFilter
+          ? createEmptyInput()
+          : source.getInputState();
+
+      if (input.connected) {
+        updateCircularity(diagnostics.circularity.left, input.lx, input.ly);
+        updateCircularity(diagnostics.circularity.right, input.rx, input.ry);
+        diagnostics.drift.update(input.lx, input.ly, input.rx, input.ry, now);
+        diagnostics.bounce.update(input.buttons, now);
+        for (const [btn, pressed] of Object.entries(input.buttons) as Array<[ButtonName, boolean]>) {
+          if (pressed) diagnostics.tested.add(btn);
+        }
+      }
+
+      return { now, slots, otherSlots, activeSlotId, slotKey, input, triggered, diagnostics };
+    },
+
+    selectSlot(slotId, now) {
+      switcher.notifyManualSelect(latestSamples, now);
+      setActive(slotId);
+    },
+
+    resetActive() {
+      memory.set(activeKey, createDiagnostics());
+    },
+
+    getDiagnostics,
+  };
+}

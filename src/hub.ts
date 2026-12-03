@@ -1,3 +1,4 @@
+import { attachControllerLifecycle } from './lifecycle.js';
 import {
   DualSenseControllerManager,
   applyDeadzone,
@@ -133,8 +134,13 @@ export interface GamepadlyHubOptions {
   autoHotplug?: boolean;
   /** Automatically attach keyboard fallback on the underlying manager when owned. Default false. */
   attachKeyboardFallback?: boolean;
-  /** Automatically reset triggers/rumble on `pagehide` / `beforeunload`. Default true. */
+  /**
+   * On `pagehide` / `beforeunload`: reset triggers, rumble and HD Rumble on every controller and stop
+   * continuous audio haptics. Default true.
+   */
   autoEmergencyReset?: boolean;
+  /** Also release the DualSense 4-channel audio output on page exit. Default false. */
+  teardownAudioOnExit?: boolean;
   /** Poll interval (ms) for detecting Gamepad API capability changes. Default 250. Set 0 to disable. */
   capabilityPollMs?: number;
 }
@@ -148,6 +154,11 @@ export interface GamepadlyHub {
   readonly hid: DualSenseControllerManager;
   /** Connects a DualSense / Switch Pro controller via browser WebHID picker (must be called in a user gesture). */
   connectWebHID(): Promise<boolean>;
+  /**
+   * Disconnects a WebHID controller (default: the active one). With `forget: true` the browser
+   * permission is revoked too, so it will not silently reconnect on the next visit.
+   */
+  disconnectWebHID(slotId?: string, options?: { forget?: boolean }): Promise<void>;
   /** Re-attaches previously authorized WebHID controllers with zero prompts. */
   reconnectAuthorized(): Promise<boolean>;
   /** Attaches or detaches a 3-layer audio / Link engine at runtime. */
@@ -215,7 +226,7 @@ function computeCapabilities(
 
 function buildCapabilitySignature(slots: ControllerSlotInfo[], active: PlayerCapabilities): string {
   const slotSig = slots
-    .map((s) => `${s.id}:${s.source}:${s.identity.model}:${s.identity.transport}`)
+    .map((s) => `${s.id}:${s.source}:${s.identity.model}:${s.identity.displayName}:${s.identity.transport}`)
     .join(',');
   return [
     slotSig,
@@ -243,9 +254,6 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
   const trackers = new Set<ActionTracker<string, string>>();
   const capListeners = new Set<(event: CapabilitiesChangeEvent) => void>();
 
-  if (options.autoHotplug !== false) {
-    hid.attachHidHotplug();
-  }
   if (options.attachKeyboardFallback && ownsHid) {
     hid.attachKeyboardFallback();
   }
@@ -273,29 +281,15 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
     computeCapabilities(hid, audio, undefined, true)
   );
 
-  const unsubHidStatus = hid.onStatusChange(() => {
-    syncCapabilities();
+  const detachLifecycle = attachControllerLifecycle(hid, {
+    autoHotplug: options.autoHotplug,
+    detachHotplugOnCleanup: ownsHid,
+    autoEmergencyReset: options.autoEmergencyReset,
+    teardownAudioOnExit: options.teardownAudioOnExit,
+    audio: () => audio,
+    pollMs: options.capabilityPollMs ?? 250,
+    onChange: syncCapabilities,
   });
-
-  const onGamepadEvent = () => syncCapabilities();
-  const onPageHide = () => hid.emergencyReset();
-
-  if (typeof window !== 'undefined') {
-    if (options.autoHotplug !== false) {
-      window.addEventListener('gamepadconnected', onGamepadEvent);
-      window.addEventListener('gamepaddisconnected', onGamepadEvent);
-    }
-    if (options.autoEmergencyReset !== false) {
-      window.addEventListener('pagehide', onPageHide);
-      window.addEventListener('beforeunload', onPageHide);
-    }
-  }
-
-  let pollInterval: ReturnType<typeof setInterval> | null = null;
-  const pollMs = options.capabilityPollMs ?? 250;
-  if (pollMs > 0 && typeof setInterval !== 'undefined') {
-    pollInterval = setInterval(syncCapabilities, pollMs);
-  }
 
   const createPlayerHandle = (target: number | string | 'active'): PlayerHandle => {
     let lastLightbarColor: [number, number, number] = [23, 23, 23];
@@ -608,6 +602,11 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
       return ok;
     },
 
+    async disconnectWebHID(slotId, opts) {
+      await hid.disconnect(slotId, opts);
+      syncCapabilities();
+    },
+
     async reconnectAuthorized() {
       const ok = await hid.reconnectAuthorized();
       syncCapabilities();
@@ -644,23 +643,8 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
     dispose() {
       if (disposed) return;
       disposed = true;
-      if (pollInterval !== null) {
-        clearInterval(pollInterval);
-        pollInterval = null;
-      }
-      unsubHidStatus();
+      detachLifecycle();
       capListeners.clear();
-
-      if (typeof window !== 'undefined') {
-        if (options.autoHotplug !== false) {
-          window.removeEventListener('gamepadconnected', onGamepadEvent);
-          window.removeEventListener('gamepaddisconnected', onGamepadEvent);
-        }
-        if (options.autoEmergencyReset !== false) {
-          window.removeEventListener('pagehide', onPageHide);
-          window.removeEventListener('beforeunload', onPageHide);
-        }
-      }
 
       for (const t of timers) clearTimeout(t);
       timers.clear();
@@ -697,10 +681,7 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
       hid.resetTriggers().catch(() => {});
       hid.setLightbar(23, 23, 23).catch(() => {});
 
-      if (ownsHid) {
-        if (options.autoHotplug !== false) hid.detachHidHotplug();
-        if (options.attachKeyboardFallback) hid.detachKeyboardFallback();
-      }
+      if (ownsHid && options.attachKeyboardFallback) hid.detachKeyboardFallback();
     },
   };
 }

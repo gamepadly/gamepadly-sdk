@@ -27,6 +27,19 @@ export {
   type WasapiEndpointInfo,
 } from './engine.js';
 
+export {
+  LINK_PROTOCOL_START_URI,
+  connectDualSenseViaBrowser,
+  connectDualSenseViaCompanion,
+  launchLinkViaProtocol,
+  shouldAutoLaunchLink,
+  type BrowserSinkConnectOptions,
+  type CompanionConnectOptions,
+  type CompanionConnectResultExtras,
+  type DualSenseAudioConnectError,
+  type DualSenseAudioConnectResult,
+} from './connect.js';
+
 import { ThreeLayerAudioEngine, type ThreeLayerAudioEngineOptions } from './engine.js';
 import { createSampleBank, type SampleBank } from '../audio/sampleBank.js';
 

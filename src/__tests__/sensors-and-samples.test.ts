@@ -9,7 +9,7 @@ import {
 } from '../index.js';
 import { ThreeLayerAudioEngine, createLinkAudio } from '../link/index.js';
 import { createPcAudioRouting, createSampleBank } from '../audio/index.js';
-import { analyzeBlowSpectrum, createMicBlowSensor } from '../mic/index.js';
+import { analyzeBlowSpectrum, createMicBlowSensor, createMicLevelMeter, openMicInput } from '../mic/index.js';
 
 function createMockAudioContext(sampleRate = 48000) {
   const createdSources: Array<{
@@ -331,7 +331,9 @@ describe('createMicBlowSensor & analyzeBlowSpectrum', () => {
     const sensor = createMicBlowSensor({ smoothing: 0.8 });
     const started = await sensor.start();
     expect(started).toBe(true);
-    expect(defaultStop).toHaveBeenCalledTimes(1); // swapped from default mic to DualSense mic
+    // Labels already visible (permission granted earlier): the DualSense mic is opened directly
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    expect(defaultStop).not.toHaveBeenCalled();
     expect(getUserMedia).toHaveBeenCalledWith(
       expect.objectContaining({
         audio: expect.objectContaining({
@@ -590,5 +592,100 @@ describe('decoupled audio routing & per-player sample isolation', () => {
 
     hub.dispose();
     bank.dispose();
+  });
+});
+
+describe('@gamepadly/sdk/mic shared input & level meter', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function stubMic(labelsHiddenUntilGrant: boolean) {
+    const defaultStop = vi.fn();
+    const padStop = vi.fn();
+    const track = (label: string, stop: () => void, deviceId: string) => ({
+      label,
+      stop,
+      getSettings: () => ({ deviceId }),
+    });
+    const defaultStream = {
+      getAudioTracks: () => [track('Built-in Mic', defaultStop, 'def')],
+      getTracks: () => [track('Built-in Mic', defaultStop, 'def')],
+    };
+    const padStream = {
+      getAudioTracks: () => [track('Wireless Controller Microphone', padStop, 'ds-mic-1')],
+      getTracks: () => [track('Wireless Controller Microphone', padStop, 'ds-mic-1')],
+    };
+    let granted = false;
+    const getUserMedia = vi.fn(async (constraints: MediaStreamConstraints) => {
+      granted = true;
+      const audio = constraints.audio as MediaTrackConstraints;
+      return audio?.deviceId ? padStream : defaultStream;
+    });
+    const enumerateDevices = vi.fn(async () => [
+      { kind: 'audioinput', deviceId: 'def', label: labelsHiddenUntilGrant && !granted ? '' : 'Built-in Mic' },
+      {
+        kind: 'audioinput',
+        deviceId: 'ds-mic-1',
+        label: labelsHiddenUntilGrant && !granted ? '' : 'Wireless Controller Microphone',
+      },
+    ]);
+    const closeCtx = vi.fn(async () => {});
+    class MockAudioCtx {
+      sampleRate = 48000;
+      state = 'running';
+      resume = vi.fn(async () => {});
+      close = closeCtx;
+      createMediaStreamSource = vi.fn(() => ({ connect: vi.fn(), disconnect: vi.fn() }));
+      createAnalyser = vi.fn(() => ({
+        fftSize: 256,
+        frequencyBinCount: 128,
+        smoothingTimeConstant: 0.5,
+        getByteFrequencyData: vi.fn(),
+        getByteTimeDomainData: vi.fn((arr: Uint8Array) => {
+          for (let i = 0; i < arr.length; i++) arr[i] = i % 2 === 0 ? 160 : 96; // rms 0.25
+        }),
+      }));
+    }
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia, enumerateDevices } });
+    vi.stubGlobal('window', { AudioContext: MockAudioCtx });
+    return { getUserMedia, defaultStop, padStop, closeCtx };
+  }
+
+  it('switches from the default mic to the DualSense mic once labels appear after the first grant', async () => {
+    const m = stubMic(true);
+    const meter = createMicLevelMeter();
+    expect(await meter.start()).toBe(true);
+    expect(m.getUserMedia).toHaveBeenCalledTimes(2);
+    expect(m.defaultStop).toHaveBeenCalledTimes(1);
+    expect(meter.getState().usingControllerMic).toBe(true);
+
+    const st = meter.sample();
+    expect(st.rms).toBeCloseTo(0.25, 2);
+    expect(st.level).toBeCloseTo(0.65, 2);
+    expect(st.peak).toBeCloseTo(0.65, 2);
+
+    meter.dispose();
+    expect(m.padStop).toHaveBeenCalledTimes(1);
+    expect(m.closeCtx).toHaveBeenCalledTimes(1);
+    expect(meter.getState().status).toBe('idle');
+    expect(meter.getState().level).toBe(0);
+  });
+
+  it('reports unsupported / denied without throwing', async () => {
+    vi.stubGlobal('navigator', {});
+    const meter = createMicLevelMeter();
+    expect(await meter.start()).toBe(false);
+    expect(meter.getState().status).toBe('unsupported');
+
+    vi.stubGlobal('navigator', {
+      mediaDevices: {
+        getUserMedia: vi.fn(async () => {
+          throw new Error('NotAllowedError');
+        }),
+      },
+    });
+    vi.stubGlobal('window', { AudioContext: class {} });
+    expect(await openMicInput()).toBe('denied');
   });
 });

@@ -12,8 +12,15 @@ export * from './index.js';
 export {
   COMPANION_HTTP_BASE,
   COMPANION_WS_BASE,
+  LINK_PROTOCOL_START_URI,
   ThreeLayerAudioEngine,
+  connectDualSenseViaBrowser,
+  connectDualSenseViaCompanion,
   createLinkAudio,
+  launchLinkViaProtocol,
+  shouldAutoLaunchLink,
+  type DualSenseAudioConnectError,
+  type DualSenseAudioConnectResult,
   type BrowserAudioDeviceInfo,
   type CompanionHealth,
   type CompanionStreamState,
@@ -36,5 +43,6 @@ export {
 } from './audio/index.js';
 export * from './mic/index.js';
 export * from './game/index.js';
+export * from './diagnostics/index.js';
 export * from './bridge/index.js';
 export * from './loop/index.js';
