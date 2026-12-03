@@ -7,13 +7,9 @@ import {
   createTouchpadGestures,
   type TactileBufferPreset,
 } from '../index.js';
-import {
-  ThreeLayerAudioEngine,
-  analyzeBlowSpectrum,
-  createLinkAudio,
-  createMicBlowSensor,
-  createSampleBank,
-} from '../link/index.js';
+import { ThreeLayerAudioEngine, createLinkAudio } from '../link/index.js';
+import { createPcAudioRouting, createSampleBank } from '../audio/index.js';
+import { analyzeBlowSpectrum, createMicBlowSensor } from '../mic/index.js';
 
 function createMockAudioContext(sampleRate = 48000) {
   const createdSources: Array<{
@@ -431,9 +427,14 @@ describe('createTactileBuffer & 4-channel sample-driven haptics engine', () => {
     expect(quadHandle.active).toBe(true);
     expect(dsMock.createdSplitters).toHaveLength(1);
     expect(dsMock.createdSplitters[0].channels).toBe(4);
-    // Ch0/1 connect directly to dsChGains[0]/[1]; Ch2/3 go through L/R VCM pan gains
-    expect(dsMock.createdSplitters[0].connect).toHaveBeenCalledWith(dsGains[0], 0);
-    expect(dsMock.createdSplitters[0].connect).toHaveBeenCalledWith(dsGains[1], 1);
+    // Ch0/1 are down-mixed into one mono-safe node feeding BOTH speaker channels; Ch2/3 go through L/R VCM pan gains
+    const splitterCalls = dsMock.createdSplitters[0].connect.mock.calls as Array<[{ connect: ReturnType<typeof vi.fn>; gain: { value: number } }, number]>;
+    const spkMono = splitterCalls.find(([, out]) => out === 0)?.[0];
+    expect(spkMono).toBeDefined();
+    expect(splitterCalls.find(([, out]) => out === 1)?.[0]).toBe(spkMono);
+    expect(spkMono!.gain.value).toBe(0.5);
+    expect(spkMono!.connect).toHaveBeenCalledWith(dsGains[0]);
+    expect(spkMono!.connect).toHaveBeenCalledWith(dsGains[1]);
     expect(dsMock.createdSources[0].start).toHaveBeenCalledTimes(1);
 
     quadHandle.update({ pan: 0.7, gain: 0.5, playbackRate: 1.4 });
@@ -511,5 +512,83 @@ describe('createTactileBuffer & 4-channel sample-driven haptics engine', () => {
       expect.objectContaining({ duration: 55 })
     );
     hub.dispose();
+  });
+});
+
+describe('decoupled audio routing & per-player sample isolation', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('plays samples through createPcAudioRouting(ctx) with no Link engine: quad/speaker fall back to PC, vcm is skipped', async () => {
+    const pcMock = createMockAudioContext(48000);
+    const routing = createPcAudioRouting(pcMock.ctx as unknown as AudioContext);
+    const bank = createSampleBank(routing);
+
+    expect(await bank.loadSample('ice', createTactileBuffer('footstep_ice'))).toBe(true);
+    expect(bank.playSample('ice', { route: 'vcm' }).active).toBe(false);
+
+    const quad = bank.playSample('ice', { route: 'quad', gain: 1 });
+    expect(quad.active).toBe(true);
+    expect(pcMock.createdSplitters).toHaveLength(0);
+    expect(pcMock.ctx.createStereoPanner).toHaveBeenCalled();
+
+    bank.dispose();
+    expect(quad.active).toBe(false);
+    routing.dispose();
+    expect(routing.getAudioRouting().pcCtx).toBeNull();
+  });
+
+  it('never routes a non-primary player\'s controller samples into the primary DualSense', async () => {
+    const pad = (index: number) => ({
+      index,
+      id: `Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13) #${index}`,
+      connected: true,
+      axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 18 }, () => ({ pressed: false, touched: false, value: 0 })),
+      vibrationActuator: {
+        effects: ['dual-rumble'],
+        playEffect: vi.fn(async () => 'complete'),
+        reset: vi.fn(async () => 'complete'),
+      },
+    });
+    vi.stubGlobal('navigator', { getGamepads: () => [pad(0), pad(1)] });
+
+    const pcMock = createMockAudioContext(48000);
+    const dsMock = createMockAudioContext(48000);
+    const engine = new ThreeLayerAudioEngine();
+    engine.pcCtx = pcMock.ctx as unknown as AudioContext;
+    (engine as unknown as { pcMasterGain: unknown }).pcMasterGain = pcMock.ctx.createGain();
+    engine.dsCtx = dsMock.ctx as unknown as AudioContext;
+    engine.dsMode = 'companion';
+    engine.dsMaxChannelCount = 4;
+    (engine as unknown as { dsChGains: unknown[] }).dsChGains = [0, 1, 2, 3].map(() => dsMock.ctx.createGain());
+
+    const bank = createSampleBank(engine);
+    await bank.loadSample('step', createTactileBuffer('footstep_metal'));
+    const hub = createGamepadly({
+      audio: engine,
+      samples: bank,
+      capabilityPollMs: 0,
+      autoHotplug: false,
+      autoEmergencyReset: false,
+    });
+
+    const p2 = hub.player(1);
+    expect(p2.getSlotId()).not.toBeNull();
+    expect(p2.audio.playSample('step', { route: 'vcm' }).active).toBe(false);
+    expect(dsMock.createdSources).toHaveLength(0);
+
+    const p2Quad = p2.audio.playSample('step', { route: 'quad' });
+    expect(p2Quad.active).toBe(true);
+    expect(dsMock.createdSources).toHaveLength(0);
+    expect(pcMock.createdSources).toHaveLength(1);
+
+    const p1Vcm = hub.player(0).audio.playSample('step', { route: 'vcm' });
+    expect(p1Vcm.active).toBe(true);
+    expect(dsMock.createdSources).toHaveLength(1);
+
+    hub.dispose();
+    bank.dispose();
   });
 });

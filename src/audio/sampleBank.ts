@@ -6,7 +6,7 @@ import {
   type SampleRoute,
   type SampleSource,
 } from '../haptics/samples.js';
-import type { AudioGraphEvent, AudioRoutingSnapshot, ThreeLayerAudioEngine } from './engine.js';
+import type { AudioGraphEvent, AudioRoutingProvider, AudioRoutingSnapshot } from './routing.js';
 
 export interface SampleBank {
   /**
@@ -40,26 +40,17 @@ interface StoredSample {
 }
 
 /**
- * Tree-shakable 4-channel sample-driven audio & VCM haptics bank bound to a `ThreeLayerAudioEngine`.
+ * Tree-shakable 4-channel sample-driven audio & VCM haptics bank.
+ *
+ * Bound to any `AudioRoutingProvider`: `ThreeLayerAudioEngine` from `@gamepadly/sdk/link`,
+ * `createPcAudioRouting(ctx)` for PC-only playback, or your own audio engine.
  */
-export function createSampleBank(engine: ThreeLayerAudioEngine): SampleBank {
+export function createSampleBank(provider: AudioRoutingProvider): SampleBank {
   const sampleStore = new Map<string, StoredSample>();
   const activeSamples = new Set<SamplePlaybackHandle>();
   let disposed = false;
 
-  const routing = (): AudioRoutingSnapshot => {
-    if (typeof engine.getAudioRouting === 'function') {
-      return engine.getAudioRouting();
-    }
-    return {
-      pcCtx: engine.pcCtx ?? null,
-      pcMasterGain: null,
-      dsCtx: engine.dsCtx ?? null,
-      dsChGains: [],
-      dsMode: engine.dsMode ?? 'none',
-      dsMaxChannelCount: engine.dsMaxChannelCount ?? 0,
-    };
-  };
+  const routing = (): AudioRoutingSnapshot => provider.getAudioRouting();
 
   function buildAudioBufferFromPcm(ctx: AudioContext, pcm: RawPcmSample): AudioBuffer {
     const chCount = Math.max(1, Math.min(4, pcm.channels.length));
@@ -178,8 +169,8 @@ export function createSampleBank(engine: ThreeLayerAudioEngine): SampleBank {
   }
 
   const unsubGraph =
-    typeof engine.onAudioGraphChange === 'function'
-      ? engine.onAudioGraphChange((ev: AudioGraphEvent) => {
+    typeof provider.onAudioGraphChange === 'function'
+      ? provider.onAudioGraphChange((ev: AudioGraphEvent) => {
           if (disposed) return;
           if (ev === 'pc_ready') {
             warmSamplesForContext('pc');
@@ -324,19 +315,25 @@ export function createSampleBank(engine: ThreeLayerAudioEngine): SampleBank {
       } else {
         if (buffer.numberOfChannels >= 4) {
           const splitter = ctx.createChannelSplitter(4);
+          // The DualSense speaker is mono: Ch0/Ch1 must carry identical signal (mono-safe),
+          // so the sample's speaker pair is down-mixed `(L + R) / 2` and fed to both channels.
+          const spkMono = ctx.createGain();
+          spkMono.gain.value = 0.5;
           vcmGainL = ctx.createGain();
           vcmGainR = ctx.createGain();
           vcmGainL.gain.value = Math.cos(((initPan + 1) * Math.PI) / 4) * Math.SQRT2;
           vcmGainR.gain.value = Math.sin(((initPan + 1) * Math.PI) / 4) * Math.SQRT2;
           src.connect(masterGain);
           masterGain.connect(splitter);
-          splitter.connect(snap.dsChGains[0], 0);
-          splitter.connect(snap.dsChGains[1], 1);
+          splitter.connect(spkMono, 0);
+          splitter.connect(spkMono, 1);
+          spkMono.connect(snap.dsChGains[0]);
+          spkMono.connect(snap.dsChGains[1]);
           splitter.connect(vcmGainL, 2);
           splitter.connect(vcmGainR, 3);
           vcmGainL.connect(snap.dsChGains[2]);
           vcmGainR.connect(snap.dsChGains[3]);
-          cleanupNodes.push(splitter, vcmGainL, vcmGainR);
+          cleanupNodes.push(splitter, spkMono, vcmGainL, vcmGainR);
         } else {
           const spkAtt = ctx.createGain();
           spkAtt.gain.value = 0.35;

@@ -1,5 +1,8 @@
 /**
- * @gamepadly/sdk/link — Optional 3-Layer Audio, Sample Bank, Mic Blow Sensor & Gamepadly Link 4-Channel WASAPI Client
+ * @gamepadly/sdk/link — Optional 3-Layer Audio Engine & Gamepadly Link 4-Channel WASAPI Client
+ *
+ * Sample playback lives in `@gamepadly/sdk/audio` and the mic blow sensor in `@gamepadly/sdk/mic`;
+ * `createLinkAudio()` simply pre-wires a sample bank onto the engine for convenience.
  */
 export {
   COMPANION_HTTP_BASE,
@@ -24,28 +27,8 @@ export {
   type WasapiEndpointInfo,
 } from './engine.js';
 
-export {
-  type PlaySampleOptions,
-  type RawPcmSample,
-  type SamplePlaybackHandle,
-  type SampleRoute,
-  type SampleSource,
-} from '../haptics/samples.js';
-
-export { createSampleBank, type SampleBank } from './sampleBank.js';
-
-export {
-  analyzeBlowSpectrum,
-  createMicBlowSensor,
-  type BlowSpectrumMetrics,
-  type MicBlowOptions,
-  type MicBlowSensor,
-  type MicBlowState,
-  type MicBlowStatus,
-} from './mic.js';
-
 import { ThreeLayerAudioEngine, type ThreeLayerAudioEngineOptions } from './engine.js';
-import { createSampleBank, type SampleBank } from './sampleBank.js';
+import { createSampleBank, type SampleBank } from '../audio/sampleBank.js';
 
 export type LinkAudioEngine = ThreeLayerAudioEngine &
   Pick<SampleBank, 'loadSample' | 'hasSample' | 'unloadSample' | 'playSample'> & {

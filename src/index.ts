@@ -3,7 +3,10 @@
  *
  * Subpath exports:
  * - `@gamepadly/sdk`        — Core multi-controller hub, WebHID/Gamepad protocols, Action Map & cross-brand haptics
- * - `@gamepadly/sdk/link`   — Optional 3-layer audio & Gamepadly Link 4-channel WASAPI client
+ * - `@gamepadly/sdk/audio`  — Optional sample-driven audio & 4ch VCM haptics bank (any AudioContext)
+ * - `@gamepadly/sdk/mic`    — Optional microphone blow sensor
+ * - `@gamepadly/sdk/link`   — Optional 3-layer audio engine & Gamepadly Link 4-channel WASAPI client
+ * - `@gamepadly/sdk/game`   — Optional portable mini-game contract, reference host & test mock
  * - `@gamepadly/sdk/bridge` — Optional declarative Key/Mouse bridge for adapting open-source H5 games
  * - `@gamepadly/sdk/loop`   — Optional lightweight DPR canvas stage, fixed-step loop & disposables
  */

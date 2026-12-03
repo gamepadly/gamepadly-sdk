@@ -35,16 +35,6 @@ import {
   type ActionTracker,
 } from './input/actions.js';
 import {
-  createMotionTracker,
-  type MotionTracker,
-  type MotionTrackerOptions,
-} from './input/motion.js';
-import {
-  createTouchpadGestures,
-  type TouchpadGestureOptions,
-  type TouchpadGestureTracker,
-} from './input/touchpad.js';
-import {
   NOOP_SAMPLE_HANDLE,
   type PlaySampleOptions,
   type SamplePlaybackHandle,
@@ -125,12 +115,6 @@ export interface PlayerHandle {
   createActions<TActions extends string = string, TAxes extends string = string>(
     spec: ActionMapSpec<TActions, TAxes>
   ): ActionTracker<TActions, TAxes>;
-
-  /** Creates a 6-axis motion pose & gesture tracker (`pitch/roll/yaw`, `recenter`, `shake`, `flick`). */
-  createMotionTracker(options?: MotionTrackerOptions): MotionTracker;
-
-  /** Creates a DualSense dual-finger touchpad gesture tracker (`swipe`, `tap`, `drag`, `pinch`). */
-  createTouchpadGestures(options?: TouchpadGestureOptions): TouchpadGestureTracker;
 }
 
 export interface GamepadlyHubOptions {
@@ -139,8 +123,10 @@ export interface GamepadlyHubOptions {
   /** Optional 3-layer audio / 4ch Link engine (from `@gamepadly/sdk/link`). */
   audio?: HapticAudioSink | null;
   /**
-   * Optional standalone 4-channel sample bank (from `createSampleBank(audio)` in `@gamepadly/sdk/link`).
+   * Optional 4-channel sample bank (`createSampleBank(provider)` from `@gamepadly/sdk/audio`).
    * Not needed when `audio` is created via `createLinkAudio()`, which already bundles a sample bank.
+   * Controller-routed samples (`'speaker'` / `'vcm'` / `'quad'`) only reach the DualSense when
+   * `audio` reports a bound 4-channel device for this player.
    */
   samples?: SampleAudioSink | null;
   /** Automatically listen for WebHID hotplug & Gamepad API connect/disconnect events. Default true. */
@@ -494,11 +480,15 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
         },
         playSample: (id, opts = {}) => {
           if (disposed) return NOOP_SAMPLE_HANDLE;
+          // Drop handles whose samples already finished so long sessions don't accumulate them.
+          for (const h of sampleHandles) {
+            if (!h.active) sampleHandles.delete(h);
+          }
+
           const r = resolveTarget();
           const route = opts.route ?? 'pc';
-          const can4Ch = Boolean(
-            audio && r.isPrimary && audio.dsMode !== 'none' && audio.dsMaxChannelCount >= 4
-          );
+          const ownsControllerAudio = Boolean(audio && r.isPrimary && audio.dsMode !== 'none');
+          const can4Ch = Boolean(ownsControllerAudio && audio && audio.dsMaxChannelCount >= 4);
 
           // Cross-brand fallback haptics when a game plays a VCM/Quad sample on Switch Pro / Xbox / standard pad
           if ((route === 'vcm' || route === 'quad') && !can4Ch) {
@@ -513,7 +503,21 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
 
           const sink = samples ?? audio;
           if (!sink?.playSample) return NOOP_SAMPLE_HANDLE;
-          const rawHandle = sink.playSample(id, opts);
+
+          // The bound DualSense audio device belongs to the primary player only. Never let another
+          // player's controller-routed sample reach it: VCM-only samples are skipped (fallback
+          // haptics above already fired) and speaker/quad samples are played on the PC bus instead.
+          let sinkOpts: PlaySampleOptions = opts;
+          if (route !== 'pc' && !ownsControllerAudio) {
+            if (route === 'vcm') return NOOP_SAMPLE_HANDLE;
+            sinkOpts = {
+              ...opts,
+              route: 'pc',
+              gain: (opts.gain ?? 0.85) * (route === 'speaker' ? 0.45 : 0.5),
+            };
+          }
+
+          const rawHandle = sink.playSample(id, sinkOpts);
           if (!rawHandle.active) return rawHandle;
 
           const tracked: SamplePlaybackHandle = {
@@ -589,14 +593,6 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
             tracker.dispose();
           },
         };
-      },
-
-      createMotionTracker(opts) {
-        return createMotionTracker(opts);
-      },
-
-      createTouchpadGestures(opts) {
-        return createTouchpadGestures(opts);
       },
     };
   };
