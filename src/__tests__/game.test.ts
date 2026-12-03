@@ -234,4 +234,54 @@ describe('@gamepadly/sdk/game', () => {
     host.dispose();
     bank.dispose();
   });
+  it('createGameHost keeps PC-bus audio audible for an empty seat while controller outputs stay inert', () => {
+    vi.stubGlobal('navigator', { getGamepads: () => [] });
+    const audioSink = {
+      dsMode: 'none' as const,
+      dsMaxChannelCount: 0,
+      playHapticPulse: vi.fn(),
+      playHapticSweep: vi.fn(),
+      createContinuous: vi.fn(() => ({ update: vi.fn(), stop: vi.fn() })),
+      playComboPreset: vi.fn(),
+      playPcTone: vi.fn(),
+      playPcNoiseBurst: vi.fn(),
+      playControllerSpeakerTone: vi.fn(),
+    };
+    const activeHandle = { active: true, update: vi.fn(), stop: vi.fn() };
+    const samples = {
+      loadSample: vi.fn(async () => true),
+      hasSample: vi.fn(() => true),
+      unloadSample: vi.fn(),
+      playSample: vi.fn(() => activeHandle),
+    };
+    const host = createGameHost({
+      gameId: 'duel',
+      locale: 'en',
+      getPlayerSeats: () => [null, null],
+      hub: { audio: audioSink, samples, autoHotplug: false, autoEmergencyReset: false, capabilityPollMs: 0 },
+    });
+    const p2 = host.sdk.players.get(1);
+
+    p2.audio.playPcTone({ freqHz: 440, durationMs: 50, intensity: 0.3 });
+    p2.audio.playPcNoise({ durationMs: 40, intensity: 0.2 });
+    expect(audioSink.playPcTone).toHaveBeenCalledTimes(1);
+    expect(audioSink.playPcNoiseBurst).toHaveBeenCalledTimes(1);
+
+    p2.audio.playControllerSpeakerTone({ freqHz: 880, durationMs: 50, intensity: 0.5 });
+    expect(audioSink.playControllerSpeakerTone).not.toHaveBeenCalled();
+
+    // 'pc' plays as-is; 'quad' / 'speaker' are downmixed to the PC bus; 'vcm' is dropped. No fallback haptics.
+    expect(p2.audio.playSample('hit', { route: 'pc', gain: 0.6 }).active).toBe(true);
+    expect(p2.audio.playSample('hit', { route: 'quad', gain: 0.8 }).active).toBe(true);
+    expect(p2.audio.playSample('hit', { route: 'speaker' }).active).toBe(true);
+    expect(p2.audio.playSample('hit', { route: 'vcm' }).active).toBe(false);
+    expect(samples.playSample.mock.calls.map((c) => (c as unknown[])[1])).toEqual([
+      { route: 'pc', gain: 0.6 },
+      { route: 'pc', gain: 0.4 },
+      { route: 'pc', gain: 0.85 * 0.45 },
+    ]);
+    expect(audioSink.playHapticPulse).not.toHaveBeenCalled();
+
+    host.dispose();
+  });
 });
