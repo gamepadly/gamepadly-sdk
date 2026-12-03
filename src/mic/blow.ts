@@ -7,6 +7,7 @@
  * Key design detail: disables browser `noiseSuppression`, `echoCancellation`, and
  * `autoGainControl` because standard voice filters actively suppress broadband wind/breath.
  */
+import { openMicInput, type MicInput } from './input.js';
 
 export type MicBlowStatus = 'idle' | 'active' | 'denied' | 'unsupported';
 
@@ -72,7 +73,6 @@ export interface BlowSpectrumMetrics {
   rawIntensity: number;
 }
 
-const CONTROLLER_MIC_RE = /wireless controller|dualsense|ps5/i;
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
@@ -143,20 +143,18 @@ export function analyzeBlowSpectrum(
  * Creates a zero-dependency microphone blow sensor tuned for PS5 DualSense & desktop microphones.
  */
 export function createMicBlowSensor(options: MicBlowOptions = {}): MicBlowSensor {
-  const preferControllerMic = options.preferControllerMic !== false;
   const rmsThreshold = clamp(options.rmsThreshold ?? 0.035, 0.005, 0.5);
   const flatnessThreshold = clamp(options.flatnessThreshold ?? 0.28, 0.05, 0.9);
   const blowingThreshold = clamp(options.blowingThreshold ?? 0.22, 0.05, 0.95);
   const smoothing = clamp(options.smoothing ?? 0.28, 0.05, 1);
   const fftSize = options.fftSize ?? 512;
 
-  let stream: MediaStream | null = null;
-  let audioCtx: AudioContext | null = null;
-  let sourceNode: MediaStreamAudioSourceNode | null = null;
+  let input: MicInput | null = null;
   let analyser: AnalyserNode | null = null;
   let freqBuf: Uint8Array<ArrayBuffer> | null = null;
   let timeBuf: Uint8Array<ArrayBuffer> | null = null;
   let blowingSinceMs = 0;
+  let opSeq = 0;
 
   const state: MicBlowState = {
     status: 'idle',
@@ -170,43 +168,13 @@ export function createMicBlowSensor(options: MicBlowOptions = {}): MicBlowSensor
     usingControllerMic: false,
   };
 
-  const rawConstraints = (deviceId?: string): MediaStreamConstraints => ({
-    video: false,
-    audio: {
-      ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
-      echoCancellation: false,
-      noiseSuppression: false,
-      autoGainControl: false,
-    },
-  });
-
-  function stopStream(s: MediaStream | null) {
-    if (!s) return;
-    for (const track of s.getTracks()) {
-      try {
-        track.stop();
-      } catch {
-        // ignore
-      }
-    }
-  }
-
   function stop(): void {
-    try {
-      sourceNode?.disconnect();
-    } catch {
-      // ignore
-    }
-    sourceNode = null;
+    opSeq++;
+    input?.close();
+    input = null;
     analyser = null;
     freqBuf = null;
     timeBuf = null;
-    stopStream(stream);
-    stream = null;
-    if (audioCtx) {
-      audioCtx.close().catch(() => {});
-      audioCtx = null;
-    }
     blowingSinceMs = 0;
     state.status = state.status === 'denied' || state.status === 'unsupported' ? state.status : 'idle';
     state.intensity = 0;
@@ -220,89 +188,43 @@ export function createMicBlowSensor(options: MicBlowOptions = {}): MicBlowSensor
 
   return {
     async start(): Promise<boolean> {
-      if (
-        typeof navigator === 'undefined' ||
-        !navigator.mediaDevices?.getUserMedia ||
-        typeof window === 'undefined'
-      ) {
-        state.status = 'unsupported';
-        return false;
-      }
-
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) {
-        state.status = 'unsupported';
-        return false;
-      }
-
       stop();
+      const mySeq = opSeq;
       state.peakIntensity = 0;
-
-      try {
-        let activeStream = await navigator.mediaDevices.getUserMedia(rawConstraints(options.deviceId));
-
-        // After permission grant, device labels become visible: prefer DualSense controller mic if present
-        if (!options.deviceId && preferControllerMic && navigator.mediaDevices.enumerateDevices) {
-          const currentLabel = activeStream.getAudioTracks()[0]?.label || '';
-          if (!CONTROLLER_MIC_RE.test(currentLabel)) {
-            const devices = await navigator.mediaDevices.enumerateDevices();
-            const padMic = devices.find(
-              (d) => d.kind === 'audioinput' && CONTROLLER_MIC_RE.test(d.label || '')
-            );
-            if (padMic?.deviceId) {
-              try {
-                const padStream = await navigator.mediaDevices.getUserMedia(
-                  rawConstraints(padMic.deviceId)
-                );
-                stopStream(activeStream);
-                activeStream = padStream;
-              } catch {
-                // Keep default mic stream if controller mic cannot be opened exclusively
-              }
-            }
-          }
-        }
-
-        const ctx = new AudioCtx();
-        if (ctx.state === 'suspended') {
-          await ctx.resume();
-        }
-        const src = ctx.createMediaStreamSource(activeStream);
-        const node = ctx.createAnalyser();
-        node.fftSize = fftSize;
-        node.smoothingTimeConstant = 0.55;
-        src.connect(node);
-
-        stream = activeStream;
-        audioCtx = ctx;
-        sourceNode = src;
-        analyser = node;
-        freqBuf = new Uint8Array(new ArrayBuffer(node.frequencyBinCount));
-        timeBuf = new Uint8Array(new ArrayBuffer(node.fftSize));
-
-        const label = activeStream.getAudioTracks()[0]?.label || 'Microphone';
-        state.status = 'active';
-        state.deviceLabel = label;
-        state.usingControllerMic = CONTROLLER_MIC_RE.test(label);
-        return true;
-      } catch {
-        state.status = 'denied';
+      const opened = await openMicInput({
+        preferControllerMic: options.preferControllerMic,
+        deviceId: options.deviceId,
+        fftSize,
+        smoothing: 0.55,
+      });
+      if (mySeq !== opSeq) {
+        if (typeof opened !== 'string') opened.close();
         return false;
       }
+      if (typeof opened === 'string') {
+        state.status = opened;
+        return false;
+      }
+      input = opened;
+      analyser = opened.analyser;
+      freqBuf = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+      timeBuf = new Uint8Array(new ArrayBuffer(analyser.fftSize));
+      state.status = 'active';
+      state.deviceLabel = opened.label || 'Microphone';
+      state.usingControllerMic = opened.usingControllerMic;
+      return true;
     },
 
     stop,
 
     sample(nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now()): MicBlowState {
-      if (state.status !== 'active' || !analyser || !audioCtx || !freqBuf || !timeBuf) {
+      if (state.status !== 'active' || !input || !analyser || !freqBuf || !timeBuf) {
         return state;
       }
       analyser.getByteFrequencyData(freqBuf);
       analyser.getByteTimeDomainData(timeBuf);
 
-      const metrics = analyzeBlowSpectrum(freqBuf, timeBuf, audioCtx.sampleRate, analyser.fftSize, {
+      const metrics = analyzeBlowSpectrum(freqBuf, timeBuf, input.ctx.sampleRate, analyser.fftSize, {
         rmsThreshold,
         flatnessThreshold,
       });

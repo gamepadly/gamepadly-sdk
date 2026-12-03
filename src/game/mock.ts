@@ -72,6 +72,7 @@ const BRAND_PROFILES: Record<
     caps: [
       'standard_input',
       'analog_triggers',
+      'dual_motor_rumble',
       'adaptive_triggers',
       'audio_haptics',
       'controller_speaker',

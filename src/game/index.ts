@@ -29,3 +29,10 @@ export {
   type MockPlayerHandle,
   type MockPlayerOptions,
 } from './mock.js';
+
+export {
+  createInitialSeats,
+  reconcileSeats,
+  toggleSeatAssignment,
+  type SeatSlotCandidate,
+} from './seats.js';

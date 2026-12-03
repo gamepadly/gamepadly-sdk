@@ -1,0 +1,91 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createEmptyInput, type ControllerSlotInfo, type UnifiedInputState } from '../index.js';
+import { createControllerTelemetry, type TelemetrySource } from '../diagnostics/index.js';
+
+function slot(id: string, brand: 'sony' | 'xbox' | 'nintendo'): ControllerSlotInfo {
+  const input = createEmptyInput();
+  return {
+    id,
+    playerNumber: 1,
+    source: 'gamepad',
+    identity: { ...input.identity, brand },
+    battery: { percent: 100, charging: false, full: false, known: false },
+    observedReportHz: null,
+    lastActivityAt: 0,
+  };
+}
+
+function connectedInput(): UnifiedInputState {
+  const s = createEmptyInput();
+  s.connected = true;
+  s.source = 'gamepad';
+  return s;
+}
+
+function makeSource(slots: ControllerSlotInfo[], active: string | null) {
+  const states = new Map(slots.map((s) => [s.id, connectedInput()]));
+  let activeId = active;
+  const source: TelemetrySource & { states: typeof states } = {
+    states,
+    getConnectedControllers: () => slots,
+    getActiveSlotId: () => activeId,
+    getInputState: (id?: string) => states.get(id ?? activeId ?? '') ?? createEmptyInput(),
+    setActiveSlot: vi.fn((id: string) => {
+      activeId = id;
+      return true;
+    }),
+  };
+  return source;
+}
+
+describe('@gamepadly/sdk/diagnostics createControllerTelemetry', () => {
+  it('records circularity, tested buttons and keeps memory per controller', () => {
+    const source = makeSource([slot('a', 'sony'), slot('b', 'xbox')], 'a');
+    const telemetry = createControllerTelemetry({ source });
+
+    const a = source.states.get('a')!;
+    a.lx = 1;
+    a.ly = 0;
+    a.buttons.cross = true;
+    const frame = telemetry.update(1000);
+    expect(frame.activeSlotId).toBe('a');
+    expect(frame.slotKey).toBe('a');
+    expect(frame.slots).toHaveLength(2);
+    expect(frame.diagnostics.tested.has('cross')).toBe(true);
+    expect(frame.diagnostics.circularity.left.coveragePct).toBeGreaterThan(0);
+
+    // Manual switch to B: B has its own, empty memory
+    telemetry.selectSlot('b', 1016);
+    expect(source.setActiveSlot).toHaveBeenCalledWith('b');
+    const frameB = telemetry.update(1032);
+    expect(frameB.activeSlotId).toBe('b');
+    expect(frameB.diagnostics.tested.size).toBe(0);
+    expect(telemetry.getDiagnostics('a').tested.has('cross')).toBe(true);
+
+    telemetry.resetActive();
+    expect(telemetry.getDiagnostics('b').tested.size).toBe(0);
+    expect(telemetry.getDiagnostics('a').tested.size).toBe(1);
+  });
+
+  it('scopes to brandFilter, binds the first matching controller and reports others', () => {
+    const source = makeSource([slot('x', 'xbox'), slot('n', 'nintendo')], 'x');
+    const setActiveSlot = vi.fn();
+    const telemetry = createControllerTelemetry({ source, brandFilter: 'nintendo', setActiveSlot });
+
+    const frame = telemetry.update(500);
+    expect(frame.slots.map((s) => s.id)).toEqual(['n']);
+    expect(frame.otherSlots.map((s) => s.id)).toEqual(['x']);
+    expect(frame.activeSlotId).toBe('n');
+    expect(setActiveSlot).toHaveBeenCalledWith('n');
+    expect(source.setActiveSlot).not.toHaveBeenCalled();
+  });
+
+  it('uses a placeholder key and empty input when no brand-matching controller is connected', () => {
+    const source = makeSource([slot('x', 'xbox')], 'x');
+    const telemetry = createControllerTelemetry({ source, brandFilter: 'sony' });
+    const frame = telemetry.update(100);
+    expect(frame.activeSlotId).toBeNull();
+    expect(frame.slotKey).toBe('__none_sony__');
+    expect(frame.input.connected).toBe(false);
+  });
+});

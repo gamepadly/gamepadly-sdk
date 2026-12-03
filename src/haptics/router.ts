@@ -102,6 +102,10 @@ export interface HapticAudioSink {
   playPcTone(spec: ToneSpec): void;
   playPcNoiseBurst(opts: NoiseBurstSpec): void;
   playControllerSpeakerTone(spec: ToneSpec): void;
+  /** Optional: silences every continuous haptic/audio layer (called on page exit). */
+  stopAllContinuous?(): void;
+  /** Optional: releases the DualSense 4-channel output (called on page exit when enabled). */
+  teardownDsOutput?(): Promise<void>;
   loadSample?(id: string, source: SampleSource): Promise<boolean>;
   hasSample?(id: string): boolean;
   unloadSample?(id: string): void;

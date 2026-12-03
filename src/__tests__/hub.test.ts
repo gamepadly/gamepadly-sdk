@@ -269,4 +269,75 @@ describe('createGamepadly (multi-player P1/P2, haptics routing, capabilities cha
     hub.dispose();
     vi.useRealTimers();
   });
+  it('silences audio on pagehide and can tear down the 4ch output', () => {
+    const listeners = new Map<string, () => void>();
+    vi.stubGlobal('navigator', { getGamepads: () => [] });
+    vi.stubGlobal('window', {
+      addEventListener: (type: string, fn: () => void) => listeners.set(type, fn),
+      removeEventListener: (type: string) => listeners.delete(type),
+    });
+
+    const mgr = new DualSenseControllerManager();
+    const resetSpy = vi.spyOn(mgr, 'emergencyReset');
+    const hub = createGamepadly({ hid: mgr, capabilityPollMs: 0, autoHotplug: false, teardownAudioOnExit: true });
+    const audioMock: HapticAudioSink = {
+      dsMode: 'none',
+      dsMaxChannelCount: 2,
+      playHapticPulse: vi.fn(),
+      playHapticSweep: vi.fn(),
+      createContinuous: vi.fn(() => ({ update: vi.fn(), stop: vi.fn() })),
+      playComboPreset: vi.fn(),
+      playPcTone: vi.fn(),
+      playPcNoiseBurst: vi.fn(),
+      playControllerSpeakerTone: vi.fn(),
+      stopAllContinuous: vi.fn(),
+      teardownDsOutput: vi.fn(async () => {}),
+    };
+    hub.attachAudio(audioMock);
+
+    listeners.get('pagehide')!();
+    expect(resetSpy).toHaveBeenCalled();
+    expect(audioMock.stopAllContinuous).toHaveBeenCalledTimes(1);
+    expect(audioMock.teardownDsOutput).toHaveBeenCalledTimes(1);
+
+    hub.dispose();
+    expect(listeners.has('pagehide')).toBe(false);
+  });
+
+  it('disconnectWebHID({ forget: true }) closes and forgets the WebHID device', async () => {
+    const device = {
+      opened: false,
+      vendorId: 0x057e,
+      productId: 0x2009,
+      productName: 'Pro Controller',
+      collections: [],
+      open: vi.fn(async () => {
+        device.opened = true;
+      }),
+      close: vi.fn(async () => {
+        device.opened = false;
+      }),
+      forget: vi.fn(async () => {}),
+      sendReport: vi.fn(async () => {}),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    };
+    vi.stubGlobal('navigator', {
+      hid: {
+        getDevices: vi.fn(async () => [device]),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      },
+    });
+
+    const hub = createGamepadly({ capabilityPollMs: 0, autoHotplug: false, autoEmergencyReset: false });
+    await hub.reconnectAuthorized();
+    expect(hub.getSlots()).toHaveLength(1);
+
+    await hub.disconnectWebHID(undefined, { forget: true });
+    expect(device.close).toHaveBeenCalled();
+    expect(device.forget).toHaveBeenCalledTimes(1);
+    expect(hub.getSlots()).toHaveLength(0);
+    hub.dispose();
+  });
 });
