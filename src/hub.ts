@@ -241,6 +241,18 @@ function buildCapabilitySignature(slots: ControllerSlotInfo[], active: PlayerCap
   ].join('|');
 }
 
+/**
+ * Options that move a controller-routed sample (`'speaker'` / `'quad'`) onto the PC bus at a reduced
+ * gain, for players that do not own the bound DualSense audio device. `'pc'` passes through unchanged;
+ * callers drop `'vcm'` (voice-coil only) samples themselves.
+ * @internal shared by the hub and `createGameHost()`.
+ */
+export function toPcBusSampleOptions(opts: PlaySampleOptions): PlaySampleOptions {
+  const route = opts.route ?? 'pc';
+  if (route === 'pc') return opts;
+  return { ...opts, route: 'pc', gain: (opts.gain ?? 0.85) * (route === 'speaker' ? 0.45 : 0.5) };
+}
+
 export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub {
   const ownsHid = !options.hid;
   const hid = options.hid ?? new DualSenseControllerManager();
@@ -504,11 +516,7 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
           let sinkOpts: PlaySampleOptions = opts;
           if (route !== 'pc' && !ownsControllerAudio) {
             if (route === 'vcm') return NOOP_SAMPLE_HANDLE;
-            sinkOpts = {
-              ...opts,
-              route: 'pc',
-              gain: (opts.gain ?? 0.85) * (route === 'speaker' ? 0.45 : 0.5),
-            };
+            sinkOpts = toPcBusSampleOptions(opts);
           }
 
           const rawHandle = sink.playSample(id, sinkOpts);

@@ -723,9 +723,8 @@ describe('@gamepadly/sdk/mic shared input & level meter', () => {
 
     const meter = createMicLevelMeter();
     const pendingMeter = meter.start();
-    // Flush the initial enumerateDevices() microtask so getUserMedia() is actively in-flight
-    await Promise.resolve();
-    await Promise.resolve();
+    // Wait until getUserMedia() is actually in flight (independent of how many awaits precede it)
+    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(1));
     meter.dispose();
     resolveGum({
       getAudioTracks: () => [{ label: 'Built-in Mic', stop: trackStop, getSettings: () => ({ deviceId: 'def' }) }],
@@ -744,8 +743,7 @@ describe('@gamepadly/sdk/mic shared input & level meter', () => {
     vi.stubGlobal('window', { AudioContext: MockAudioCtx2 });
     const blow = createMicBlowSensor();
     const pendingBlow = blow.start();
-    await Promise.resolve();
-    await Promise.resolve();
+    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
     blow.dispose();
     resolveGum({
       getAudioTracks: () => [{ label: 'Built-in Mic', stop: trackStop2, getSettings: () => ({ deviceId: 'def' }) }],
