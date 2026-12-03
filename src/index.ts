@@ -7,6 +7,7 @@
  * - `@gamepadly/sdk/mic`    — Optional microphone blow sensor
  * - `@gamepadly/sdk/link`   — Optional 3-layer audio engine & Gamepadly Link 4-channel WASAPI client
  * - `@gamepadly/sdk/game`   — Optional portable mini-game contract, reference host & test mock
+ * - `@gamepadly/sdk/diagnostics` — Optional tester toolkit: circularity, drift, bounce & telemetry
  * - `@gamepadly/sdk/bridge` — Optional declarative Key/Mouse bridge for adapting open-source H5 games
  * - `@gamepadly/sdk/loop`   — Optional lightweight DPR canvas stage, fixed-step loop & disposables
  */
@@ -110,6 +111,29 @@ export {
   type TouchpadGestureState,
   type TouchpadGestureTracker,
 } from './input/touchpad.js';
+
+// Multi-controller intentional-input detection (auto-switch the active controller)
+export {
+  SlotAutoSwitcher,
+  type SlotActivityResult,
+  type SlotMotionSample,
+} from './input/slotSwitcher.js';
+
+// Adaptive-trigger write bookkeeping that never loses the obligation to reset triggers
+export {
+  TriggerFeedbackController,
+  type TriggerApplyResult,
+  type TriggerHidAdapter,
+  type TriggerWriteTarget,
+} from './haptics/triggerWrites.js';
+
+// Page lifecycle (hotplug, Gamepad API events, polling, page-exit safety reset) shared with custom hosts
+export {
+  attachControllerLifecycle,
+  type ControllerLifecycleOptions,
+  type ControllerLifecycleReason,
+  type LifecycleAudio,
+} from './lifecycle.js';
 
 // High-level multi-player Gamepadly Hub
 export {

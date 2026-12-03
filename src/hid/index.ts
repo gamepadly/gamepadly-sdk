@@ -630,6 +630,11 @@ export class DualSenseControllerManager {
     return this.getActiveHidSession()?.device ?? null;
   }
 
+  /** WebHID device behind a slot (default: active slot), or null for Gamepad API / unknown slots. */
+  public getHidDevice(slotId?: string): HIDDevice | null {
+    return this.getHidSessionForSlot(slotId)?.device ?? null;
+  }
+
   /** Active slot's WebHID transport (or 'disconnected' when active slot is not WebHID). */
   public get transport(): TransportType {
     return this.getActiveHidSession()?.transport ?? 'disconnected';
@@ -1453,8 +1458,10 @@ export class DualSenseControllerManager {
 
   /**
    * Disconnects a specific WebHID controller slot, or the active WebHID slot when `slotId` is omitted.
+   * With `forget: true` the browser permission is revoked too (`HIDDevice.forget()`), so the controller
+   * is not silently re-attached by `reconnectAuthorized()` on the next visit.
    */
-  public async disconnect(slotId?: string): Promise<void> {
+  public async disconnect(slotId?: string, options: { forget?: boolean } = {}): Promise<void> {
     const targetId = slotId ?? this.activeSlotId ?? Array.from(this.hidSessions.keys())[0];
     if (!targetId) return;
     const session = this.hidSessions.get(targetId);
@@ -1500,6 +1507,11 @@ export class DualSenseControllerManager {
     }
 
     this.emit({ type: 'disconnected', slotId: targetId });
+
+    if (options.forget) {
+      const device = session.device as HIDDevice & { forget?: () => Promise<void> };
+      if (typeof device.forget === 'function') await device.forget().catch(() => {});
+    }
   }
 
   public async disconnectAll(): Promise<void> {
