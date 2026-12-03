@@ -47,7 +47,12 @@ export interface GameSDK<TLocale extends string = string> {
   /** Fires on connect/disconnect, WebHID upgrade, active-slot switch, 4ch audio or seat changes. */
   onCapabilitiesChange(listener: (event: CapabilitiesChangeEvent) => void): () => void;
 
-  /** Local multiplayer (P1–P4): `get(0)` is P1; a string targets an explicit slot ID. */
+  /**
+   * Local multiplayer (P1–P4): `get(0)` is P1; a string targets an explicit slot ID.
+   * When the host passes a seat map and a seat is empty, that handle reads an idle disconnected
+   * input and its controller outputs (triggers, haptics, lightbar, controller speaker, VCM samples)
+   * are no-ops; PC-bus sounds (`playPcTone`, `playPcNoise`, samples downmixed to `'pc'`) still play.
+   */
   readonly players: {
     getSlots(): ControllerSlotInfo[];
     get(indexOrSlotId: number | string): PlayerHandle;
