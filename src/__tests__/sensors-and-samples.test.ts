@@ -688,4 +688,72 @@ describe('@gamepadly/sdk/mic shared input & level meter', () => {
     vi.stubGlobal('window', { AudioContext: class {} });
     expect(await openMicInput()).toBe('denied');
   });
+
+  it('closes late-resolving mic streams if stop() or dispose() ran during getUserMedia()', async () => {
+    const trackStop = vi.fn();
+    const closeCtx = vi.fn(async () => {});
+    let resolveGum!: (stream: unknown) => void;
+    const getUserMedia = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveGum = resolve;
+        })
+    );
+    class MockAudioCtx {
+      sampleRate = 48000;
+      state = 'running';
+      resume = vi.fn(async () => {});
+      close = closeCtx;
+      createMediaStreamSource = vi.fn(() => ({ connect: vi.fn(), disconnect: vi.fn() }));
+      createAnalyser = vi.fn(() => ({
+        fftSize: 256,
+        frequencyBinCount: 128,
+        smoothingTimeConstant: 0.5,
+        getByteFrequencyData: vi.fn(),
+        getByteTimeDomainData: vi.fn(),
+      }));
+    }
+    vi.stubGlobal('navigator', {
+      mediaDevices: {
+        getUserMedia,
+        enumerateDevices: vi.fn(async () => []),
+      },
+    });
+    vi.stubGlobal('window', { AudioContext: MockAudioCtx });
+
+    const meter = createMicLevelMeter();
+    const pendingMeter = meter.start();
+    // Flush the initial enumerateDevices() microtask so getUserMedia() is actively in-flight
+    await Promise.resolve();
+    await Promise.resolve();
+    meter.dispose();
+    resolveGum({
+      getAudioTracks: () => [{ label: 'Built-in Mic', stop: trackStop, getSettings: () => ({ deviceId: 'def' }) }],
+      getTracks: () => [{ label: 'Built-in Mic', stop: trackStop, getSettings: () => ({ deviceId: 'def' }) }],
+    });
+    expect(await pendingMeter).toBe(false);
+    expect(trackStop).toHaveBeenCalledTimes(1);
+    expect(closeCtx).toHaveBeenCalledTimes(1);
+    expect(meter.getState().status).toBe('idle');
+
+    const trackStop2 = vi.fn();
+    const closeCtx2 = vi.fn(async () => {});
+    class MockAudioCtx2 extends MockAudioCtx {
+      close = closeCtx2;
+    }
+    vi.stubGlobal('window', { AudioContext: MockAudioCtx2 });
+    const blow = createMicBlowSensor();
+    const pendingBlow = blow.start();
+    await Promise.resolve();
+    await Promise.resolve();
+    blow.dispose();
+    resolveGum({
+      getAudioTracks: () => [{ label: 'Built-in Mic', stop: trackStop2, getSettings: () => ({ deviceId: 'def' }) }],
+      getTracks: () => [{ label: 'Built-in Mic', stop: trackStop2, getSettings: () => ({ deviceId: 'def' }) }],
+    });
+    expect(await pendingBlow).toBe(false);
+    expect(trackStop2).toHaveBeenCalledTimes(1);
+    expect(closeCtx2).toHaveBeenCalledTimes(1);
+    expect(blow.getState().status).toBe('idle');
+  });
 });

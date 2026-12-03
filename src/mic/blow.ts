@@ -143,7 +143,6 @@ export function analyzeBlowSpectrum(
  * Creates a zero-dependency microphone blow sensor tuned for PS5 DualSense & desktop microphones.
  */
 export function createMicBlowSensor(options: MicBlowOptions = {}): MicBlowSensor {
-  const preferControllerMic = options.preferControllerMic !== false;
   const rmsThreshold = clamp(options.rmsThreshold ?? 0.035, 0.005, 0.5);
   const flatnessThreshold = clamp(options.flatnessThreshold ?? 0.28, 0.05, 0.9);
   const blowingThreshold = clamp(options.blowingThreshold ?? 0.22, 0.05, 0.95);
@@ -155,6 +154,7 @@ export function createMicBlowSensor(options: MicBlowOptions = {}): MicBlowSensor
   let freqBuf: Uint8Array<ArrayBuffer> | null = null;
   let timeBuf: Uint8Array<ArrayBuffer> | null = null;
   let blowingSinceMs = 0;
+  let opSeq = 0;
 
   const state: MicBlowState = {
     status: 'idle',
@@ -169,6 +169,7 @@ export function createMicBlowSensor(options: MicBlowOptions = {}): MicBlowSensor
   };
 
   function stop(): void {
+    opSeq++;
     input?.close();
     input = null;
     analyser = null;
@@ -188,6 +189,7 @@ export function createMicBlowSensor(options: MicBlowOptions = {}): MicBlowSensor
   return {
     async start(): Promise<boolean> {
       stop();
+      const mySeq = opSeq;
       state.peakIntensity = 0;
       const opened = await openMicInput({
         preferControllerMic: options.preferControllerMic,
@@ -195,6 +197,10 @@ export function createMicBlowSensor(options: MicBlowOptions = {}): MicBlowSensor
         fftSize,
         smoothing: 0.55,
       });
+      if (mySeq !== opSeq) {
+        if (typeof opened !== 'string') opened.close();
+        return false;
+      }
       if (typeof opened === 'string') {
         state.status = opened;
         return false;
