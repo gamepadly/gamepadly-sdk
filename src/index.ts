@@ -62,10 +62,23 @@ export {
   type HapticSweepSpec,
   type ImpulseTriggerSpec,
   type NoiseBurstSpec,
+  type SampleAudioSink,
   type ToneSpec,
 } from './haptics/router.js';
 
-// Semantic Action Map (fusing gamepad + keyboard + mouse with edge detection)
+// Sample-driven 4-channel haptics & procedural PCM buffer builder
+export {
+  NOOP_SAMPLE_HANDLE,
+  createTactileBuffer,
+  type PlaySampleOptions,
+  type RawPcmSample,
+  type SamplePlaybackHandle,
+  type SampleRoute,
+  type SampleSource,
+  type TactileBufferPreset,
+} from './haptics/samples.js';
+
+// Semantic Action Map, 6-Axis Motion Pose/Gesture Tracker & DualSense Touchpad Gestures
 export {
   createActionTracker,
   type ActionBinding,
@@ -77,6 +90,23 @@ export {
   type StickDirectionBinding,
   type TriggerBinding,
 } from './input/actions.js';
+
+export {
+  createMotionTracker,
+  type FlickDirection,
+  type MotionState,
+  type MotionTracker,
+  type MotionTrackerOptions,
+} from './input/motion.js';
+
+export {
+  createTouchpadGestures,
+  type SecondFingerState,
+  type SwipeDirection,
+  type TouchpadGestureOptions,
+  type TouchpadGestureState,
+  type TouchpadGestureTracker,
+} from './input/touchpad.js';
 
 // High-level multi-player Gamepadly Hub
 export {
