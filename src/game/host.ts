@@ -13,6 +13,7 @@ import type { ContinuousHapticHandle } from '../haptics/router.js';
 import { NOOP_SAMPLE_HANDLE } from '../haptics/samples.js';
 import {
   createGamepadly,
+  toPcBusSampleOptions,
   type CapabilitiesChangeEvent,
   type GamepadlyHub,
   type GamepadlyHubOptions,
@@ -165,14 +166,21 @@ export function createGameHost<TLocale extends string = string>(
         playComboPreset: (presetId, pan) => resolveHandle()?.haptics.playComboPreset(presetId, pan),
         stop: () => resolveHandle()?.haptics.stop(),
       },
+      // PC-bus sounds stay audible for an unassigned seat (they don't belong to a controller);
+      // controller outputs (speaker tone, VCM, haptics, triggers, lightbar) stay inert.
       audio: {
-        playPcTone: (spec) => resolveHandle()?.audio.playPcTone(spec),
-        playPcNoise: (o) => resolveHandle()?.audio.playPcNoise(o),
+        playPcTone: (spec) => (resolveHandle() ?? active).audio.playPcTone(spec),
+        playPcNoise: (o) => (resolveHandle() ?? active).audio.playPcNoise(o),
         playControllerSpeakerTone: (spec) => resolveHandle()?.audio.playControllerSpeakerTone(spec),
         loadSample: (id, source) => active.audio.loadSample(id, source),
         hasSample: (id) => active.audio.hasSample(id),
         unloadSample: (id) => active.audio.unloadSample(id),
-        playSample: (id, o) => resolveHandle()?.audio.playSample(id, o) ?? NOOP_SAMPLE_HANDLE,
+        playSample: (id, o = {}) => {
+          const h = resolveHandle();
+          if (h) return h.audio.playSample(id, o);
+          if (o.route === 'vcm') return NOOP_SAMPLE_HANDLE;
+          return active.audio.playSample(id, toPcBusSampleOptions(o));
+        },
       },
       lightbar: {
         setColor: (r, g, b) => resolveHandle()?.lightbar.setColor(r, g, b),
