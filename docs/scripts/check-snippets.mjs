@@ -1,6 +1,6 @@
 // Type-checks every TypeScript / JavaScript code block in the docs, README.md and llms.txt against
 // the SDK source, runs every block that imports from 'vitest' as a real test, and checks that pinned
-// CDN URLs use the current package version.
+// CDN URLs and "current version" notes use the current package version.
 //
 //   node docs/scripts/check-snippets.mjs     (from the repo root: pnpm docs:check)
 //
@@ -65,6 +65,12 @@ for (const file of sources) {
     if (m[1] !== version) {
       const line = text.slice(0, m.index).split('\n').length;
       problems.push(`${rel}:${line}  CDN URL pins @${m[1]}, package.json is ${version}`);
+    }
+  }
+  for (const m of text.matchAll(/current version ([\w.-]+)\)/g)) {
+    if (m[1] !== version) {
+      const line = text.slice(0, m.index).split('\n').length;
+      problems.push(`${rel}:${line}  says "current version ${m[1]}", package.json is ${version}`);
     }
   }
   for (const m of text.matchAll(fence)) {

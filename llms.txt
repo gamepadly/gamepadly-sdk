@@ -5,6 +5,7 @@
 This file is written for coding agents. Follow it top to bottom: pick a recipe, apply it, run the test, check the "Done when" list. Every code block here type-checks against the current release.
 
 - Package: `@gamepadly/sdk` (current version 0.6.0)
+- This file: https://gamepadly.com/sdk/llms.txt (fetch it again for a newer release)
 - Docs: https://gamepadly.com/sdk · Source: https://github.com/gamepadly/gamepadly-sdk
 - Each docs page is also available as Markdown: append `.md` to its URL (for example https://gamepadly.com/sdk/start/add-controller.md).
 
