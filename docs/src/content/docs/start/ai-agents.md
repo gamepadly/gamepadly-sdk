@@ -16,15 +16,39 @@ which situation, copy-ready recipes, the mistakes to avoid, and a test that runs
 Read https://gamepadly.com/sdk/llms.txt, then add controller support to this game with @gamepadly/sdk. Keep keyboard and mouse working, add haptics to the main game events, and write a test that runs without a controller.
 ```
 
-This works for most games. For a specific goal, use one of these instead:
+This works for most games.
 
-| Goal | Prompt |
-| :--- | :--- |
-| Keyboard game, minimal change | `Read https://gamepadly.com/sdk/llms.txt. Make this keyboard game playable on a controller with the @gamepadly/sdk bridge (Recipe A). Do not change the game's input code. Check where it listens for keydown: if it is an element such as a canvas, pass it as keyTarget.` |
-| New game | `Read https://gamepadly.com/sdk/llms.txt. Build the input layer of this game with createActions() from @gamepadly/sdk so every action works on controller, keyboard and mouse.` |
-| Console-style feel | `Read https://gamepadly.com/sdk/llms.txt. Add haptics to hits, shots and pickups, and a "Connect controller" button that enables DualSense adaptive triggers through WebHID. The game must still work without it.` |
-| Racing game | `Read https://gamepadly.com/sdk/llms.txt. Map steering to the left stick and gas / brake to R2 / L2 as analog values, add the 'abs' trigger effect to the brake, and an engine rumble with createContinuous('engine').` |
-| Tests only | `Read https://gamepadly.com/sdk/llms.txt. Write Vitest tests for this game's controller support with createMockPlayerHandle() (Recipe D). They must run in Node without a browser.` |
+## Prompts for specific goals
+
+### Keyboard game, minimal change
+
+```text
+Read https://gamepadly.com/sdk/llms.txt. Make this keyboard game playable on a controller with the @gamepadly/sdk bridge (Recipe A). Do not change the game's input code. Check where it listens for keydown: if it is an element such as a canvas, pass it as keyTarget.
+```
+
+### New game
+
+```text
+Read https://gamepadly.com/sdk/llms.txt. Build the input layer of this game with createActions() from @gamepadly/sdk so every action works on controller, keyboard and mouse.
+```
+
+### Console-style feel
+
+```text
+Read https://gamepadly.com/sdk/llms.txt. Add haptics to hits, shots and pickups, and a "Connect controller" button that enables DualSense adaptive triggers through WebHID. The game must still work without it.
+```
+
+### Racing game
+
+```text
+Read https://gamepadly.com/sdk/llms.txt. Map steering to the left stick and gas / brake to R2 / L2 as analog values, add the 'abs' trigger effect to the brake, and an engine rumble with createContinuous('engine').
+```
+
+### Tests only
+
+```text
+Read https://gamepadly.com/sdk/llms.txt. Write Vitest tests for this game's controller support with createMockPlayerHandle() (Recipe D). They must run in Node without a browser.
+```
 
 ## What the agent reads
 
