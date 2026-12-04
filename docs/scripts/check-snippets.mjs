@@ -4,9 +4,11 @@
 //
 //   node docs/scripts/check-snippets.mjs     (from the repo root: pnpm docs:check)
 //
-// Each block compiles as its own module. Snippets may use `hub`, `p1`, `actions`, `bridge` and a few
-// DOM placeholders without declaring them (see GLOBALS). Skip a block that is intentionally
-// incomplete with a `nocheck` fence meta: ```ts nocheck
+// Each block compiles as its own module; ```tsx blocks compile as .tsx with the React JSX runtime.
+// Framework imports (three, phaser, react) resolve to the real packages in devDependencies.
+// Snippets may use `hub`, `p1`, `actions`, `bridge` and a few DOM placeholders without declaring
+// them (see GLOBALS). Skip a block that is intentionally incomplete with a `nocheck` fence meta:
+// ```ts nocheck
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -57,7 +59,7 @@ export {};
 
 const problems = [];
 const blocks = [];
-const fence = /^```(ts|tsx|js|javascript|typescript)([^\n]*)\n([\s\S]*?)^```/gm;
+const fence = /^```(tsx|ts|javascript|js|typescript)([^\n]*)\n([\s\S]*?)^```/gm;
 for (const file of sources) {
   const text = fs.readFileSync(file, 'utf8');
   const rel = path.relative(repo, file);
@@ -77,7 +79,7 @@ for (const file of sources) {
     if (/\bnocheck\b/.test(m[2])) continue;
     const line = text.slice(0, m.index).split('\n').length + 1;
     const code = m[3].replace(/https:\/\/esm\.sh\/@gamepadly\/sdk@[\w.-]+\/browser/g, '@gamepadly/sdk/browser');
-    blocks.push({ where: `${rel}:${line}`, code });
+    blocks.push({ where: `${rel}:${line}`, code, tsx: m[1] === 'tsx' });
   }
 }
 
@@ -86,7 +88,7 @@ fs.mkdirSync(work, { recursive: true });
 fs.writeFileSync(path.join(work, 'globals.d.ts'), GLOBALS);
 const where = {};
 blocks.forEach((b, i) => {
-  const name = `s${String(i + 1).padStart(3, '0')}.ts`;
+  const name = `s${String(i + 1).padStart(3, '0')}.${b.tsx ? 'tsx' : 'ts'}`;
   where[name] = b.where;
   fs.writeFileSync(path.join(work, name), `${b.code}\nexport {};\n`);
 });
@@ -103,6 +105,7 @@ fs.writeFileSync(
         strict: true,
         noImplicitAny: false,
         noEmit: true,
+        jsx: 'react-jsx',
         skipLibCheck: true,
         allowJs: true,
         paths: {
@@ -111,7 +114,7 @@ fs.writeFileSync(
           '@gamepadly/sdk/*': [path.join(repo, 'src/*/index.ts')],
         },
       },
-      include: ['*.ts'],
+      include: ['*.ts', '*.tsx'],
     },
     null,
     2
@@ -142,7 +145,7 @@ const ignored = (msg) => {
 };
 for (const line of run.stdout.split('\n')) {
   if (!/error TS\d+/.test(line)) continue;
-  const m = line.match(/(?:^|[\\/])(s\d{3}\.ts)\((\d+),\d+\): (error .*)$/);
+  const m = line.match(/(?:^|[\\/])(s\d{3}\.tsx?)\((\d+),\d+\): (error .*)$/);
   if (m && ignored(m[3])) continue;
   if (!m) {
     problems.push(line.trim()); // a config or setup error: never let it pass silently

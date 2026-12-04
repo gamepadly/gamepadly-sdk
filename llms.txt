@@ -18,6 +18,7 @@ This file is written for coding agents. Follow it top to bottom: pick a recipe, 
 | The user wants DualSense adaptive triggers, Switch Pro HD Rumble, gyro or touchpad | Add **Recipe C: WebHID upgrade** on top of A or B |
 | Any of the above | Always add **Recipe D: test without a controller** |
 | A single HTML file with no build step | Import from the CDN (section 2), then use A or B |
+| The game uses Three.js, Phaser or React | A or B as above, plus the framework recipe: [Three.js](https://gamepadly.com/sdk/recipes/three-js.md), [Phaser](https://gamepadly.com/sdk/recipes/phaser.md), [React](https://gamepadly.com/sdk/recipes/react.md) |
 
 Do not add `@gamepadly/sdk/link` (DualSense speaker and 4-channel audio) unless the user explicitly asks for it. See section 9.
 
@@ -320,6 +321,7 @@ Only when the user asks for it. Windows + USB DualSense only; everything else fa
 
 - Docs: https://gamepadly.com/sdk
 - Add a controller in 5 minutes: https://gamepadly.com/sdk/start/add-controller.md
+- Framework recipes: https://gamepadly.com/sdk/recipes/three-js.md, https://gamepadly.com/sdk/recipes/phaser.md, https://gamepadly.com/sdk/recipes/react.md
 - Examples (single HTML files you can copy): https://gamepadly.com/sdk/examples
 - All docs as one text file: https://gamepadly.com/sdk/llms-full.txt (guides only: https://gamepadly.com/sdk/llms-small.txt)
 - Compatibility (which browsers and controllers are verified): https://gamepadly.com/sdk/compatibility.md
