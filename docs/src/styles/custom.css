@@ -205,14 +205,9 @@ starlight-tabs [role='tab'][aria-selected='true'] {
   }
 }
 
-/* Landing hero has no image: use the full width instead of Starlight's 7fr / 4fr split, and keep the
-   headline's lines even so it never leaves one word alone. */
-.hero:not(:has(img)) {
-  grid-template-columns: 100%;
-}
-.hero:not(:has(img)) .copy > * {
-  max-width: 44rem;
-}
-.hero h1 {
-  text-wrap: balance;
+/* Home page: the intro paragraph above the calls to action reads as a lead. */
+.sl-markdown-content > p:first-child:has(+ .gp-actions) {
+  font-size: var(--sl-text-lg);
+  line-height: 1.6;
+  color: var(--sl-color-gray-2);
 }
