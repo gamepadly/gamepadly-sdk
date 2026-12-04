@@ -10,6 +10,8 @@
  * - `@gamepadly/sdk/diagnostics` — Optional tester toolkit: circularity, drift, bounce & telemetry
  * - `@gamepadly/sdk/bridge` — Optional declarative Key/Mouse bridge for adapting open-source H5 games
  * - `@gamepadly/sdk/loop`   — Optional lightweight DPR canvas stage, fixed-step loop & disposables
+ *
+ * @module @gamepadly/sdk
  */
 
 // Low-level cross-brand controller protocol & diagnostic manager

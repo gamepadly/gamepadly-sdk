@@ -1,5 +1,7 @@
 /**
  * @gamepadly/sdk/loop — Minimal, Framework-Agnostic Game Loop, Canvas Stage & Disposables
+ *
+ * @module @gamepadly/sdk/loop
  */
 
 export interface Disposables {
