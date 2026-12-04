@@ -39,6 +39,15 @@
   --sl-text-h5: 1rem;
 }
 
+/* Wide screens: give the extra width to the content (tables and code) instead of the "On this page"
+   column, which Starlight otherwise grows by half of all leftover space. 52rem keeps prose readable. */
+@media (min-width: 90rem) {
+  :root,
+  :root[data-theme='light'] {
+    --sl-content-width: 52rem;
+  }
+}
+
 @media (max-width: 49.999rem) {
   :root,
   :root[data-theme='light'] {
@@ -93,6 +102,12 @@ h1#_top {
 
 .sl-markdown-content table {
   font-size: 0.9em;
+}
+/* Headers stay on one line, and code in the first column (paths, API names) never breaks mid-word;
+   tables scroll sideways on small screens instead. */
+.sl-markdown-content th,
+.sl-markdown-content td:first-child code {
+  white-space: nowrap;
 }
 
 /* Sidebar: quiet labels, pill highlight for the current page like the main site's nav. */

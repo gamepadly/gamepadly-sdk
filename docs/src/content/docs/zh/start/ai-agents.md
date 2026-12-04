@@ -21,15 +21,39 @@ Read https://gamepadly.com/sdk/llms.txt, then add controller support to this gam
 阅读 https://gamepadly.com/sdk/llms.txt，然后用 @gamepadly/sdk 给这个游戏加上手柄支持。保持键盘和鼠标照常可用，给主要的游戏事件加上触觉反馈，并写一个不接手柄也能运行的测试。
 ```
 
-大多数游戏用这一句就够了。有具体目标时，可以换成下面这些：
+大多数游戏用这一句就够了。
 
-| 目标 | 提示词 |
-| :--- | :--- |
-| 键盘游戏，改动最小 | `阅读 https://gamepadly.com/sdk/llms.txt。用 @gamepadly/sdk 的桥接模块（Recipe A）让这个键盘游戏可以用手柄玩，不要改游戏的输入代码。先确认它在哪里监听 keydown：如果是 canvas 之类的元素，把它作为 keyTarget 传入。` |
-| 新游戏 | `阅读 https://gamepadly.com/sdk/llms.txt。用 @gamepadly/sdk 的 createActions() 搭建这个游戏的输入层，让每个动作都能用手柄、键盘和鼠标触发。` |
-| 主机般的手感 | `阅读 https://gamepadly.com/sdk/llms.txt。给受击、射击和拾取加上触觉反馈，再加一个“连接手柄”按钮，通过 WebHID 启用 DualSense 自适应扳机。没有它游戏也必须能正常运行。` |
-| 赛车游戏 | `阅读 https://gamepadly.com/sdk/llms.txt。左摇杆控制转向，R2 / L2 作为模拟量控制油门和刹车，给刹车加上 'abs' 扳机效果，并用 createContinuous('engine') 加上引擎震动。` |
-| 只写测试 | `阅读 https://gamepadly.com/sdk/llms.txt。用 createMockPlayerHandle()（Recipe D）为这个游戏的手柄支持写 Vitest 测试，测试必须能在没有浏览器的 Node 里运行。` |
+## 针对具体目标的提示词
+
+### 键盘游戏，改动最小
+
+```text
+阅读 https://gamepadly.com/sdk/llms.txt。用 @gamepadly/sdk 的桥接模块（Recipe A）让这个键盘游戏可以用手柄玩，不要改游戏的输入代码。先确认它在哪里监听 keydown：如果是 canvas 之类的元素，把它作为 keyTarget 传入。
+```
+
+### 新游戏
+
+```text
+阅读 https://gamepadly.com/sdk/llms.txt。用 @gamepadly/sdk 的 createActions() 搭建这个游戏的输入层，让每个动作都能用手柄、键盘和鼠标触发。
+```
+
+### 主机般的手感
+
+```text
+阅读 https://gamepadly.com/sdk/llms.txt。给受击、射击和拾取加上触觉反馈，再加一个“连接手柄”按钮，通过 WebHID 启用 DualSense 自适应扳机。没有它游戏也必须能正常运行。
+```
+
+### 赛车游戏
+
+```text
+阅读 https://gamepadly.com/sdk/llms.txt。左摇杆控制转向，R2 / L2 作为模拟量控制油门和刹车，给刹车加上 'abs' 扳机效果，并用 createContinuous('engine') 加上引擎震动。
+```
+
+### 只写测试
+
+```text
+阅读 https://gamepadly.com/sdk/llms.txt。用 createMockPlayerHandle()（Recipe D）为这个游戏的手柄支持写 Vitest 测试，测试必须能在没有浏览器的 Node 里运行。
+```
 
 `llms.txt` 是英文的，Agent 读英文文档、用中文回复你完全没问题。
 
