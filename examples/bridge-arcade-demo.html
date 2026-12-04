@@ -88,7 +88,7 @@ const bridge = createKeyMouseBridge({ player: hub, profile: {
     'lx-': { code: 'ArrowLeft', threshold: 0.25 },
     'lx+': { code: 'ArrowRight', threshold: 0.25 },
     r2: { code: 'Space', threshold: 0.4, hapticOnPress: 'recoil' },
-    cross: { code: 'Space', hapticOnPress: 'click' },
+    south: { code: 'Space', hapticOnPress: 'click' },
   },
   triggers: { right: 'weapon' },
 } });
@@ -99,7 +99,7 @@ bridge.triggerHaptic('heavy_impact', { pan });</pre>
         <div class="panel soft">
           <div class="panel-head"><h2>Or ask your coding agent</h2><button class="btn small" type="button" data-copy-from="agentPrompt">Copy prompt</button></div>
           <p class="hint">Works with Claude Code, Cursor, Codex, or Antigravity. Full reference: <a href="https://gamepadly.com/sdk/llms.txt">llms.txt</a>.</p>
-          <pre id="agentPrompt">Read https://gamepadly.com/sdk/llms.txt and wire @gamepadly/sdk/bridge into this keyboard game without rewriting its loop. Map left stick / D-pad to movement keys, R2/Cross to action keys, enable DualSense 'weapon' trigger wall when WebHID connects, and call bridge.triggerHaptic('heavy_impact', { pan }) on collisions.</pre>
+          <pre id="agentPrompt">Read https://gamepadly.com/sdk/llms.txt and wire @gamepadly/sdk/bridge into this keyboard game without rewriting its loop. Map left stick / D-pad to movement keys, R2 / the south face button to action keys, enable DualSense 'weapon' trigger wall when WebHID connects, and call bridge.triggerHaptic('heavy_impact', { pan }) on collisions.</pre>
         </div>
       </section>
       <footer><span>Single HTML · Public npm SDK · No build step</span><div class="row"><a href="https://gamepadly.com/">Controller tester ↗</a><a href="https://github.com/gamepadly/gamepadly-sdk/blob/main/COMPATIBILITY.md">Compatibility ↗</a><a href="https://github.com/gamepadly/gamepadly-sdk/blob/main/examples/bridge-arcade-demo.html">View source ↗</a></div></footer>
@@ -107,7 +107,7 @@ bridge.triggerHaptic('heavy_impact', { pan });</pre>
 
     <script type="module">
       const useLocal = new URLSearchParams(location.search).has('local');
-      const sdkUrl = useLocal ? '../dist/browser.js' : 'https://esm.sh/@gamepadly/sdk@0.5.0/browser';
+      const sdkUrl = useLocal ? '../dist/browser.js' : 'https://esm.sh/@gamepadly/sdk@0.6.0/browser';
       const { createGamepadly, createKeyMouseBridge } = await import(sdkUrl);
 
       // ------------------------------------------------------------------
@@ -228,7 +228,7 @@ bridge.triggerHaptic('heavy_impact', { pan });</pre>
           'lx-': { code: 'ArrowLeft', threshold: 0.25 },
           'lx+': { code: 'ArrowRight', threshold: 0.25 },
           r2: { code: 'Space', threshold: 0.4, hapticOnPress: 'recoil' },
-          cross: { code: 'Space', hapticOnPress: 'click' },
+          south: { code: 'Space', hapticOnPress: 'click' },
         },
         triggers: { right: 'weapon' },
       } });
