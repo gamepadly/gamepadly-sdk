@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- The three examples are about 40% shorter and easier to read. Each one is still a single HTML file: the styles shared by all three are one short block, the SDK is a plain `import` from esm.sh, and the simulated and real controllers in the diagnostics example go through the same rendering code. The keyboard game example shows the exact integration code it runs. The `?local` switch for loading `../dist/browser.js` is gone.
+
 ## [0.7.0] - 2026-12-04
 
 ### Added
