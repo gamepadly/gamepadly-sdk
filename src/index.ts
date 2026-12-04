@@ -15,6 +15,8 @@
 // Low-level cross-brand controller protocol & diagnostic manager
 export {
   ControllerManager,
+  DEFAULT_DUALSENSE_SPEAKER_PREAMP,
+  DEFAULT_DUALSENSE_SPEAKER_VOLUME,
   DualSenseControllerManager,
   applyDeadzone,
   crc32WithSeed,

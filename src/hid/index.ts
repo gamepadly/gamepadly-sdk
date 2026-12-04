@@ -572,16 +572,21 @@ interface HidDeviceSession {
 const PS5_PLAYER_LED_PATTERNS = [0x04, 0x0a, 0x15, 0x1b];
 const SWITCH_PLAYER_LED_PATTERNS = [0x01, 0x03, 0x07, 0x0f];
 
+/** Balanced DualSense built-in speaker volume (inside official 0x3D..0x64 audible span). */
+export const DEFAULT_DUALSENSE_SPEAKER_VOLUME = 0x58;
+/** Balanced DualSense built-in speaker hardware preamp (0..7; 5 stays crisp without harsh clipping). */
+export const DEFAULT_DUALSENSE_SPEAKER_PREAMP = 5;
+
 function sleepMs(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function createDefaultOutState(playerIndex = 0): HidOutState {
   return {
-    speakerVolume: 0x64,
+    speakerVolume: DEFAULT_DUALSENSE_SPEAKER_VOLUME,
     headphoneVolume: 0x64,
     audioRoute: 'speaker',
-    speakerPreamp: 7,
+    speakerPreamp: DEFAULT_DUALSENSE_SPEAKER_PREAMP,
     lightbar: [23, 23, 23],
     playerLeds: PS5_PLAYER_LED_PATTERNS[playerIndex % PS5_PLAYER_LED_PATTERNS.length],
     muteLed: 'off',

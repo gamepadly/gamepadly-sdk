@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  DEFAULT_DUALSENSE_SPEAKER_PREAMP,
+  DEFAULT_DUALSENSE_SPEAKER_VOLUME,
   DualSenseControllerManager,
   applyDeadzone,
   crc32WithSeed,
@@ -378,5 +380,28 @@ describe('DualSenseControllerManager multi-slot & resetTriggers', () => {
 
     expect(mgr.firmwareInfo?.fwVersionHex).toBe('v3.48');
     expect(mgr.getInputState().identity.firmwareInfo?.fwVersionHex).toBe('v3.48');
+  });
+
+  it('uses balanced DualSense speaker volume & preamp defaults on setAudioConfig()', async () => {
+    const { device, sent } = createMockDualSenseDevice('usb');
+    vi.stubGlobal('navigator', {
+      hid: {
+        getDevices: vi.fn(async () => [device]),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      },
+    });
+
+    const mgr = new DualSenseControllerManager();
+    await mgr.reconnectAuthorized();
+    sent.length = 0;
+
+    await mgr.setAudioConfig({ audioRoute: 'speaker' });
+    const audioPkt = sent.find((p) => p.reportId === 0x02);
+    expect(audioPkt).toBeDefined();
+    expect(audioPkt!.data[5]).toBe(DEFAULT_DUALSENSE_SPEAKER_VOLUME);
+    expect(audioPkt!.data[37] & 0x07).toBe(DEFAULT_DUALSENSE_SPEAKER_PREAMP);
+    expect(DEFAULT_DUALSENSE_SPEAKER_VOLUME).toBe(0x58);
+    expect(DEFAULT_DUALSENSE_SPEAKER_PREAMP).toBe(5);
   });
 });
