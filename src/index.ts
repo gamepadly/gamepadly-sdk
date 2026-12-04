@@ -34,6 +34,11 @@ export {
   type ControllerIdentity,
   type ControllerModel,
   type ControllerSlotInfo,
+  type DualSenseControllerManagerOptions,
+  type GamepadAxisSource,
+  type GamepadMappingRule,
+  type GamepadTriggerSource,
+  type InputMapping,
   type DualSenseFirmwareInfo,
   type HIDStatusEvent,
   type MuteLedMode,
@@ -114,6 +119,15 @@ export {
   type TouchpadGestureState,
   type TouchpadGestureTracker,
 } from './input/touchpad.js';
+
+// Position-based button aliases (south/east/west/north) & brand-aware prompt labels
+export {
+  BUTTON_ALIASES,
+  getButtonLabel,
+  resolveButtonName,
+  type ButtonAlias,
+  type ButtonInput,
+} from './input/buttons.js';
 
 // Multi-controller intentional-input detection (auto-switch the active controller)
 export {

@@ -1,4 +1,5 @@
 import { applyDeadzone, type ButtonName, type UnifiedInputState } from '../hid/index.js';
+import { resolveButtonName, type ButtonInput } from './buttons.js';
 
 export type StickDirectionBinding = 'lx+' | 'lx-' | 'ly+' | 'ly-' | 'rx+' | 'rx-' | 'ry+' | 'ry-';
 export type TriggerBinding = 'l2' | 'r2';
@@ -6,14 +7,14 @@ export type MouseButtonBinding = 'MouseLeft' | 'MouseRight' | 'MouseMiddle';
 
 /**
  * Any binding accepted in a digital action array:
- * - Controller buttons (`'cross'`, `'r1'`, `'up'`, ...)
+ * - Controller buttons (`'cross'`, `'r1'`, `'up'`, ...) or position-based aliases (`'south'`, `'east'`, `'start'`, ...)
  * - Analog triggers (`'l2'`, `'r2'`)
  * - Stick directions (`'lx+'`, `'lx-'`, `'ly+'`, `'ly-'`, `'rx+'`, `'rx-'`, `'ry+'`, `'ry-'`)
  * - Mouse buttons (`'MouseLeft'`, `'MouseRight'`, `'MouseMiddle'`)
  * - Keyboard `KeyboardEvent.code` strings (`'Space'`, `'KeyW'`, `'ArrowUp'`, `'ShiftLeft'`, ...)
  */
 export type ActionBinding =
-  | ButtonName
+  | ButtonInput
   | TriggerBinding
   | StickDirectionBinding
   | MouseButtonBinding
@@ -22,8 +23,8 @@ export type ActionBinding =
 export interface AxisActionSpec {
   stick?: 'lx' | 'ly' | 'rx' | 'ry';
   deadzone?: number;
-  negativeButtons?: ButtonName[];
-  positiveButtons?: ButtonName[];
+  negativeButtons?: ButtonInput[];
+  positiveButtons?: ButtonInput[];
   negativeKeys?: string[];
   positiveKeys?: string[];
   invert?: boolean;
@@ -136,8 +137,9 @@ function evalBindingValue(
   if (binding === 'rx-') return useControllerInput ? Math.max(0, -input.rx) : 0;
   if (binding === 'ry+') return useControllerInput ? Math.max(0, input.ry) : 0;
   if (binding === 'ry-') return useControllerInput ? Math.max(0, -input.ry) : 0;
-  if (BUTTON_NAMES.has(binding)) {
-    return useControllerInput && input.buttons[binding as ButtonName] ? 1 : 0;
+  const button = resolveButtonName(binding);
+  if (BUTTON_NAMES.has(button)) {
+    return useControllerInput && input.buttons[button as ButtonName] ? 1 : 0;
   }
   if (binding === 'MouseLeft' || binding === 'MouseRight' || binding === 'MouseMiddle') {
     return mouseDown.has(binding) ? 1 : 0;
@@ -301,8 +303,8 @@ export function createActionTracker<
           value = applyDeadzone(raw, dz);
         }
         let digital = 0;
-        if (useControllerInput && def.negativeButtons?.some((b) => input.buttons[b])) digital -= 1;
-        if (useControllerInput && def.positiveButtons?.some((b) => input.buttons[b])) digital += 1;
+        if (useControllerInput && def.negativeButtons?.some((b) => input.buttons[resolveButtonName(b)])) digital -= 1;
+        if (useControllerInput && def.positiveButtons?.some((b) => input.buttons[resolveButtonName(b)])) digital += 1;
         if (def.negativeKeys?.some((k) => effectiveKeys.has(k))) digital -= 1;
         if (def.positiveKeys?.some((k) => effectiveKeys.has(k))) digital += 1;
 
