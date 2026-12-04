@@ -7,10 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
-- **Documentation site** at https://gamepadly.com/sdk/docs: getting started, guides for every subpath, an API reference generated from the source, the compatibility matrix, and `llms.txt` / `llms-full.txt` generated from the same pages. The whole site (pages, components, and Astro config) lives in [`docs/`](./docs); preview it locally with `pnpm docs:dev`. Home, installation, quick start, and examples are also in Chinese.
+- **Documentation site** at https://gamepadly.com/sdk: getting started, guides for every subpath, an API reference generated from the source, the compatibility matrix, and `llms-small.txt` / `llms-full.txt` generated from the same pages alongside the curated `llms.txt`. The whole site (pages, components, and Astro config) lives in [`docs/`](./docs); preview it locally with `pnpm docs:dev`. Home, installation, quick start, and examples are also in Chinese.
 
 ### Changed
-- The examples index page (`examples/index.html`) is replaced by the docs [Examples](https://gamepadly.com/sdk/docs/examples) page. `https://gamepadly.com/sdk/examples` and the GitHub Pages root redirect there.
+- The examples index page (`examples/index.html`) is replaced by the docs [Examples](https://gamepadly.com/sdk/examples) page; the GitHub Pages root redirects there.
 - `llms.txt`: listed the real tactile and trigger preset IDs (the previous list had names that do not exist) and stopped claiming L0 works on every browser.
 - Live examples moved to URLs that match the repo folder: `https://gamepadly.com/sdk/examples/*` (old `/sdk/demos/*` URLs redirect with 301) and `https://gamepadly.github.io/gamepadly-sdk/examples/*.html` (old Pages URLs forward). `bridge-arcade-demo.html` and `diagnostics-demo.html` are now `bridge-arcade.html` and `diagnostics.html`.
 - Diagnostics example: chips for L2 / R2 / Create now light up, and labels follow the connected brand.

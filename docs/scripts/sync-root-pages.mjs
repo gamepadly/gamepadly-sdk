@@ -15,7 +15,7 @@ function absolutizeRepoLinks(md) {
 
 async function syncRootDoc(file, slug, title, description) {
   const raw = await fs.readFile(path.join(repoDir, file), 'utf8');
-  const body = absolutizeRepoLinks(raw.replace(/^# .*\n+/, ''));
+  const body = absolutizeRepoLinks(raw.replace(/^# .*(?:\r?\n)+/, ''));
   const frontmatter = ['---', `title: ${title}`, `description: ${description}`, `editUrl: ${REPO}/edit/main/${file}`, '---', ''].join('\n');
   await fs.writeFile(path.join(outDir, `${slug}.md`), frontmatter + body, 'utf8');
 }
