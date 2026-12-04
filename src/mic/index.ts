@@ -2,6 +2,8 @@
  * @gamepadly/sdk/mic — Microphone blow sensor & level meter (prefer a connected DualSense mic, work with any mic).
  *
  * Independent of Gamepadly Link and of the controller hub; `start()` must run inside a user gesture.
+ *
+ * @module @gamepadly/sdk/mic
  */
 export {
   analyzeBlowSpectrum,

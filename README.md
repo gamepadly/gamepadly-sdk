@@ -9,7 +9,7 @@ Powered by the same open hardware & diagnostics stack behind [gamepadly.com](htt
   - Keyboard Game → Controller: https://gamepadly.github.io/gamepadly-sdk/examples/bridge-arcade.html
   - Diagnostics UI: https://gamepadly.github.io/gamepadly-sdk/examples/diagnostics.html
 - **For AI Coding Agents**: [`llms.txt`](https://gamepadly.com/sdk/llms.txt) (drop into Claude Code, Cursor, Codex, or Antigravity)
-- **Docs & Reference**: [SDK Overview](https://gamepadly.com/sdk) · [Compatibility Matrix](./COMPATIBILITY.md) · [Changelog](./CHANGELOG.md) · [Security](./SECURITY.md)
+- **Docs**: https://gamepadly.com/sdk/docs (guides, API reference, [examples](https://gamepadly.com/sdk/docs/examples)) · [Compatibility Matrix](./COMPATIBILITY.md) · [Changelog](./CHANGELOG.md) · [Security](./SECURITY.md)
 
 > **API status (`0.x`)**: Core interfaces used by the examples are kept stable; while in `0.x`, minor versions may evolve with migration notes in [`CHANGELOG.md`](./CHANGELOG.md).
 
@@ -144,7 +144,7 @@ const telemetry = createControllerTelemetry({ source: hub.hid });
 function frame(now: number) {
   const f = telemetry.update(now); // raw 0% deadzone axes + auto-switches active controller
   const left = f.diagnostics.circularity.left; // coveragePct, avgErrorPct
-  const drift = f.diagnostics.drift.getSnapshot(); // 'waiting' | 'normal' | 'mild' | 'drift'
+  const drift = f.diagnostics.drift.getSnapshot().left.verdict; // 'waiting' | 'normal' | 'mild' | 'drift'
   svgPath.setAttribute('d', buildSectorPath(left.sectors, 80, 80, 58));
   requestAnimationFrame(frame);
 }

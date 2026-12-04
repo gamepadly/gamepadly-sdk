@@ -1,0 +1,68 @@
+---
+title: Gamepadly SDK
+description: 为任意网页游戏接入跨品牌手柄输入、自适应扳机、HD 震动与触觉反馈。零运行时依赖，默认纯浏览器运行。
+template: splash
+hero:
+  title: 约 10 行代码，让网页游戏支持手柄
+  tagline: '@gamepadly/sdk 为 Canvas、Three.js、Phaser 或纯 HTML 游戏接入跨品牌手柄输入、PS5 自适应扳机、Switch Pro HD 震动、Xbox 脉冲扳机与触觉反馈。零运行时依赖，不需要安装任何伴侣软件。'
+  actions:
+    - text: 快速开始
+      link: /sdk/docs/zh/start/quick-start
+      icon: right-arrow
+    - text: 在线示例
+      link: /sdk/docs/zh/examples
+      variant: minimal
+    - text: GitHub
+      link: https://github.com/gamepadly/gamepadly-sdk
+      icon: github
+      variant: minimal
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+```bash
+npm install @gamepadly/sdk
+```
+
+```ts
+import { createGamepadly } from '@gamepadly/sdk';
+
+const hub = createGamepadly();
+const p1 = hub.player(0);
+
+const actions = p1.createActions({
+  actions: { jump: ['south', 'Space'], fire: ['r2', 'MouseLeft'] },
+});
+// 每一帧：
+actions.update(p1.input.getState(), performance.now());
+if (actions.justPressed('fire')) p1.haptics.playPreset('recoil'); // 自动选用当前手柄最好的触觉通道
+```
+
+<CardGrid>
+  <Card title="一套 API 支持所有手柄" icon="puzzle">
+    Xbox、PlayStation、Switch Pro 与通用手柄共用同一套输入模型：按位置命名按键（`south` 在不同手柄上分别是
+    A、Cross、B），摇杆读数为 0% 死区原始值，最多支持 4 名玩家。
+  </Card>
+  <Card title="无需插件的硬件特性" icon="rocket">
+    点一次授权即可通过 WebHID 启用 DualSense 10 段自适应扳机、陀螺仪、触控板与灯条，以及 Switch Pro HD
+    震动。其他手柄的触觉效果会自动降级。
+  </Card>
+  <Card title="改造键盘游戏" icon="setting">
+    `@gamepadly/sdk/bridge` 把手柄输入转换成游戏原本监听的键盘和鼠标事件，不用改游戏主循环。
+  </Card>
+  <Card title="为 AI Agent 与自动化测试设计" icon="approve-check">
+    提供给编程 Agent 的单文件 [`llms.txt`](https://gamepadly.com/sdk/llms.txt)、可观测的触觉返回值，以及无需实体手柄的
+    `createMockGameSDK()` 单元测试工具。
+  </Card>
+</CardGrid>
+
+## 三档硬件能力
+
+| 档位 | 能力 | 条件 |
+| :--- | :--- | :--- |
+| **L0** | Gamepad API 输入、双马达震动、Xbox 脉冲扳机（Chrome / Edge） | 无，不弹任何授权 |
+| **L1** | DualSense 自适应扳机、陀螺仪、触控板、灯条；Switch Pro HD 震动与陀螺仪 | 桌面版 Chrome / Edge 中点一次 WebHID 授权 |
+| **L2** | DualSense 四声道音频：手柄扬声器加左右音圈触觉 | 可选。Windows + USB，通过 `@gamepadly/sdk/link` |
+
+游戏始终能在 L0 运行，更高档位只是渐进增强，不会阻碍游玩。哪些组合已在实体硬件上验证，见
+[兼容性](/sdk/docs/zh/compatibility)。
