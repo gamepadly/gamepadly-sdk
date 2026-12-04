@@ -19,13 +19,15 @@ const mainSiteLabel = isZh ? '返回 Gamepadly 主站' : 'Gamepadly home';
   .site-title {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     min-width: 0;
     white-space: nowrap;
   }
   .brand {
     display: inline-flex;
     align-items: center;
+    /* Compensate the lockup SVG's built-in right clear space (35/1200) so "/" sits optically centered. */
+    margin-inline-end: -3px;
     text-decoration: none;
   }
   img {
@@ -34,15 +36,21 @@ const mainSiteLabel = isZh ? '返回 Gamepadly 主站' : 'Gamepadly home';
     width: auto;
     transform: translateY(2px);
   }
+  .sep,
+  .section {
+    line-height: 1;
+    /* Align to the lockup wordmark's cap-height center (y=182/360) plus the img's 2px navbar optical offset. */
+    transform: translateY(2.25px);
+  }
   .sep {
-    color: var(--gp-muted);
-    font-size: 14px;
-    font-weight: 400;
+    color: var(--sl-color-gray-4);
+    font-size: 15px;
+    font-weight: 300;
     user-select: none;
   }
   .section {
     color: var(--gp-muted);
-    font-size: 14px;
+    font-size: 14.5px;
     font-weight: 500;
     letter-spacing: -0.01em;
     text-decoration: none;
@@ -52,5 +60,6 @@ const mainSiteLabel = isZh ? '返回 Gamepadly 主站' : 'Gamepadly home';
   }
   @media (max-width: 50rem) {
     img { height: 30px; }
+    .section { font-size: 13.5px; }
   }
 </style>

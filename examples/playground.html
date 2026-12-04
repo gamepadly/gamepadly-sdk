@@ -19,7 +19,8 @@
       nav a { color: var(--muted); font-size: 13px; }
       nav .brand { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font-size: 15px; font-weight: 650; letter-spacing: -.025em; }
       nav .brand:hover { text-decoration: none; }
-      nav .brand img { display: block; height: 36px; width: auto; transform: translateY(2px); }
+      nav .brand img { display: block; height: 36px; width: auto; transform: translateY(2px); margin-right: -3px; }
+      nav .brand .hint { line-height: 1; transform: translateY(2.25px); }
       .top { justify-content: space-between; padding: 36px 0 24px; }
       h1 { margin: 0; font-size: clamp(28px, 4vw, 36px); line-height: 1.15; letter-spacing: -.04em; font-weight: 650; }
       h2 { margin: 0 0 8px; font-size: 17px; letter-spacing: -.02em; font-weight: 600; }
@@ -74,7 +75,7 @@
     <main class="wrap">
       <nav aria-label="Examples navigation">
         <a class="brand" href="https://gamepadly.com/sdk/examples"><img src="https://gamepadly.com/brand/gamepadly-lockup-light.svg" alt="Gamepadly" width="1200" height="360" /><span class="hint">/ Examples</span></a>
-        <div class="row"><a href="https://gamepadly.com/sdk">SDK docs ↗</a><a href="https://github.com/gamepadly/gamepadly-sdk">GitHub ↗</a></div>
+        <div class="row"><a href="https://gamepadly.com/sdk">SDK docs ↗</a><a href="https://github.com/gamepadly/gamepadly-sdk" target="_blank" rel="noopener">GitHub ↗</a></div>
       </nav>
       <header class="top">
         <div><h1>Haptics playground</h1><p class="hint">Connect a controller. Pick a sensation.</p></div>
@@ -146,7 +147,7 @@
           <p class="notice"><a href="https://gamepadly.github.io/gamepadly-sdk/examples/playground.html" target="_blank" rel="noopener noreferrer">Third-party origin sandbox ↗</a></p>
         </div>
       </details>
-      <footer><span>Single HTML · Public npm SDK · No build step</span><div class="row"><a href="https://gamepadly.com/">Controller tester ↗</a><a href="https://gamepadly.com/sdk/llms.txt">Agent guide ↗</a><a href="https://github.com/gamepadly/gamepadly-sdk/blob/main/examples/playground.html">View source ↗</a></div></footer>
+      <footer><span>Single HTML · Public npm SDK · No build step</span><div class="row"><a href="https://gamepadly.com/">Controller tester ↗</a><a href="https://gamepadly.com/sdk/llms.txt">Agent guide ↗</a><a href="https://github.com/gamepadly/gamepadly-sdk/blob/main/examples/playground.html" target="_blank" rel="noopener">View source ↗</a></div></footer>
     </main>
 
     <script type="module">

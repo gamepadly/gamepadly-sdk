@@ -1,0 +1,286 @@
+---
+const { lang, entry } = Astro.locals.starlightRoute;
+const pathname = Astro.url.pathname.replace(/\/$/, '') || '/sdk';
+const is404 = entry.id === '404' || pathname.endsWith('/404') || pathname.endsWith('/404.html');
+const isZh = lang?.startsWith('zh') ?? false;
+const rel = pathname.replace(/^\/sdk\/?/, '');
+const baseSlug = is404 ? '' : isZh ? rel.replace(/^zh\/?/, '') : rel;
+
+const options = [
+  {
+    code: 'EN',
+    label: 'English',
+    lang: 'en',
+    href: baseSlug ? `/sdk/${baseSlug}` : '/sdk',
+    active: !isZh,
+  },
+  {
+    code: 'ZH',
+    label: '简体中文',
+    lang: 'zh-CN',
+    href: baseSlug ? `/sdk/zh/${baseSlug}` : '/sdk/zh',
+    active: isZh,
+  },
+];
+
+const current = isZh ? options[1] : options[0];
+const ariaLabel = isZh
+  ? `选择语言（当前：${current.label}）`
+  : `Select language (current: ${current.label})`;
+---
+
+<gp-lang-select class="gp-lang-select">
+  <button
+    type="button"
+    class="gp-lang-trigger"
+    aria-label={ariaLabel}
+    aria-haspopup="menu"
+    aria-expanded="false"
+  >
+    <svg class="gp-lang-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="m5 8 6 6" />
+      <path d="m4 14 6-6 2-3" />
+      <path d="M2 5h12" />
+      <path d="M7 2h1" />
+      <path d="m22 22-5-10-5 10" />
+      <path d="M14 18h6" />
+    </svg>
+    <span class="gp-lang-code">{current.code}</span>
+    <svg class="gp-lang-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  </button>
+
+  <div class="gp-lang-popover" role="menu" hidden>
+    {options.map((opt) => (
+      <a
+        href={opt.href}
+        lang={opt.lang}
+        role="menuitemradio"
+        aria-checked={opt.active ? 'true' : 'false'}
+        aria-current={opt.active ? 'true' : undefined}
+        class:list={['gp-lang-option', { 'is-active': opt.active }]}
+      >
+        <span class="gp-lang-opt-code" aria-hidden="true">{opt.code}</span>
+        <span class="gp-lang-opt-label">{opt.label}</span>
+        {opt.active && (
+          <svg class="gp-lang-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20 6 9 17l-5-5" />
+          </svg>
+        )}
+      </a>
+    ))}
+  </div>
+</gp-lang-select>
+
+<script>
+  class GamepadlyLangSelect extends HTMLElement {
+    connectedCallback() {
+      const btn = this.querySelector<HTMLButtonElement>('.gp-lang-trigger');
+      const menu = this.querySelector<HTMLDivElement>('.gp-lang-popover');
+      const items = [...this.querySelectorAll<HTMLAnchorElement>('.gp-lang-option')];
+      if (!btn || !menu) return;
+
+      const setOpen = (open: boolean) => {
+        btn.setAttribute('aria-expanded', String(open));
+        menu.hidden = !open;
+        this.classList.toggle('is-open', open);
+      };
+
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const next = menu.hidden;
+        setOpen(next);
+      });
+
+      this.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !menu.hidden) {
+          e.preventDefault();
+          setOpen(false);
+          btn.focus();
+          return;
+        }
+        if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && items.length > 0) {
+          e.preventDefault();
+          if (menu.hidden) {
+            setOpen(true);
+            items[e.key === 'ArrowDown' ? 0 : items.length - 1]?.focus();
+            return;
+          }
+          const idx = items.indexOf(document.activeElement as HTMLAnchorElement);
+          const nextIdx =
+            e.key === 'ArrowDown'
+              ? (idx + 1 + items.length) % items.length
+              : (idx - 1 + items.length) % items.length;
+          items[nextIdx]?.focus();
+        }
+      });
+
+      this.addEventListener('focusout', (e) => {
+        const nextTarget = e.relatedTarget as Node | null;
+        if (!nextTarget || !this.contains(nextTarget)) {
+          setOpen(false);
+        }
+      });
+
+      document.addEventListener('click', (e) => {
+        if (!menu.hidden && !this.contains(e.target as Node)) {
+          setOpen(false);
+        }
+      });
+    }
+  }
+
+  if (!customElements.get('gp-lang-select')) {
+    customElements.define('gp-lang-select', GamepadlyLangSelect);
+  }
+</script>
+
+<style>
+  .gp-lang-select {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .gp-lang-trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    width: 80px;
+    height: 32px;
+    padding: 6px 10px;
+    border-radius: 9999px;
+    border: 1px solid rgba(28, 28, 30, 0.15);
+    background: #ffffff;
+    color: var(--gp-ink);
+    font-family: var(--sl-font);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: border-color 150ms ease, background-color 150ms ease;
+  }
+
+  .gp-lang-trigger:hover {
+    border-color: rgba(28, 28, 30, 0.4);
+  }
+
+  .gp-lang-select.is-open .gp-lang-trigger {
+    border-color: rgba(28, 28, 30, 0.4);
+    background: var(--gp-subtle);
+  }
+
+  .gp-lang-trigger:focus-visible {
+    outline: 2px solid var(--gp-blue);
+    outline-offset: 2px;
+  }
+
+  .gp-lang-icon {
+    flex-shrink: 0;
+    color: #48484a;
+  }
+
+  .gp-lang-code {
+    flex: 1;
+    text-align: center;
+    font-family: var(--sl-font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+
+  .gp-lang-chevron {
+    flex-shrink: 0;
+    color: var(--gp-muted);
+    transition: transform 150ms ease, color 150ms ease;
+  }
+
+  .gp-lang-select.is-open .gp-lang-chevron {
+    transform: rotate(180deg);
+    color: var(--gp-ink);
+  }
+
+  .gp-lang-popover {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 8px);
+    z-index: 60;
+    width: 176px;
+    padding: 6px;
+    border-radius: 16px;
+    border: 1px solid var(--gp-border);
+    background: #ffffff;
+    box-shadow: 0 10px 24px -6px rgba(0, 0, 0, 0.08), 0 2px 6px rgba(0, 0, 0, 0.04);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .gp-lang-popover[hidden] {
+    display: none;
+  }
+
+  /* Open upward inside Starlight's mobile drawer footer so it never clips off-screen. */
+  :global(.mobile-preferences) .gp-lang-popover {
+    top: auto;
+    bottom: calc(100% + 8px);
+  }
+
+  .gp-lang-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 12px;
+    color: var(--gp-ink);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.25;
+    text-decoration: none;
+    transition: background-color 150ms ease, color 150ms ease;
+  }
+
+  .gp-lang-option:hover {
+    background: rgba(242, 242, 247, 0.8);
+  }
+
+  .gp-lang-option:focus-visible {
+    outline: 2px solid var(--gp-blue);
+    outline-offset: -2px;
+  }
+
+  .gp-lang-option.is-active {
+    background: var(--gp-subtle);
+    color: var(--gp-blue);
+  }
+
+  .gp-lang-opt-code {
+    width: 24px;
+    flex-shrink: 0;
+    font-family: var(--sl-font-mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--gp-muted);
+  }
+
+  .gp-lang-option.is-active .gp-lang-opt-code {
+    color: var(--gp-blue);
+  }
+
+  .gp-lang-opt-label {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .gp-lang-check {
+    flex-shrink: 0;
+    color: var(--gp-blue);
+  }
+</style>

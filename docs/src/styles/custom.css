@@ -32,7 +32,20 @@
 
   --sl-nav-height: 4.25rem;
   --sl-content-width: 46rem;
-  --sl-text-h1: 2.125rem;
+  --sl-text-h1: 2rem;
+  --sl-text-h2: 1.5rem;
+  --sl-text-h3: 1.1875rem;
+  --sl-text-h4: 1.0625rem;
+  --sl-text-h5: 1rem;
+}
+
+@media (max-width: 49.999rem) {
+  :root,
+  :root[data-theme='light'] {
+    --sl-text-h1: 1.75rem;
+    --sl-text-h2: 1.375rem;
+    --sl-text-h3: 1.125rem;
+  }
 }
 
 body {
@@ -52,6 +65,17 @@ h1#_top {
   letter-spacing: -0.025em;
   font-weight: 650;
   color: var(--gp-ink);
+}
+
+/* Match spacing on plain headings and Starlight's linked heading wrappers. */
+.sl-markdown-content :is(h2, .sl-heading-wrapper.level-h2):not(:first-child):not(:where(.not-content *)) {
+  margin-top: 1.75rem;
+}
+.sl-markdown-content :is(h3, h4, .sl-heading-wrapper.level-h3, .sl-heading-wrapper.level-h4):not(:first-child):not(:where(.not-content *)) {
+  margin-top: 1.5rem;
+}
+.sl-markdown-content :is(h2, h3, h4, .sl-heading-wrapper) + :not(h2, h3, h4, .sl-heading-wrapper):not(:where(.not-content *)) {
+  margin-top: 0.75rem;
 }
 
 .sl-markdown-content :not(pre) > code {
@@ -104,8 +128,31 @@ h1#_top {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
 }
 
-.hero h1 {
-  letter-spacing: -0.035em;
+/* Keep page navigation quieter and more compact than content cards. */
+.pagination-links {
+  gap: 0.75rem;
+}
+.pagination-links a {
+  padding: 0.75rem 1rem;
+  border-color: var(--gp-border);
+  border-radius: 12px;
+  box-shadow: none;
+  color: var(--gp-muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+.pagination-links a:hover {
+  border-color: var(--sl-color-gray-5);
+  background: var(--gp-subtle);
+}
+.pagination-links .link-title {
+  font-size: 0.9375rem;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.pagination-links svg {
+  width: 1.125rem;
+  height: 1.125rem;
 }
 
 starlight-tabs [role='tab'][aria-selected='true'] {
@@ -120,42 +167,23 @@ starlight-tabs [role='tab'][aria-selected='true'] {
   color: var(--gp-ink);
 }
 
-/* Keep CJK locale labels (简体中文) on one line and hide native select arrows across browsers. */
-starlight-lang-select label {
-  --sl-select-width: 8.5em !important;
-}
-starlight-lang-select select {
-  appearance: none;
-  -webkit-appearance: none;
-  background-image: none;
-  white-space: nowrap;
+/* Use Apple system blue for keyboard focus rings instead of browser default amber/yellow. */
+:where(a, button, input, select, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--gp-blue);
+  outline-offset: 2px;
 }
 
-/* Splash hero: single column with no artwork, main-site heading scale. */
-@media (min-width: 50rem) {
-  .hero {
-    grid-template-columns: 1fr;
-    padding-block: 4.5rem 2rem;
-  }
+/* Compact feature cards for the documentation overview. */
+.card-grid {
+  gap: 1rem;
 }
-.hero h1 {
-  font-size: clamp(2rem, 1.1rem + 2.8vw, 3.125rem);
-  font-weight: 650;
-  letter-spacing: -0.035em;
-}
-.hero .copy > * {
-  max-width: 40rem;
-}
-.hero .tagline {
-  font-size: 1.0625rem;
-  line-height: 1.6;
-  color: var(--gp-muted);
-}
-
-/* Cards: one neutral treatment instead of Starlight's rotating accent colors. */
 .card {
   --sl-card-border: var(--gp-border);
   --sl-card-bg: var(--gp-subtle);
+  padding: 1.25rem;
+  gap: 0.75rem;
+  border-radius: 12px !important;
+  box-shadow: none;
 }
 .card .icon {
   color: var(--gp-ink);
@@ -163,6 +191,16 @@ starlight-lang-select select {
   padding: 0.3em;
 }
 .card .title {
-  font-size: 1.125rem;
+  font-size: 1rem;
+  gap: 0.625rem;
   letter-spacing: -0.02em;
+}
+.card .body {
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+@media (max-width: 49.999rem) {
+  .card {
+    padding: 1rem;
+  }
 }

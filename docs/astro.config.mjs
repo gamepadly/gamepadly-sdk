@@ -1,11 +1,13 @@
 // @ts-check
 import { fileURLToPath } from 'node:url';
 import sitemap from '@astrojs/sitemap';
+import { satteri } from '@astrojs/markdown-satteri';
 import starlight from '@astrojs/starlight';
 import { defineConfig } from 'astro/config';
 import starlightLlmsTxt from 'starlight-llms-txt';
 import starlightTypeDoc from 'starlight-typedoc';
 import { getTranslatedZhSlugs } from './src/utils/zh-translations.mjs';
+import externalLinksPlugin from './src/utils/external-links.mjs';
 
 /** The SDK package root (this site lives in its docs/ folder). */
 const SDK = fileURLToPath(new URL('..', import.meta.url)).replaceAll('\\', '/').replace(/\/$/, '');
@@ -23,6 +25,7 @@ export default defineConfig({
   trailingSlash: 'never',
   server: { host: '127.0.0.1' },
   build: { format: 'directory' },
+  markdown: { processor: satteri({ hastPlugins: [externalLinksPlugin()] }) },
   integrations: [
     // Added explicitly (Starlight skips its own) to drop untranslated /zh/ fallbacks
     // and strip the trailing slash on the /sdk/ base root so sitemap URLs match canonicals.
@@ -61,7 +64,10 @@ export default defineConfig({
       ],
       components: {
         Head: './src/components/Head.astro',
+        EditLink: './src/components/EditLink.astro',
+        LanguageSelect: './src/components/LanguageSelect.astro',
         SiteTitle: './src/components/SiteTitle.astro',
+        SocialIcons: './src/components/SocialIcons.astro',
         ThemeProvider: './src/components/ThemeProvider.astro',
         ThemeSelect: './src/components/ThemeSelect.astro',
       },
@@ -78,6 +84,7 @@ export default defineConfig({
         },
       },
       sidebar: [
+        { label: 'Overview', translations: { 'zh-CN': '概览' }, link: '/' },
         {
           label: 'Start here',
           translations: { 'zh-CN': '开始' },

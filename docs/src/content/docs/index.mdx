@@ -1,28 +1,22 @@
 ---
 title: Web Controller & Haptics SDK
 description: Add cross-brand controller input, adaptive triggers, HD rumble, and haptics to any web game. Zero runtime dependencies, pure browser by default.
-template: splash
-hero:
-  title: Controllers for web games, in about 10 lines
-  tagline: '@gamepadly/sdk adds cross-brand input, PS5 adaptive triggers, Switch Pro HD Rumble, Xbox impulse triggers, and haptics to Canvas, Three.js, Phaser, or plain HTML games. Zero runtime dependencies. No companion app required.'
-  actions:
-    - text: Get started
-      link: /sdk/start/quick-start
-      icon: right-arrow
-    - text: Live examples
-      link: /sdk/examples
-      variant: minimal
-    - text: GitHub
-      link: https://github.com/gamepadly/gamepadly-sdk
-      icon: github
-      variant: minimal
 ---
 
 import { Card, CardGrid } from '@astrojs/starlight/components';
 
-```bash
+`@gamepadly/sdk` adds cross-brand controller input and haptics to Canvas, Three.js, Phaser, or plain HTML games.
+Zero runtime dependencies. No companion app required.
+
+[Quick start](/sdk/start/quick-start) · [Live examples](/sdk/examples)
+
+## Installation
+
+```bash frame="none"
 npm install @gamepadly/sdk
 ```
+
+## Example
 
 ```ts
 import { createGamepadly } from '@gamepadly/sdk';
@@ -37,6 +31,8 @@ const actions = p1.createActions({
 actions.update(p1.input.getState(), performance.now());
 if (actions.justPressed('fire')) p1.haptics.playPreset('recoil'); // best haptics this pad supports
 ```
+
+## Capabilities
 
 <CardGrid>
   <Card title="Every controller, one API" icon="puzzle">

@@ -19,7 +19,8 @@
       nav a { color: var(--muted); font-size: 13px; }
       nav .brand { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font-size: 15px; font-weight: 650; letter-spacing: -.025em; }
       nav .brand:hover { text-decoration: none; }
-      nav .brand img { display: block; height: 36px; width: auto; transform: translateY(2px); }
+      nav .brand img { display: block; height: 36px; width: auto; transform: translateY(2px); margin-right: -3px; }
+      nav .brand .hint { line-height: 1; transform: translateY(2.25px); }
       .top { justify-content: space-between; padding: 36px 0 24px; }
       h1 { margin: 0; font-size: clamp(28px, 4vw, 36px); line-height: 1.15; letter-spacing: -.04em; font-weight: 650; }
       p { margin: 8px 0 0; }
@@ -65,7 +66,7 @@
     <main class="wrap">
       <nav aria-label="Examples navigation">
         <a class="brand" href="https://gamepadly.com/sdk/examples"><img src="https://gamepadly.com/brand/gamepadly-lockup-light.svg" alt="Gamepadly" width="1200" height="360" /><span class="hint">/ Examples</span></a>
-        <div class="row"><a href="https://gamepadly.com/sdk">SDK docs ↗</a><a href="https://github.com/gamepadly/gamepadly-sdk">GitHub ↗</a></div>
+        <div class="row"><a href="https://gamepadly.com/sdk">SDK docs ↗</a><a href="https://github.com/gamepadly/gamepadly-sdk" target="_blank" rel="noopener">GitHub ↗</a></div>
       </nav>
       <header class="top">
         <div><h1>Keyboard game → controller in ~15 lines</h1><p class="hint">Same game loop. The bridge turns sticks and triggers into the keys the game already reads, then adds haptics.</p></div>
@@ -102,7 +103,7 @@ bridge.triggerHaptic('heavy_impact', { pan });</pre>
           <pre id="agentPrompt">Read https://gamepadly.com/sdk/llms.txt and wire @gamepadly/sdk/bridge into this keyboard game without rewriting its loop. Map left stick / D-pad to movement keys, R2 / the south face button to action keys, enable DualSense 'weapon' trigger wall when WebHID connects, and call bridge.triggerHaptic('heavy_impact', { pan }) on collisions.</pre>
         </div>
       </section>
-      <footer><span>Single HTML · Public npm SDK · No build step</span><div class="row"><a href="https://gamepadly.com/">Controller tester ↗</a><a href="https://github.com/gamepadly/gamepadly-sdk/blob/main/COMPATIBILITY.md">Compatibility ↗</a><a href="https://github.com/gamepadly/gamepadly-sdk/blob/main/examples/bridge-arcade.html">View source ↗</a></div></footer>
+      <footer><span>Single HTML · Public npm SDK · No build step</span><div class="row"><a href="https://gamepadly.com/">Controller tester ↗</a><a href="https://github.com/gamepadly/gamepadly-sdk/blob/main/COMPATIBILITY.md" target="_blank" rel="noopener">Compatibility ↗</a><a href="https://github.com/gamepadly/gamepadly-sdk/blob/main/examples/bridge-arcade.html" target="_blank" rel="noopener">View source ↗</a></div></footer>
     </main>
 
     <script type="module">
