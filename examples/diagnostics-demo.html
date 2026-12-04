@@ -116,21 +116,22 @@
 
     <script type="module">
       const useLocal = new URLSearchParams(location.search).has('local');
-      const sdkUrl = useLocal ? '../dist/browser.js' : 'https://esm.sh/@gamepadly/sdk@0.5.0/browser';
+      const sdkUrl = useLocal ? '../dist/browser.js' : 'https://esm.sh/@gamepadly/sdk@0.6.0/browser';
       const {
         StickDriftTracker,
         buildSectorPath,
         createCircularity,
         createControllerTelemetry,
         createGamepadly,
+        getButtonLabel,
         updateCircularity,
       } = await import(sdkUrl);
 
       const BUTTONS = [
         'cross', 'circle', 'square', 'triangle',
-        'l1', 'r1', 'l2', 'r2',
+        'l1', 'r1', 'l2Btn', 'r2Btn',
         'l3', 'r3', 'up', 'down',
-        'left', 'right', 'options', 'share',
+        'left', 'right', 'create', 'options',
       ];
 
       const btnGrid = document.getElementById('btnGrid');
@@ -138,10 +139,17 @@
       for (const name of BUTTONS) {
         const el = document.createElement('span');
         el.className = 'chip';
-        el.textContent = name;
         btnGrid.appendChild(el);
         chipEls[name] = el;
       }
+      // Label chips the way the connected controller prints them (A / Cross / B ...)
+      let labelBrand = null;
+      function relabel(brand) {
+        if (brand === labelBrand) return;
+        labelBrand = brand;
+        for (const name of BUTTONS) chipEls[name].textContent = getButtonLabel(name, brand);
+      }
+      relabel('generic');
 
       const hub = createGamepadly();
       const telemetry = createControllerTelemetry({ source: hub.hid });
@@ -199,6 +207,7 @@
 
       function frame(now) {
         if (simMode) {
+          relabel('generic');
           simAngle += 0.075;
           const sweeping = simAngle < Math.PI * 2.3;
           // Left stick: clean Hall-effect circularity (~2% avg error), <0.6% peak-to-peak jitter -> 'normal'
@@ -231,6 +240,7 @@
         } else {
           const f = telemetry.update(now);
           const inp = f.input;
+          relabel(inp.connected ? inp.identity.brand : 'generic');
           const drift = f.diagnostics.drift.getSnapshot();
           const bounced = new Set(f.diagnostics.bounce.getBouncedButtons());
 
