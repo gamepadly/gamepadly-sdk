@@ -221,14 +221,14 @@ export function createGameHost<TLocale extends string = string>(
     },
     haptics: {
       pulse: (spec) => {
-        if (!foreground) return;
+        if (!foreground) return 'none';
         touchedHardware = true;
-        raw.haptics.pulse(spec);
+        return raw.haptics.pulse(spec);
       },
       sweep: (spec) => {
-        if (!foreground) return;
+        if (!foreground) return 'none';
         touchedHardware = true;
-        raw.haptics.sweep(spec);
+        return raw.haptics.sweep(spec);
       },
       rumble: (o) => {
         if (!foreground) return;
@@ -246,9 +246,9 @@ export function createGameHost<TLocale extends string = string>(
         raw.haptics.hdSequence(steps);
       },
       playPreset: (presetId, o) => {
-        if (!foreground) return;
+        if (!foreground) return 'none';
         touchedHardware = true;
-        raw.haptics.playPreset(presetId, o);
+        return raw.haptics.playPreset(presetId, o);
       },
       createContinuous: (preset) => {
         const handle = raw.haptics.createContinuous(preset);
@@ -357,12 +357,12 @@ export function createGameHost<TLocale extends string = string>(
         pulseImpulse: (spec) => resolveHandle()?.triggers.pulseImpulse(spec),
       },
       haptics: {
-        pulse: (spec) => resolveHandle()?.haptics.pulse(spec),
-        sweep: (spec) => resolveHandle()?.haptics.sweep(spec),
+        pulse: (spec) => resolveHandle()?.haptics.pulse(spec) ?? 'none',
+        sweep: (spec) => resolveHandle()?.haptics.sweep(spec) ?? 'none',
         rumble: (o) => resolveHandle()?.haptics.rumble(o),
         hdRumble: (spec) => resolveHandle()?.haptics.hdRumble(spec),
         hdSequence: (steps) => resolveHandle()?.haptics.hdSequence(steps),
-        playPreset: (presetId, o) => resolveHandle()?.haptics.playPreset(presetId, o),
+        playPreset: (presetId, o) => resolveHandle()?.haptics.playPreset(presetId, o) ?? 'none',
         createContinuous: (preset) =>
           resolveHandle()?.haptics.createContinuous(preset) ?? NOOP_CONTINUOUS_HANDLE,
         playComboPreset: (presetId, pan) => resolveHandle()?.haptics.playComboPreset(presetId, pan),

@@ -149,8 +149,9 @@ describe('createGamepadly (multi-player P1/P2, haptics routing, capabilities cha
     expect(p2.input.getState().lx).toBeCloseTo(-0.5);
     expect(p2.input.getState().buttons.cross).toBe(false);
 
-    // Firing haptics on P2 targets ONLY P2's Xbox trigger-rumble actuator
-    p2.haptics.playPreset('recoil', { pan: 1 });
+    // Firing haptics on P2 targets ONLY P2's Xbox trigger-rumble actuator and reports 'impulse_triggers'
+    const tier = p2.haptics.playPreset('recoil', { pan: 1 });
+    expect(tier).toBe('impulse_triggers');
     expect(p1Pad.vibrationActuator.playEffect).not.toHaveBeenCalled();
     expect(p2Pad.vibrationActuator.playEffect).toHaveBeenCalledWith(
       'trigger-rumble',
@@ -188,8 +189,10 @@ describe('createGamepadly (multi-player P1/P2, haptics routing, capabilities cha
     expect(events).toHaveLength(1);
     expect(events[0]).toContain(':true');
 
-    hub.active.haptics.pulse({ pan: -0.5, freqHz: 110, durationMs: 50, intensity: 0.7 });
-    hub.active.haptics.sweep({ fromPan: -1, toPan: 1, fromHz: 80, toHz: 240, durationMs: 120, intensity: 0.6 });
+    const pulseTier = hub.active.haptics.pulse({ pan: -0.5, freqHz: 110, durationMs: 50, intensity: 0.7 });
+    const sweepTier = hub.active.haptics.sweep({ fromPan: -1, toPan: 1, fromHz: 80, toHz: 240, durationMs: 120, intensity: 0.6 });
+    expect(pulseTier).toBe('4ch_vcm');
+    expect(sweepTier).toBe('4ch_vcm');
     hub.active.haptics.createContinuous('ice');
 
     expect(audioMock.playHapticPulse).toHaveBeenCalledTimes(1);
@@ -239,7 +242,8 @@ describe('createGamepadly (multi-player P1/P2, haptics routing, capabilities cha
     sent.length = 0;
 
     // Hard right pan (+1): left LRA should be neutral [0x00, 0x01, 0x40, 0x40], right LRA active
-    hub.active.haptics.pulse({ pan: 1, freqHz: 240, durationMs: 60, intensity: 0.8 });
+    const hdTier = hub.active.haptics.pulse({ pan: 1, freqHz: 240, durationMs: 60, intensity: 0.8 });
+    expect(hdTier).toBe('hd_rumble');
     expect(sent.length).toBeGreaterThanOrEqual(1);
     const rumblePacket = sent.find((p) => p.reportId === 0x10)!;
     expect([...rumblePacket.data.slice(1, 5)]).toEqual([0x00, 0x01, 0x40, 0x40]);

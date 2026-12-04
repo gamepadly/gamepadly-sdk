@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@gamepadly/sdk — Standalone Browser Demos</title>
+    <meta
+      name="description"
+      content="Standalone top-level demos powered by the public @gamepadly/sdk npm package: cross-brand haptics & adaptive triggers, 15-line keyboard H5 game bridge, and custom controller diagnostics."
+    />
+    <style>
+      :root {
+        --bg: #ffffff;
+        --subtle: #f2f2f7;
+        --border: #e5e5ea;
+        --ink: #1c1c1e;
+        --muted: #6e6e73;
+        --blue: #007aff;
+        --blue-hover: #0066d6;
+        font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        line-height: 1.55;
+        -webkit-font-smoothing: antialiased;
+      }
+      .wrap {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 40px 20px 64px;
+      }
+      .eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--blue);
+        background: rgba(0, 122, 255, 0.08);
+        padding: 4px 12px;
+        border-radius: 999px;
+      }
+      h1 {
+        margin: 14px 0 10px;
+        font-size: clamp(28px, 4vw, 40px);
+        letter-spacing: -0.025em;
+        line-height: 1.15;
+      }
+      .lead {
+        margin: 0;
+        max-width: 680px;
+        color: var(--muted);
+        font-size: 15px;
+      }
+      .actions {
+        margin-top: 22px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
+      }
+      .cmd {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        padding: 9px 14px;
+        border-radius: 12px;
+        background: var(--subtle);
+        border: 1px solid var(--border);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 13px;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 9px 16px;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+        background: #fff;
+        color: var(--ink);
+        font-size: 13px;
+        font-weight: 600;
+        text-decoration: none;
+        cursor: pointer;
+        transition: background 0.15s ease, border-color 0.15s ease;
+      }
+      .btn:hover {
+        background: var(--subtle);
+      }
+      .btn.primary {
+        background: var(--blue);
+        border-color: var(--blue);
+        color: #fff;
+      }
+      .btn.primary:hover {
+        background: var(--blue-hover);
+      }
+      .btn.tiny {
+        padding: 4px 10px;
+        font-size: 11.5px;
+      }
+      .grid {
+        margin-top: 32px;
+        display: grid;
+        gap: 16px;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      }
+      .card {
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: 22px;
+        border-radius: 18px;
+        border: 1px solid var(--border);
+        background: #fff;
+        text-decoration: none;
+        color: inherit;
+        transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+      }
+      .card:hover {
+        border-color: rgba(0, 122, 255, 0.45);
+        transform: translateY(-2px);
+        box-shadow: 0 12px 28px -18px rgba(28, 28, 30, 0.25);
+      }
+      .tag {
+        display: inline-block;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--muted);
+        background: var(--subtle);
+        padding: 3px 9px;
+        border-radius: 999px;
+      }
+      .card h2 {
+        margin: 12px 0 8px;
+        font-size: 18px;
+        letter-spacing: -0.015em;
+      }
+      .card p {
+        margin: 0;
+        font-size: 13.5px;
+        color: var(--muted);
+      }
+      .card .go {
+        margin-top: 16px;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--blue);
+      }
+      .agent-box {
+        margin-top: 28px;
+        padding: 22px;
+        border-radius: 18px;
+        background: var(--subtle);
+        border: 1px solid var(--border);
+      }
+      .agent-box h3 {
+        margin: 0 0 6px;
+        font-size: 15px;
+      }
+      .agent-box p {
+        margin: 0 0 12px;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      pre {
+        margin: 0;
+        padding: 12px 14px;
+        border-radius: 12px;
+        background: #1c1c1e;
+        color: #f5f5f7;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 12px;
+        overflow-x: auto;
+        white-space: pre-wrap;
+      }
+      footer {
+        margin-top: 40px;
+        padding-top: 20px;
+        border-top: 1px solid var(--border);
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 12px;
+        font-size: 12.5px;
+        color: var(--muted);
+      }
+      footer a {
+        color: var(--ink);
+        text-decoration: none;
+      }
+      footer a:hover {
+        text-decoration: underline;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <span class="eyebrow">MIT Open Source · @gamepadly/sdk v0.5.0 · Standalone Origin</span>
+      <h1>Controller &amp; Haptics Demos for Web Games</h1>
+      <p class="lead">
+        Top-level pages powered strictly by the public <code>@gamepadly/sdk</code> npm package — zero bundler, zero
+        backend, and no companion install required for L0/L1 gameplay. Every demo includes a Mock Mode if you don't
+        have a controller plugged in right now.
+      </p>
+
+      <div class="actions">
+        <div class="cmd">
+          <span>npm install @gamepadly/sdk</span>
+          <button class="btn tiny" id="copyInstall" type="button">Copy</button>
+        </div>
+        <a class="btn primary" href="./playground.html">Open Haptics Playground →</a>
+        <a class="btn" href="./llms.txt">llms.txt (AI Agents)</a>
+        <a class="btn" href="https://github.com/gamepadly/gamepadly-sdk" target="_blank" rel="noopener noreferrer">
+          GitHub
+        </a>
+        <a class="btn" href="https://www.npmjs.com/package/@gamepadly/sdk" target="_blank" rel="noopener noreferrer">
+          npm
+        </a>
+      </div>
+
+      <div class="grid">
+        <a class="card" href="./playground.html">
+          <div>
+            <span class="tag">@gamepadly/sdk + /link (optional)</span>
+            <h2>1. Cross-Brand Haptics Playground</h2>
+            <p>
+              Test L0/L1 adaptive triggers, Switch Pro HD Rumble, Xbox impulse triggers, and live
+              <code>HapticRouteTier</code> fallback inspection — plus an optional L2 panel for DualSense 4-channel
+              voice coils &amp; speaker.
+            </p>
+          </div>
+          <span class="go">Launch Playground →</span>
+        </a>
+
+        <a class="card" href="./bridge-arcade-demo.html">
+          <div>
+            <span class="tag">@gamepadly/sdk/bridge</span>
+            <h2>2. Keyboard H5 Game → Controller</h2>
+            <p>
+              Toggle before/after to see a plain keyboard-only arcade game gain full gamepad play, DualSense trigger
+              walls, and stereo hit haptics in ~15 lines without rewriting game logic.
+            </p>
+          </div>
+          <span class="go">Launch Bridge Demo →</span>
+        </a>
+
+        <a class="card" href="./diagnostics-demo.html">
+          <div>
+            <span class="tag">@gamepadly/sdk/diagnostics</span>
+            <h2>3. Custom Controller Diagnostics UI</h2>
+            <p>
+              Build your own tester UI with 0% deadzone stick readouts, 72-sector 360° circularity SVG rings, resting
+              drift verdicts, and double-click bounce detection.
+            </p>
+          </div>
+          <span class="go">Launch Diagnostics Demo →</span>
+        </a>
+      </div>
+
+      <section class="agent-box">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap">
+          <h3>Using Claude Code, Cursor, Codex, or Antigravity to build a web game?</h3>
+          <button class="btn tiny" id="copyPrompt" type="button">Copy Agent Prompt</button>
+        </div>
+        <p>
+          Drop this prompt into your coding agent to add cross-brand controller input, triggers, haptics, and
+          hardware-free unit tests in one shot:
+        </p>
+        <pre id="agentPrompt">Read https://gamepadly.github.io/gamepadly-sdk/llms.txt and add cross-brand controller support + haptics to this web game using @gamepadly/sdk (L0/L1 browser-native, no Link dependency required). Keep keyboard/mouse working via createActions() or createKeyMouseBridge(), dispose cleanly on unmount, and add a Vitest smoke test using createMockGameSDK().</pre>
+      </section>
+
+      <footer>
+        <span>Hosted independently on GitHub Pages so top-level WebHID &amp; LNA permissions work natively.</span>
+        <span style="display: flex; gap: 16px">
+          <a href="https://github.com/gamepadly/gamepadly-sdk/blob/main/COMPATIBILITY.md" target="_blank" rel="noopener noreferrer">Compatibility</a>
+          <a href="https://github.com/gamepadly/gamepadly-link" target="_blank" rel="noopener noreferrer">Optional Companion (Link)</a>
+          <a href="https://gamepadly.com/sdk" target="_blank" rel="noopener noreferrer">gamepadly.com/sdk</a>
+        </span>
+      </footer>
+    </div>
+
+    <script>
+      const wireCopy = (btnId, getText) => {
+        const btn = document.getElementById(btnId);
+        btn.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(getText());
+            const prev = btn.textContent;
+            btn.textContent = 'Copied!';
+            setTimeout(() => (btn.textContent = prev), 1400);
+          } catch {}
+        });
+      };
+      wireCopy('copyInstall', () => 'npm install @gamepadly/sdk');
+      wireCopy('copyPrompt', () => document.getElementById('agentPrompt').textContent.trim());
+    </script>
+  </body>
+</html>

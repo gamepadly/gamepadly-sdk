@@ -7,7 +7,7 @@
  */
 import { applyDeadzone, type ButtonName, type TriggerEffectSpec, type UnifiedInputState } from '../hid/index.js';
 import { TRIGGER_PRESETS, type TactilePresetId, type TriggerPresetId } from '../haptics/presets.js';
-import type { HapticPulseSpec } from '../haptics/router.js';
+import type { HapticPulseSpec, HapticRouteTier } from '../haptics/router.js';
 import type { GamepadlyHub, PlayerHandle } from '../hub.js';
 import {
   BUILTIN_BRIDGE_PROFILES,
@@ -65,7 +65,7 @@ export interface KeyMouseBridge {
    * Source-level haptic upgrade hook: call this from inside an adapted game on hit, explosion,
    * score, or collision to fire cross-brand haptics across DualSense / Switch Pro / Xbox / standard pads.
    */
-  triggerHaptic(presetOrSpec: TactilePresetId | HapticPulseSpec, opts?: { pan?: number; intensity?: number }): void;
+  triggerHaptic(presetOrSpec: TactilePresetId | HapticPulseSpec, opts?: { pan?: number; intensity?: number }): HapticRouteTier;
   /** Stops the bridge, releases synthetic inputs, and resets triggers. */
   dispose(): void;
 }
@@ -258,16 +258,15 @@ export function createKeyMouseBridge(options: KeyMouseBridgeOptions): KeyMouseBr
   const fireHaptic = (
     presetOrSpec: TactilePresetId | HapticPulseSpec,
     opts?: { pan?: number; intensity?: number }
-  ) => {
+  ): HapticRouteTier => {
     if (typeof presetOrSpec === 'string') {
-      player.haptics.playPreset(presetOrSpec, opts);
-    } else {
-      player.haptics.pulse({
-        ...presetOrSpec,
-        pan: opts?.pan ?? presetOrSpec.pan,
-        intensity: (opts?.intensity ?? 1) * presetOrSpec.intensity,
-      });
+      return player.haptics.playPreset(presetOrSpec, opts);
     }
+    return player.haptics.pulse({
+      ...presetOrSpec,
+      pan: opts?.pan ?? presetOrSpec.pan,
+      intensity: (opts?.intensity ?? 1) * presetOrSpec.intensity,
+    });
   };
 
   const applyProfileTriggers = () => {

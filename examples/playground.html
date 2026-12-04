@@ -1,0 +1,673 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Cross-Brand Controller &amp; Haptics Playground — @gamepadly/sdk</title>
+    <style>
+      :root {
+        --bg: #ffffff;
+        --subtle: #f2f2f7;
+        --border: #e5e5ea;
+        --ink: #1c1c1e;
+        --muted: #6e6e73;
+        --blue: #007aff;
+        --blue-hover: #0066d6;
+        --green: #1a7f37;
+        --green-bg: #e8f8ee;
+        --amber: #9a5b00;
+        --amber-bg: #fff4e5;
+        font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+      }
+      .wrap {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 24px 20px 64px;
+      }
+      .top {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding-bottom: 18px;
+        border-bottom: 1px solid var(--border);
+      }
+      .crumb {
+        font-size: 12.5px;
+        color: var(--muted);
+      }
+      .crumb a {
+        color: var(--blue);
+        text-decoration: none;
+        font-weight: 600;
+      }
+      h1 {
+        margin: 6px 0 0;
+        font-size: 24px;
+        letter-spacing: -0.02em;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 11px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 600;
+        background: var(--subtle);
+        color: var(--ink);
+      }
+      .pill.green {
+        background: var(--green-bg);
+        color: var(--green);
+      }
+      .pill.amber {
+        background: var(--amber-bg);
+        color: var(--amber);
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 8px 14px;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+        background: #fff;
+        color: var(--ink);
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background 0.15s ease, border-color 0.15s ease;
+      }
+      .btn:hover:not(:disabled) {
+        background: var(--subtle);
+      }
+      .btn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      .btn.primary {
+        background: var(--blue);
+        border-color: var(--blue);
+        color: #fff;
+      }
+      .btn.primary:hover:not(:disabled) {
+        background: var(--blue-hover);
+      }
+      .btn.active {
+        background: var(--ink);
+        border-color: var(--ink);
+        color: #fff;
+      }
+      .status-bar {
+        margin-top: 18px;
+        padding: 14px 16px;
+        border-radius: 16px;
+        background: var(--subtle);
+        border: 1px solid var(--border);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .grid {
+        margin-top: 18px;
+        display: grid;
+        gap: 16px;
+        grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      }
+      .card {
+        padding: 18px;
+        border-radius: 16px;
+        border: 1px solid var(--border);
+        background: #fff;
+      }
+      .card h2 {
+        margin: 0 0 4px;
+        font-size: 15px;
+      }
+      .sub {
+        margin: 0 0 14px;
+        font-size: 12.5px;
+        color: var(--muted);
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+      }
+      .slider-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 12px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      input[type='range'] {
+        flex: 1;
+        accent-color: var(--blue);
+      }
+      .meters {
+        margin-top: 14px;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+      }
+      .meter-box {
+        padding: 10px 12px;
+        border-radius: 12px;
+        background: var(--subtle);
+        font-size: 11.5px;
+        color: var(--muted);
+      }
+      .meter-track {
+        margin-top: 6px;
+        height: 7px;
+        border-radius: 999px;
+        background: var(--border);
+        overflow: hidden;
+      }
+      .meter-fill {
+        height: 100%;
+        width: 0%;
+        background: var(--blue);
+        transition: width 0.08s linear;
+      }
+      .log {
+        margin-top: 12px;
+        padding: 10px 12px;
+        border-radius: 12px;
+        background: #1c1c1e;
+        color: #f5f5f7;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 11.5px;
+        min-height: 116px;
+        max-height: 160px;
+        overflow-y: auto;
+      }
+      .log-entry {
+        padding: 2px 0;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      }
+      .log-tier {
+        color: #64d2ff;
+        font-weight: 600;
+      }
+      details.l2 {
+        margin-top: 18px;
+        border-radius: 16px;
+        border: 1px solid var(--border);
+        background: #fff;
+        overflow: hidden;
+      }
+      details.l2 summary {
+        list-style: none;
+        padding: 16px 18px;
+        cursor: pointer;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        font-weight: 600;
+        font-size: 14.5px;
+      }
+      details.l2 summary::-webkit-details-marker {
+        display: none;
+      }
+      .l2-body {
+        padding: 0 18px 18px;
+        border-top: 1px solid var(--border);
+        padding-top: 14px;
+      }
+      .notice {
+        margin-top: 12px;
+        padding: 10px 12px;
+        border-radius: 12px;
+        background: var(--subtle);
+        border: 1px solid var(--border);
+        font-size: 12.5px;
+      }
+      .notice a {
+        color: var(--blue);
+        font-weight: 600;
+      }
+      .swatch {
+        width: 26px;
+        height: 26px;
+        border-radius: 999px;
+        border: 2px solid rgba(28, 28, 30, 0.14);
+        cursor: pointer;
+      }
+      select {
+        padding: 6px 10px;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+        background: #fff;
+        color: var(--ink);
+        font-size: 12px;
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="top">
+        <div>
+          <div class="crumb"><a href="./index.html">← @gamepadly/sdk Demos</a> · Standalone Top-Level Page</div>
+          <h1>Cross-Brand Controller &amp; Haptics Playground</h1>
+        </div>
+        <div class="row">
+          <label style="font-size: 12px; color: var(--muted)">
+            Mock Tier:
+            <select id="mockSelect">
+              <option value="off">Off (Real Hardware)</option>
+              <option value="dualsense_full_4ch">Mock: DualSense 4ch (L2)</option>
+              <option value="dualsense_hid_only">Mock: DualSense WebHID (L1)</option>
+              <option value="switch_pro_hid">Mock: Switch Pro HD (L1)</option>
+              <option value="xbox_impulse">Mock: Xbox Impulse (L0)</option>
+              <option value="standard_gamepad">Mock: Standard Pad (L0)</option>
+            </select>
+          </label>
+          <button class="btn primary" id="btnWebHid" type="button">Enable PS5 / Switch Pro (WebHID)</button>
+        </div>
+      </header>
+
+      <div class="status-bar">
+        <div class="row">
+          <span class="pill" id="ctrlName">Waiting for controller (press any button or select a Mock Tier)</span>
+          <span class="pill" id="tierBadge">Tier: keyboard_mouse</span>
+        </div>
+        <div class="row" id="capBadges"></div>
+      </div>
+
+      <div class="grid">
+        <section class="card">
+          <h2>1. Cross-Brand Tactile Presets</h2>
+          <p class="sub">
+            One call (<code>p1.haptics.playPreset()</code>) automatically routes to DualSense 4ch VCM → Switch Pro HD
+            Rumble → Xbox Impulse Triggers → Standard Dual Rumble and returns the actual <code>HapticRouteTier</code>.
+          </p>
+
+          <div class="slider-row">
+            <span>Left (-1)</span>
+            <input id="panSlider" type="range" min="-1" max="1" step="0.05" value="0" />
+            <span>Right (+1)</span>
+            <code id="panVal" style="width: 38px; text-align: right">0.00</code>
+          </div>
+
+          <div class="row" id="presetBtns">
+            <button class="btn" data-preset="recoil" type="button">Recoil</button>
+            <button class="btn" data-preset="heavy_impact" type="button">Heavy Impact</button>
+            <button class="btn" data-preset="glass_break" type="button">Glass Break</button>
+            <button class="btn" data-preset="metal_clang" type="button">Metal Clang</button>
+            <button class="btn" data-preset="lock_snap" type="button">Lock Snap</button>
+            <button class="btn" data-preset="click" type="button">Crisp Click</button>
+            <button class="btn" id="btnSweep" type="button">L → R Sweep</button>
+          </div>
+
+          <div class="meters">
+            <div class="meter-box">
+              Left Actuator / VCM (Ch2)
+              <div class="meter-track"><div class="meter-fill" id="meterL"></div></div>
+            </div>
+            <div class="meter-box">
+              Right Actuator / VCM (Ch3)
+              <div class="meter-track"><div class="meter-fill" id="meterR"></div></div>
+            </div>
+          </div>
+
+          <div class="log" id="routeLog" aria-live="polite"></div>
+        </section>
+
+        <section class="card">
+          <h2>2. Adaptive Triggers &amp; Lightbar (L1 WebHID)</h2>
+          <p class="sub">
+            Works zero-install over USB or Bluetooth in desktop Chrome/Edge once WebHID is authorized. Xbox controllers
+            automatically use L0 Impulse Triggers; Switch Pro uses HD Rumble.
+          </p>
+
+          <div class="row" id="triggerBtns">
+            <button class="btn active" data-trigger="off" type="button">Off</button>
+            <button class="btn" data-trigger="weapon" type="button">Weapon Wall</button>
+            <button class="btn" data-trigger="bow" type="button">Bow Tension</button>
+            <button class="btn" data-trigger="machine_gun" type="button">Rapid Pulse</button>
+            <button class="btn" data-trigger="brake" type="button">Brake Pedal</button>
+            <button class="btn" data-trigger="soft_resistance" type="button">Soft Spring</button>
+            <button class="btn" data-trigger="heavy_resistance" type="button">Heavy Spring</button>
+          </div>
+
+          <div style="margin-top: 16px">
+            <div style="font-size: 12px; color: var(--muted); margin-bottom: 8px">
+              DualSense RGB Lightbar &amp; Live Input Readout
+            </div>
+            <div class="row" id="lightbarSwatches">
+              <button class="swatch" style="background: #007aff" data-rgb="0,122,255" title="Blue" type="button"></button>
+              <button class="swatch" style="background: #34c759" data-rgb="52,199,89" title="Green" type="button"></button>
+              <button class="swatch" style="background: #ff9500" data-rgb="255,149,0" title="Amber" type="button"></button>
+              <button class="swatch" style="background: #ff3b30" data-rgb="255,59,48" title="Red" type="button"></button>
+              <button class="swatch" style="background: #af52de" data-rgb="175,82,222" title="Purple" type="button"></button>
+              <button class="btn" id="btnImpulse" type="button">Test Xbox Impulse Triggers</button>
+            </div>
+          </div>
+
+          <div class="notice" id="liveReadout" style="font-family: ui-monospace, monospace; font-size: 11.5px">
+            L2: 0.00 · R2: 0.00 · LX: 0.00 · LY: 0.00 · Gyro: inactive
+          </div>
+        </section>
+      </div>
+
+      <details class="l2" id="l2Panel">
+        <summary>
+          <span>3. Optional L2: DualSense 4-Channel Voice Coils &amp; Built-in Speaker</span>
+          <span class="pill amber">Optional · Windows + USB-C DualSense only</span>
+        </summary>
+        <div class="l2-body">
+          <p class="sub" style="margin-bottom: 12px">
+            <strong>Not required for L0/L1 games.</strong> When you want discrete Ch0/Ch1 controller speaker audio +
+            Ch2/Ch3 L/R voice-coil haptics on Windows USB DualSense, connect via the open-source MIT companion
+            <a href="https://github.com/gamepadly/gamepadly-link" target="_blank" rel="noopener noreferrer" style="color: var(--blue)">
+              Gamepadly Link v0.4.0+
+            </a>
+            (prompts once in the tray for this origin; developers can also fork it via <code>protocol/v1.1.md</code>) or
+            try zero-install Chrome/Edge Browser Direct.
+          </p>
+
+          <div class="row">
+            <button class="btn primary" id="btnLink" type="button">Connect Gamepadly Link (v0.4.0+)</button>
+            <button class="btn" id="btnBrowserAudio" type="button">Browser Direct (setSinkId)</button>
+            <button class="btn" id="btnDisconnectAudio" type="button" style="display: none">Disconnect 4ch</button>
+          </div>
+
+          <div class="row" id="l2Tests" style="margin-top: 12px; display: none">
+            <button class="btn" id="btnSpkChime" type="button">Ch0+Ch1 Speaker Chime</button>
+            <button class="btn" id="btnVcmL" type="button">Ch2 Left VCM (65 Hz)</button>
+            <button class="btn" id="btnVcmR" type="button">Ch3 Right VCM (65 Hz)</button>
+            <button class="btn" id="btnThunder" type="button">3-Layer Thunder Combo</button>
+          </div>
+
+          <div class="notice" id="l2Notice">
+            Idle. Note: Browser Direct requires Windows speaker layout set to <strong>Quadraphonic</strong> and a
+            one-time microphone permission so Chrome can read audio output labels (the mic track is released immediately;
+            nothing is recorded).
+          </div>
+        </div>
+      </details>
+    </div>
+
+    <script type="module">
+      const useLocal = new URLSearchParams(location.search).has('local');
+      const sdkUrl = useLocal ? '../dist/browser.js' : 'https://esm.sh/@gamepadly/sdk@0.5.0/browser';
+      const {
+        LINK_RELEASES_URL,
+        connectDualSenseViaBrowser,
+        connectDualSenseViaCompanion,
+        createGamepadly,
+        createLinkAudio,
+        createMockGameSDK,
+      } = await import(sdkUrl);
+
+      const audio = createLinkAudio();
+      const hub = createGamepadly({ audio, teardownAudioOnExit: true });
+      const p1 = hub.active;
+
+      let mockTier = 'off';
+      let mockSdk = null;
+      let visualL = 0;
+      let visualR = 0;
+
+      const elName = document.getElementById('ctrlName');
+      const elTier = document.getElementById('tierBadge');
+      const elCaps = document.getElementById('capBadges');
+      const elLog = document.getElementById('routeLog');
+      const elPan = document.getElementById('panSlider');
+      const elPanVal = document.getElementById('panVal');
+      const elMeterL = document.getElementById('meterL');
+      const elMeterR = document.getElementById('meterR');
+      const elReadout = document.getElementById('liveReadout');
+      const elL2Notice = document.getElementById('l2Notice');
+      const elL2Tests = document.getElementById('l2Tests');
+      const btnDisconnectAudio = document.getElementById('btnDisconnectAudio');
+
+      function pushLog(action, tier, detail = '') {
+        const ts = new Date().toLocaleTimeString([], { hour12: false });
+        const row = document.createElement('div');
+        row.className = 'log-entry';
+        row.innerHTML = `[${ts}] ${action} → <span class="log-tier">${tier}</span>${detail ? ' · ' + detail : ''}`;
+        elLog.prepend(row);
+        while (elLog.children.length > 24) elLog.lastElementChild.remove();
+      }
+
+      function pulseVisual(pan, strength = 1) {
+        visualL = Math.min(1, Math.max(visualL, strength * (pan <= 0 ? 1 : 1 - pan)));
+        visualR = Math.min(1, Math.max(visualR, strength * (pan >= 0 ? 1 : 1 + pan)));
+      }
+
+      function activePlayer() {
+        return mockSdk ? mockSdk : p1;
+      }
+
+      function renderStatus() {
+        const caps = mockSdk ? mockSdk.getCapabilities() : p1.getCapabilities();
+        if (mockSdk) {
+          elName.textContent = `Simulated: ${caps.identity.displayName}`;
+          elName.className = 'pill amber';
+        } else if (caps.tier === 'keyboard_mouse') {
+          elName.textContent = 'No controller yet (press any button or select Mock Tier)';
+          elName.className = 'pill';
+        } else {
+          elName.textContent = caps.identity.displayName;
+          elName.className = 'pill green';
+        }
+        elTier.textContent = `Tier: ${caps.tier}`;
+        const flags = [
+          caps.has4ChHaptics && '4ch VCM',
+          caps.hasControllerSpeaker && 'Speaker',
+          caps.hasAdaptiveTriggers && 'Adaptive Triggers',
+          caps.hasHdRumble && 'HD Rumble',
+          caps.hasImpulseTriggers && 'Impulse Triggers',
+          caps.hasGyro && '6-Axis Gyro',
+          caps.hasTouchpad && 'Touchpad',
+          caps.hasDualRumble && 'Dual Rumble',
+        ].filter(Boolean);
+        elCaps.innerHTML = flags.map((f) => `<span class="pill green">${f}</span>`).join('');
+      }
+
+      document.getElementById('mockSelect').addEventListener('change', (e) => {
+        mockTier = e.target.value;
+        if (mockTier === 'off') {
+          mockSdk = null;
+          pushLog('Mock Mode', 'off', 'using live browser hardware');
+        } else {
+          const brandMap = {
+            dualsense_full_4ch: 'sony',
+            dualsense_hid_only: 'sony',
+            switch_pro_hid: 'nintendo',
+            xbox_impulse: 'xbox',
+            standard_gamepad: 'generic',
+          };
+          mockSdk = createMockGameSDK({
+            gameId: 'playground-mock',
+            locale: 'en',
+            players: [{ brand: brandMap[mockTier], tier: mockTier }],
+          });
+          pushLog('Mock Mode', mockTier, 'simulating hardware routing without physical controller');
+        }
+        renderStatus();
+      });
+
+      elPan.addEventListener('input', () => {
+        elPanVal.textContent = Number(elPan.value).toFixed(2);
+      });
+
+      document.getElementById('presetBtns').addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-preset]');
+        if (!btn) return;
+        const preset = btn.dataset.preset;
+        const pan = Number(elPan.value);
+        const tier = activePlayer().haptics.playPreset(preset, { pan });
+        pulseVisual(pan, 0.95);
+        pushLog(`playPreset('${preset}', { pan: ${pan.toFixed(2)} })`, tier);
+      });
+
+      document.getElementById('btnSweep').addEventListener('click', () => {
+        const tier = activePlayer().haptics.sweep({
+          fromPan: -1,
+          toPan: 1,
+          fromHz: 55,
+          toHz: 210,
+          durationMs: 420,
+          intensity: 0.9,
+        });
+        pulseVisual(-1, 0.9);
+        setTimeout(() => pulseVisual(1, 0.9), 200);
+        pushLog('sweep(-1 → +1, 55–210 Hz)', tier);
+      });
+
+      document.getElementById('triggerBtns').addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-trigger]');
+        if (!btn) return;
+        const preset = btn.dataset.trigger;
+        for (const b of document.querySelectorAll('#triggerBtns button')) b.classList.remove('active');
+        btn.classList.add('active');
+        activePlayer().triggers.applyPreset(preset, 'both');
+        pushLog(`triggers.applyPreset('${preset}', 'both')`, mockSdk ? mockTier : p1.getCapabilities().tier);
+      });
+
+      document.getElementById('lightbarSwatches').addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-rgb]');
+        if (!btn) return;
+        const [r, g, b] = btn.dataset.rgb.split(',').map(Number);
+        activePlayer().lightbar.setColor(r, g, b);
+        pushLog(`lightbar.setColor(${r}, ${g}, ${b})`, mockSdk ? mockTier : p1.getCapabilities().tier);
+      });
+
+      document.getElementById('btnImpulse').addEventListener('click', () => {
+        activePlayer().triggers.pulseImpulse({ left: 0.75, right: 0.75, durationMs: 220 });
+        pulseVisual(0, 0.8);
+        pushLog('triggers.pulseImpulse({ left: 0.75, right: 0.75 })', mockSdk ? mockTier : p1.getCapabilities().tier);
+      });
+
+      document.getElementById('btnWebHid').addEventListener('click', async () => {
+        try {
+          const ok = await hub.connectWebHID();
+          pushLog('hub.connectWebHID()', ok ? p1.getCapabilities().tier : 'cancelled');
+          renderStatus();
+        } catch (err) {
+          pushLog('hub.connectWebHID()', 'error', err.message || String(err));
+        }
+      });
+
+      function setL2Connected(bind) {
+        elL2Tests.style.display = bind ? 'flex' : 'none';
+        btnDisconnectAudio.style.display = bind ? 'inline-flex' : 'none';
+        if (bind) {
+          elL2Notice.innerHTML = `Connected via <strong>${bind.mode}</strong>: <code>${bind.sinkLabel}</code> (${bind.maxChannelCount}ch · ${bind.sampleRate} Hz · ${bind.isQuadraphonicReady ? '4ch Quad Ready' : 'Stereo 2ch only — configure Quadraphonic in mmsys.cpl'}).`;
+        }
+        hub.syncCapabilities();
+        renderStatus();
+      }
+
+      document.getElementById('btnLink').addEventListener('click', async () => {
+        elL2Notice.textContent =
+          'Connecting to Gamepadly Link (127.0.0.1:5178)... Approve the tray prompt if this is your first connection from this origin.';
+        const res = await connectDualSenseViaCompanion(audio, { minProtocolVersion: 1.1 });
+        if (!res.ok) {
+          const hints = {
+            link_not_running: `Gamepadly Link v0.4.0+ is not reachable on 127.0.0.1:5178 (not running, or older v0.3.x). <a href="${LINK_RELEASES_URL}" target="_blank" rel="noopener noreferrer">Download Gamepadly Link v0.4.0+</a>.`,
+            link_outdated: `Running Gamepadly Link is too old for protocol/v1.1. <a href="${LINK_RELEASES_URL}" target="_blank" rel="noopener noreferrer">Update Gamepadly Link</a>.`,
+            user_denied: `Access denied in the Link tray dialog${res.retryAfterSec ? ` (cooldown: ${res.retryAfterSec}s)` : ''}.`,
+            consent_timeout: `Tray authorization prompt timed out or was dismissed${res.retryAfterSec ? ` (cooldown: ${res.retryAfterSec}s)` : ''}.`,
+            consent_busy: 'Another authorization prompt is currently open in the Gamepadly Link tray.',
+            origin_not_allowed: 'This origin is not permitted by Link (use HTTPS or localhost, and run Link with its tray UI).',
+            dualsense_audio_not_found: 'Gamepadly Link v0.4.0 is connected, but no DualSense USB audio endpoint was found. Plug in DualSense via USB-C and retry.',
+            failed: res.message || 'Connection failed.',
+          };
+          elL2Notice.innerHTML = `<strong>${res.error}</strong>: ${hints[res.error] || res.message || 'Unknown error'}`;
+          pushLog('connectDualSenseViaCompanion()', res.error, res.retryAfterSec ? `retryAfter=${res.retryAfterSec}s` : '');
+          return;
+        }
+        setL2Connected(res.bind);
+        pushLog('connectDualSenseViaCompanion()', '4ch_vcm', `${res.bind.sinkLabel} (${res.bind.maxChannelCount}ch)`);
+      });
+
+      document.getElementById('btnBrowserAudio').addEventListener('click', async () => {
+        elL2Notice.textContent = 'Requesting output device labels to bind DualSense via setSinkId()...';
+        const res = await connectDualSenseViaBrowser(audio);
+        if (!res.ok) {
+          elL2Notice.textContent = `Browser Direct (${res.error}): ${res.message || 'Connect DualSense over USB-C in desktop Chrome/Edge.'}`;
+          pushLog('connectDualSenseViaBrowser()', res.error);
+          return;
+        }
+        setL2Connected(res.bind);
+        pushLog('connectDualSenseViaBrowser()', '4ch_vcm', `${res.bind.sinkLabel} (${res.bind.maxChannelCount}ch)`);
+      });
+
+      btnDisconnectAudio.addEventListener('click', async () => {
+        await audio.teardownDsOutput();
+        setL2Connected(null);
+        elL2Notice.textContent = 'Disconnected 4-channel audio. Back to L0/L1 browser haptics.';
+        pushLog('teardownDsOutput()', 'disconnected');
+      });
+
+      document.getElementById('btnSpkChime').addEventListener('click', async () => {
+        if (hub.hid.device) await hub.hid.setAudioConfig({ audioRoute: 'speaker' }).catch(() => {});
+        audio.playControllerSpeakerTone({ freqHz: 880, endFreqHz: 1320, durationMs: 220, intensity: 0.78, wave: 'triangle' });
+        pushLog('playControllerSpeakerTone()', '4ch_vcm', 'Ch0+Ch1 mono-safe chime');
+      });
+      document.getElementById('btnVcmL').addEventListener('click', () => {
+        audio.playHapticPulse({ pan: -1, freqHz: 65, durationMs: 240, intensity: 0.92, wave: 'sine' });
+        pulseVisual(-1, 1);
+        pushLog('playHapticPulse({ pan: -1, freqHz: 65 })', '4ch_vcm', 'Ch2 Left VCM');
+      });
+      document.getElementById('btnVcmR').addEventListener('click', () => {
+        audio.playHapticPulse({ pan: 1, freqHz: 65, durationMs: 240, intensity: 0.92, wave: 'sine' });
+        pulseVisual(1, 1);
+        pushLog('playHapticPulse({ pan: +1, freqHz: 65 })', '4ch_vcm', 'Ch3 Right VCM');
+      });
+      document.getElementById('btnThunder').addEventListener('click', () => {
+        audio.playComboPreset('thunder', 0);
+        pulseVisual(0, 1);
+        pushLog('playComboPreset("thunder")', '4ch_vcm', 'PC + Ch2/Ch3 VCM');
+      });
+
+      hub.onCapabilitiesChange(renderStatus);
+      renderStatus();
+      pushLog('SDK Ready', 'idle', `loaded from ${sdkUrl}`);
+
+      function tick() {
+        const st = p1.input.getState();
+        const gyroStr = st.gyro ? `${st.gyro.x.toFixed(0)}, ${st.gyro.y.toFixed(0)}, ${st.gyro.z.toFixed(0)}` : 'inactive';
+        elReadout.textContent = `L2: ${st.l2.toFixed(2)} · R2: ${st.r2.toFixed(2)} · LX: ${st.lx.toFixed(2)} · LY: ${st.ly.toFixed(2)} · Gyro: ${gyroStr}`;
+
+        if (audio.dsMode !== 'none') {
+          const energy = audio.getHapticEnergy();
+          visualL = Math.max(visualL * 0.86, energy.left);
+          visualR = Math.max(visualR * 0.86, energy.right);
+        } else {
+          visualL *= 0.86;
+          visualR *= 0.86;
+        }
+        elMeterL.style.width = `${Math.round(Math.min(1, visualL) * 100)}%`;
+        elMeterR.style.width = `${Math.round(Math.min(1, visualR) * 100)}%`;
+        requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+    </script>
+  </body>
+</html>

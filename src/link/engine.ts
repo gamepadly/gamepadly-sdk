@@ -43,7 +43,37 @@ export interface CompanionHealth {
   version?: string;
   protocolVersion?: number;
   platform?: string;
+  originAuthorized?: boolean;
   syncSystemVolume?: boolean;
+}
+
+export type CompanionErrorCode =
+  | 'user_denied'
+  | 'consent_timeout'
+  | 'consent_busy'
+  | 'origin_not_allowed'
+  | 'missing_client_header'
+  | 'invalid_token'
+  | 'dualsense_audio_not_found'
+  | 'rate_limited'
+  | 'failed';
+
+export class CompanionRequestError extends Error {
+  public readonly code: CompanionErrorCode;
+  public readonly httpStatus?: number;
+  public readonly retryAfterSec?: number;
+
+  constructor(
+    code: CompanionErrorCode,
+    message: string,
+    opts: { httpStatus?: number; retryAfterSec?: number } = {}
+  ) {
+    super(message);
+    this.name = 'CompanionRequestError';
+    this.code = code;
+    this.httpStatus = opts.httpStatus;
+    this.retryAfterSec = opts.retryAfterSec;
+  }
 }
 
 export interface DualSenseBindResult {
@@ -119,11 +149,17 @@ export interface ThreeLayerAudioEngineOptions {
   httpBase?: string;
   /** Custom WebSocket base URL for Gamepadly Link (defaults to `ws://127.0.0.1:5178`). */
   wsBase?: string;
+  /**
+   * Optional URL to a self-hosted `haptic-worklet.js` module for strict CSP hosts that disallow `blob:`
+   * AudioWorklet URLs. When omitted, the worklet is loaded automatically from an inline Blob URL.
+   */
+  workletUrl?: string;
 }
 
 export class ThreeLayerAudioEngine implements AudioRoutingProvider {
   private readonly httpBase: string;
   private readonly wsBase: string;
+  private readonly workletUrl?: string;
 
   // Layer 1: PC Main Speakers / Headset
   public pcCtx: AudioContext | null = null;
@@ -156,6 +192,7 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
   constructor(options: ThreeLayerAudioEngineOptions = {}) {
     this.httpBase = (options.httpBase || COMPANION_HTTP_BASE).replace(/\/+$/, '');
     this.wsBase = (options.wsBase || COMPANION_WS_BASE).replace(/\/+$/, '');
+    this.workletUrl = options.workletUrl;
   }
 
   /**
@@ -286,6 +323,47 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
     };
   }
 
+  private static normalizeCompanionErrorCode(raw: unknown, httpStatus?: number): CompanionErrorCode {
+    if (
+      raw === 'user_denied' ||
+      raw === 'consent_timeout' ||
+      raw === 'consent_busy' ||
+      raw === 'origin_not_allowed' ||
+      raw === 'missing_client_header' ||
+      raw === 'invalid_token' ||
+      raw === 'dualsense_audio_not_found' ||
+      raw === 'rate_limited'
+    ) {
+      return raw;
+    }
+    if (httpStatus === 401) return 'invalid_token';
+    if (httpStatus === 403) return 'origin_not_allowed';
+    if (httpStatus === 409) return 'consent_busy';
+    if (httpStatus === 429) return 'rate_limited';
+    return 'failed';
+  }
+
+  private async readCompanionError(res: Response, fallbackMsg: string): Promise<CompanionRequestError> {
+    let code: CompanionErrorCode = ThreeLayerAudioEngine.normalizeCompanionErrorCode(undefined, res.status);
+    let message = fallbackMsg;
+    let retryAfterSec: number | undefined;
+    try {
+      const data = await res.json();
+      if (data && typeof data === 'object') {
+        code = ThreeLayerAudioEngine.normalizeCompanionErrorCode((data as { code?: unknown }).code, res.status);
+        if (typeof (data as { error?: unknown }).error === 'string' && (data as { error: string }).error.trim()) {
+          message = (data as { error: string }).error.trim();
+        }
+        if (typeof (data as { retryAfterSec?: unknown }).retryAfterSec === 'number') {
+          retryAfterSec = (data as { retryAfterSec: number }).retryAfterSec;
+        }
+      }
+    } catch {
+      // Non-JSON error body; keep status-mapped code
+    }
+    return new CompanionRequestError(code, message, { httpStatus: res.status, retryAfterSec });
+  }
+
   public async probeCompanion(timeoutMs = 700): Promise<CompanionHealth> {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -301,6 +379,7 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
         version: data.version,
         protocolVersion: typeof data.protocolVersion === 'number' ? data.protocolVersion : 1,
         platform: data.platform,
+        originAuthorized: typeof data.originAuthorized === 'boolean' ? data.originAuthorized : undefined,
         syncSystemVolume: typeof data.syncSystemVolume === 'boolean' ? data.syncSystemVolume : undefined,
       };
     } catch {
@@ -311,8 +390,10 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
   }
 
   /**
-   * Acquires a short-lived cryptographic session token from Gamepadly Link v2+ (`POST /api/session`).
+   * Acquires a short-lived Origin-bound cryptographic session token from Gamepadly Link (`POST /api/session`).
    * Uses a custom header (`X-Gamepadly-Client: web`) so browsers enforce CORS preflight.
+   * On third-party origins under `protocol/v1.1`, Link displays a tray confirmation dialog and holds the
+   * response until the user clicks Allow Once / Always Allow / Deny (or timeout).
    */
   public async acquireCompanionSession(): Promise<string> {
     const res = await this.loopbackFetch(`${this.httpBase}/api/session`, {
@@ -326,16 +407,26 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
       return '';
     }
     if (!res.ok) {
-      throw new Error(`Gamepadly Link rejected session request (HTTP ${res.status}).`);
+      throw await this.readCompanionError(res, `Gamepadly Link rejected session request (HTTP ${res.status}).`);
     }
     const data = await res.json();
     this.companionToken = typeof data.token === 'string' ? data.token : '';
     return this.companionToken;
   }
 
-  public async listCompanionDevices(): Promise<WasapiEndpointInfo[]> {
-    const res = await this.loopbackFetch(`${this.httpBase}/api/devices`, { cache: 'no-store' });
-    if (!res.ok) throw new Error('Gamepadly Link companion did not respond.');
+  public async listCompanionDevices(token?: string): Promise<WasapiEndpointInfo[]> {
+    const effectiveToken = token ?? this.companionToken;
+    const headers: Record<string, string> = {};
+    if (effectiveToken) {
+      headers['X-Gamepadly-Token'] = effectiveToken;
+    }
+    const res = await this.loopbackFetch(`${this.httpBase}/api/devices`, {
+      cache: 'no-store',
+      headers,
+    });
+    if (!res.ok) {
+      throw await this.readCompanionError(res, `Gamepadly Link rejected device listing (HTTP ${res.status}).`);
+    }
     const data = await res.json();
     return Array.isArray(data.devices) ? data.devices : [];
   }
@@ -437,11 +528,17 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
   // =========================================================================
   // OUTPUT B: DUALSENSE 4CH (MODE 1: GAMEPADLY LINK COMPANION WASAPI)
   // =========================================================================
-  private async openCompanionWebSocket(deviceId: string): Promise<{
+  private async openCompanionWebSocket(
+    deviceId: string,
+    opts: { reuseSessionToken?: boolean } = {}
+  ): Promise<{
     ws: WebSocket;
     ready: { id: string; name: string; channels: number; sampleRate: number };
   }> {
-    const token = await this.acquireCompanionSession();
+    const token =
+      opts.reuseSessionToken && this.companionToken
+        ? this.companionToken
+        : await this.acquireCompanionSession();
     const params = new URLSearchParams();
     if (token) params.set('token', token);
     if (deviceId) params.set('device', deviceId);
@@ -465,7 +562,12 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
           } else if (msg.type === 'error') {
             clearTimeout(timer);
             ws.close();
-            reject(new Error(msg.message || 'WASAPI renderer failed to initialize.'));
+            const message = msg.message || 'WASAPI renderer failed to initialize.';
+            if (msg.code === 'dualsense_audio_not_found' || /dualsense.*not found/i.test(message)) {
+              reject(new CompanionRequestError('dualsense_audio_not_found', message));
+            } else {
+              reject(new Error(message));
+            }
           }
         } catch {
           // ignore
@@ -518,14 +620,33 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
     };
   }
 
-  public async connectDualSenseCompanion(deviceId = '', deviceLabel = 'DualSense WASAPI'): Promise<DualSenseBindResult> {
+  private async loadCaptureWorkletModule(ctx: AudioContext): Promise<void> {
+    if (this.workletUrl) {
+      await ctx.audioWorklet.addModule(this.workletUrl);
+      return;
+    }
+    const { HAPTIC_WORKLET_SOURCE } = await import('./workletSource.js');
+    const blob = new Blob([HAPTIC_WORKLET_SOURCE], { type: 'application/javascript' });
+    const blobUrl = URL.createObjectURL(blob);
+    try {
+      await ctx.audioWorklet.addModule(blobUrl);
+    } finally {
+      URL.revokeObjectURL(blobUrl);
+    }
+  }
+
+  public async connectDualSenseCompanion(
+    deviceId = '',
+    deviceLabel = 'DualSense WASAPI',
+    opts: { reuseSessionToken?: boolean } = {}
+  ): Promise<DualSenseBindResult> {
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     await this.teardownDsOutput();
 
     this.intentionalWsClose = false;
     this.reconnectAttempts = 0;
 
-    const { ws, ready } = await this.openCompanionWebSocket(deviceId);
+    const { ws, ready } = await this.openCompanionWebSocket(deviceId, opts);
     this.dsWs = ws;
     this.attachWsReconnectHandler(ws, ready.id || deviceId);
     this.emitStreamState('connected');
@@ -536,7 +657,7 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
       await this.dsCtx.resume();
     }
 
-    await this.dsCtx.audioWorklet.addModule('/haptic-worklet.js');
+    await this.loadCaptureWorkletModule(this.dsCtx);
 
     this.dsMode = 'companion';
     this.dsSinkId = ready.id || deviceId;

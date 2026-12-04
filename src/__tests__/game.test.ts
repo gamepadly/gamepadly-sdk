@@ -518,4 +518,32 @@ describe('@gamepadly/sdk/game', () => {
     host.dispose();
     expect(channels.size).toBe(0);
   });
+
+  it('createMockGameSDK supports explicit tier overrides and returns accurate HapticRouteTier values', () => {
+    const dsHid = createMockGameSDK({
+      gameId: 'mock-test',
+      locale: 'en',
+      players: [{ brand: 'sony', tier: 'dualsense_hid_only' }],
+    });
+    expect(dsHid.getCapabilities().tier).toBe('dualsense_hid_only');
+    expect(dsHid.getCapabilities().hasAdaptiveTriggers).toBe(true);
+    expect(dsHid.getCapabilities().has4ChHaptics).toBe(false);
+    expect(dsHid.haptics.playPreset('recoil')).toBe('dual_rumble');
+
+    const xbox = createMockGameSDK({
+      gameId: 'mock-test',
+      locale: 'en',
+      players: [{ tier: 'xbox_impulse' }],
+    });
+    expect(xbox.getCapabilities().tier).toBe('xbox_impulse');
+    expect(xbox.getCapabilities().hasImpulseTriggers).toBe(true);
+    expect(xbox.haptics.playPreset('recoil')).toBe('impulse_triggers');
+
+    const sw = createMockGameSDK({
+      gameId: 'mock-test',
+      locale: 'en',
+      players: [{ tier: 'switch_pro_hid' }],
+    });
+    expect(sw.haptics.playPreset('recoil')).toBe('hd_rumble');
+  });
 });

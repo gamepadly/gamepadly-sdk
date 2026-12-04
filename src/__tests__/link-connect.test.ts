@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  CompanionRequestError,
   ThreeLayerAudioEngine,
   connectDualSenseViaBrowser,
   connectDualSenseViaCompanion,
@@ -135,5 +136,185 @@ describe('@gamepadly/sdk/link connect helpers', () => {
     expect(spkR.gain.setTargetAtTime).toHaveBeenCalledWith(0, 1.5, 0.02);
     expect(vcmL.gain.setTargetAtTime).toHaveBeenCalledWith(0.9, 1.5, 0.02);
     expect(vcmR.gain.setTargetAtTime).toHaveBeenCalledWith(0.9, 1.5, 0.02);
+  });
+
+  it('protocol/v1.1: acquires session BEFORE listing devices, passes token, and reuses token on connect', async () => {
+    const callOrder: string[] = [];
+    const audio = fakeEngine({
+      probeCompanion: vi.fn(async () => ({
+        online: true,
+        version: '0.4.0',
+        protocolVersion: 1.1,
+        originAuthorized: false,
+      })),
+      acquireCompanionSession: vi.fn(async () => {
+        callOrder.push('session');
+        return 'tok_123';
+      }),
+      listCompanionDevices: vi.fn(async (token?: string) => {
+        callOrder.push(`devices:${token}`);
+        return [{ id: 'ds4', name: 'DualSense', channels: 4, isDualSense: true }];
+      }),
+      connectDualSenseCompanion: vi.fn(async () => {
+        callOrder.push('connect');
+        return BIND;
+      }),
+    });
+
+    const res = await connectDualSenseViaCompanion(audio, { autoLaunch: false, minProtocolVersion: 1.1 });
+    expect(res.ok).toBe(true);
+    expect(callOrder).toEqual(['session', 'devices:tok_123', 'connect']);
+    expect(audio.connectDualSenseCompanion).toHaveBeenCalledWith('ds4', 'DualSense', { reuseSessionToken: true });
+  });
+
+  it('protocol/v1.1: maps user_denied (with retryAfterSec), consent_timeout, consent_busy, origin_not_allowed, link_outdated and dualsense_audio_not_found', async () => {
+    // 1. link_outdated
+    const outdated = fakeEngine({
+      probeCompanion: vi.fn(async () => ({ online: true, version: '0.3.3', protocolVersion: 1 })),
+    });
+    expect(
+      await connectDualSenseViaCompanion(outdated, { autoLaunch: false, minProtocolVersion: 1.1 })
+    ).toMatchObject({ ok: false, error: 'link_outdated' });
+
+    // 2. user_denied + retryAfterSec
+    const denied = fakeEngine({
+      acquireCompanionSession: vi.fn(async () => {
+        throw new CompanionRequestError('user_denied', 'User denied access', { httpStatus: 403, retryAfterSec: 60 });
+      }),
+    });
+    expect(await connectDualSenseViaCompanion(denied, { autoLaunch: false })).toMatchObject({
+      ok: false,
+      error: 'user_denied',
+      retryAfterSec: 60,
+    });
+
+    // 3. consent_timeout
+    const timedOut = fakeEngine({
+      acquireCompanionSession: vi.fn(async () => {
+        throw new CompanionRequestError('consent_timeout', 'Timed out', { httpStatus: 403, retryAfterSec: 20 });
+      }),
+    });
+    expect(await connectDualSenseViaCompanion(timedOut, { autoLaunch: false })).toMatchObject({
+      ok: false,
+      error: 'consent_timeout',
+      retryAfterSec: 20,
+    });
+
+    // 4. consent_busy
+    const busy = fakeEngine({
+      acquireCompanionSession: vi.fn(async () => {
+        throw new CompanionRequestError('consent_busy', 'Prompt open', { httpStatus: 409 });
+      }),
+    });
+    expect(await connectDualSenseViaCompanion(busy, { autoLaunch: false })).toMatchObject({
+      ok: false,
+      error: 'consent_busy',
+    });
+
+    // 5. origin_not_allowed
+    const notAllowed = fakeEngine({
+      acquireCompanionSession: vi.fn(async () => {
+        throw new CompanionRequestError('origin_not_allowed', 'Headless', { httpStatus: 403 });
+      }),
+    });
+    expect(await connectDualSenseViaCompanion(notAllowed, { autoLaunch: false })).toMatchObject({
+      ok: false,
+      error: 'origin_not_allowed',
+    });
+
+    // 6. dualsense_audio_not_found when Link returns non-DualSense endpoints only
+    const noDs = fakeEngine({
+      acquireCompanionSession: vi.fn(async () => 'tok_ok'),
+      listCompanionDevices: vi.fn(async () => [{ id: 'spk', name: 'PC Speakers', channels: 2, isDualSense: false }]),
+    });
+    expect(await connectDualSenseViaCompanion(noDs, { autoLaunch: false })).toMatchObject({
+      ok: false,
+      error: 'dualsense_audio_not_found',
+    });
+  });
+
+  it('ThreeLayerAudioEngine parses v1.1 health originAuthorized, sends X-Gamepadly-Token on /api/devices, and throws CompanionRequestError on 403', async () => {
+    const engine = new ThreeLayerAudioEngine();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          version: '0.4.0',
+          protocolVersion: 1.1,
+          platform: 'win32',
+          originAuthorized: false,
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 403,
+        json: async () => ({
+          ok: false,
+          code: 'user_denied',
+          error: 'User denied access for this origin.',
+          retryAfterSec: 60,
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: true, token: 'abc123', protocolVersion: 1.1, grant: 'once' }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ devices: [{ id: 'ds4', name: 'DualSense', channels: 4, isDualSense: true }] }),
+      });
+
+    vi.stubGlobal('fetch', fetchMock);
+
+    const health = await engine.probeCompanion(200);
+    expect(health).toEqual({
+      online: true,
+      version: '0.4.0',
+      protocolVersion: 1.1,
+      platform: 'win32',
+      originAuthorized: false,
+      syncSystemVolume: undefined,
+    });
+
+    await expect(engine.acquireCompanionSession()).rejects.toMatchObject({
+      name: 'CompanionRequestError',
+      code: 'user_denied',
+      httpStatus: 403,
+      retryAfterSec: 60,
+    });
+
+    const tok = await engine.acquireCompanionSession();
+    expect(tok).toBe('abc123');
+
+    const devs = await engine.listCompanionDevices();
+    expect(devs).toHaveLength(1);
+    const devicesCallInit = fetchMock.mock.calls[3]?.[1] as { headers?: Record<string, string> };
+    expect(devicesCallInit.headers?.['X-Gamepadly-Token']).toBe('abc123');
+  });
+
+  it('loads inline Blob URL AudioWorklet by default (revoking after load) and honors explicit workletUrl override', async () => {
+    const addModule = vi.fn(async () => {});
+    const fakeCtx = { audioWorklet: { addModule } } as unknown as AudioContext;
+    const createObjectURL = vi.fn(() => 'blob:mock-worklet');
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal('URL', { createObjectURL, revokeObjectURL });
+
+    const defaultEngine = new ThreeLayerAudioEngine();
+    await (defaultEngine as unknown as { loadCaptureWorkletModule(c: AudioContext): Promise<void> }).loadCaptureWorkletModule(fakeCtx);
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    expect(addModule).toHaveBeenCalledWith('blob:mock-worklet');
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-worklet');
+
+    addModule.mockClear();
+    createObjectURL.mockClear();
+    const customEngine = new ThreeLayerAudioEngine({ workletUrl: '/custom-csp/worklet.js' });
+    await (customEngine as unknown as { loadCaptureWorkletModule(c: AudioContext): Promise<void> }).loadCaptureWorkletModule(fakeCtx);
+    expect(createObjectURL).not.toHaveBeenCalled();
+    expect(addModule).toHaveBeenCalledWith('/custom-csp/worklet.js');
   });
 });

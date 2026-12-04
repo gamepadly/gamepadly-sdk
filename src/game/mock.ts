@@ -23,6 +23,8 @@ export interface MockPlayerOptions {
   slotId?: string;
   /** Drives the reported capabilities. Default `'generic'` (standard gamepad, dual rumble). */
   brand?: ControllerBrand;
+  /** Optional explicit hardware tier override (e.g. `'dualsense_hid_only'` without 4ch audio). */
+  tier?: HardwareTier;
   displayName?: string;
 }
 
@@ -139,12 +141,22 @@ function buildCapabilities(
 
 const noop = () => {};
 
+const TIER_DEFAULT_BRAND: Record<HardwareTier, ControllerBrand> = {
+  dualsense_full_4ch: 'sony',
+  dualsense_hid_only: 'sony',
+  switch_pro_hid: 'nintendo',
+  xbox_impulse: 'xbox',
+  standard_gamepad: 'generic',
+  keyboard_mouse: 'none',
+};
+
 /** Creates a no-op `PlayerHandle` whose input is the returned handle's mutable `state`. */
 export function createMockPlayerHandle(options: MockPlayerOptions = {}, index = 0): MockPlayerHandle {
-  const brand = options.brand ?? 'generic';
-  const profile = BRAND_PROFILES[brand];
+  const brand = options.brand ?? (options.tier ? TIER_DEFAULT_BRAND[options.tier] : 'generic');
+  const profile = BRAND_PROFILES[brand] ?? BRAND_PROFILES.generic;
+  const effectiveTier = options.tier ?? profile.tier;
   const slotId = options.slotId ?? `gp-${index}`;
-  const connected = brand !== 'none';
+  const connected = brand !== 'none' && effectiveTier !== 'keyboard_mouse';
 
   const state = createEmptyInput();
   state.connected = connected;
@@ -159,11 +171,28 @@ export function createMockPlayerHandle(options: MockPlayerOptions = {}, index = 
     source: connected ? 'gamepad' : 'keyboard_mouse',
   };
 
-  const ready = new Set(profile.caps);
+  const ready = new Set<CapabilityId>(profile.caps);
+  if (effectiveTier === 'dualsense_hid_only') {
+    ready.delete('audio_haptics');
+    ready.delete('controller_speaker');
+  } else if (effectiveTier === 'keyboard_mouse') {
+    ready.clear();
+  }
+  const routeTier = (): '4ch_vcm' | 'hd_rumble' | 'impulse_triggers' | 'dual_rumble' | 'none' =>
+    !connected
+      ? 'none'
+      : effectiveTier === 'dualsense_full_4ch'
+        ? '4ch_vcm'
+        : effectiveTier === 'switch_pro_hid'
+          ? 'hd_rumble'
+          : effectiveTier === 'xbox_impulse'
+            ? 'impulse_triggers'
+            : 'dual_rumble';
+
   return {
     state,
     getSlotId: () => (connected ? slotId : null),
-    getCapabilities: () => buildCapabilities(connected ? slotId : null, state, profile.tier, ready),
+    getCapabilities: () => buildCapabilities(connected ? slotId : null, state, effectiveTier, ready),
     input: {
       getState: () => state,
       applyDeadzone,
@@ -177,12 +206,12 @@ export function createMockPlayerHandle(options: MockPlayerOptions = {}, index = 
       pulseImpulse: noop,
     },
     haptics: {
-      pulse: noop,
-      sweep: noop,
+      pulse: routeTier,
+      sweep: routeTier,
       rumble: noop,
       hdRumble: noop,
       hdSequence: noop,
-      playPreset: noop,
+      playPreset: routeTier,
       createContinuous: () => ({ update: noop, stop: noop }),
       playComboPreset: noop,
       stop: noop,

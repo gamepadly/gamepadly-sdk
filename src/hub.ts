@@ -24,6 +24,7 @@ import {
   type ContinuousPreset,
   type HapticAudioSink,
   type HapticPulseSpec,
+  type HapticRouteTier,
   type HapticSweepSpec,
   type ImpulseTriggerSpec,
   type NoiseBurstSpec,
@@ -86,12 +87,12 @@ export interface PlayerHandle {
   };
 
   readonly haptics: {
-    pulse(spec: HapticPulseSpec): void;
-    sweep(spec: HapticSweepSpec): void;
+    pulse(spec: HapticPulseSpec): HapticRouteTier;
+    sweep(spec: HapticSweepSpec): HapticRouteTier;
     rumble(opts: { weak: number; strong: number; durationMs: number }): void;
     hdRumble(spec: SwitchHdRumbleSpec): void;
     hdSequence(steps: Array<SwitchHdRumbleSpec & { delayMs: number }>): void;
-    playPreset(presetId: TactilePresetId, opts?: { pan?: number; intensity?: number }): void;
+    playPreset(presetId: TactilePresetId, opts?: { pan?: number; intensity?: number }): HapticRouteTier;
     createContinuous(preset: ContinuousPreset): ContinuousHapticHandle;
     playComboPreset(presetId: ComboPresetId, pan?: number): void;
     stop(): void;
@@ -399,12 +400,12 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
 
       haptics: {
         pulse: (spec) => {
-          if (disposed) return;
-          routeHapticPulse(getRouteCtx(), spec);
+          if (disposed) return 'none';
+          return routeHapticPulse(getRouteCtx(), spec);
         },
         sweep: (spec) => {
-          if (disposed) return;
-          routeHapticSweep(getRouteCtx(), spec);
+          if (disposed) return 'none';
+          return routeHapticSweep(getRouteCtx(), spec);
         },
         rumble: (opts) => {
           if (disposed) return;
@@ -422,8 +423,8 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
           void hid.playSwitchHdRumbleSequence(steps, r.slotId);
         },
         playPreset: (presetId, opts) => {
-          if (disposed) return;
-          routeTactilePreset(getRouteCtx(), presetId, opts);
+          if (disposed) return 'none';
+          return routeTactilePreset(getRouteCtx(), presetId, opts);
         },
         createContinuous: (preset) => {
           if (disposed || !audio) return NOOP_CONTINUOUS;
