@@ -1,7 +1,7 @@
 {
   "name": "@gamepadly/sdk",
   "version": "0.7.0",
-  "description": "Zero-dependency Web controller & haptics SDK for web games and AI coding agents: PS5 Adaptive Triggers, Switch Pro HD Rumble, Xbox Impulse Triggers, Diagnostics, H5 Key/Mouse Bridge & optional 4ch DualSense audio.",
+  "description": "Controller support for web games: Xbox, PlayStation and Switch controllers in one API, with haptics, DualSense adaptive triggers and a bridge for keyboard games. Zero dependencies.",
   "license": "MIT",
   "type": "module",
   "author": "Gamepadly (https://gamepadly.com)",
@@ -15,6 +15,8 @@
   },
   "keywords": [
     "gamepad",
+    "gamepad-api",
+    "game-controller",
     "controller",
     "webhid",
     "dualsense",
@@ -24,6 +26,7 @@
     "xbox",
     "impulse-triggers",
     "haptics",
+    "rumble",
     "audio-haptics",
     "html5-game",
     "web-game",
