@@ -57,7 +57,7 @@ Browsers start an `AudioContext` suspended, so call `ctx.resume()` from a click 
 
 The controller routes need [4-channel audio (L2)](/sdk/guides/link). Without it they fall back as listed, so
 one call works for every player. `loadSample` accepts a URL, an encoded `ArrayBuffer`, or raw PCM. To generate
-voice-coil textures procedurally, see `createTactileBuffer()` in the [API reference](/sdk/api/readme).
+voice-coil textures procedurally, see [`createTactileBuffer()`](/sdk/api/sdk#createtactilebuffer) in the API reference.
 
 ## Microphone blow detection
 
