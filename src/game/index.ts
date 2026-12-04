@@ -4,6 +4,8 @@
  * - `GameModule` / `GameSDK`: write a game once (`manifest` + `mount(container, sdk)`).
  * - `createGameHost()`: run it on your own page on top of `createGamepadly()`.
  * - `createMockGameSDK()`: mount it in unit tests or static preview renders without hardware.
+ *
+ * @module @gamepadly/sdk/game
  */
 export {
   defineGame,

@@ -8,6 +8,8 @@
  *   auto-switching, driven by one `update(now)` call per frame.
  *
  * Everything works on raw (0% deadzone) input and has no UI or framework dependency.
+ *
+ * @module @gamepadly/sdk/diagnostics
  */
 export {
   CIRCULARITY_MIN_RIM_MAGNITUDE,

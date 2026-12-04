@@ -4,6 +4,8 @@
  * Turns existing keyboard/mouse HTML5 games into controller-ready experiences with
  * zero or minimal game code changes, while still exposing `triggerHaptic()` so you can
  * layer rich source-level tactile feedback on hits, shots, boosts, and collisions.
+ *
+ * @module @gamepadly/sdk/bridge
  */
 import { applyDeadzone, type ButtonName, type TriggerEffectSpec, type UnifiedInputState } from '../hid/index.js';
 import { TRIGGER_PRESETS, type TactilePresetId, type TriggerPresetId } from '../haptics/presets.js';

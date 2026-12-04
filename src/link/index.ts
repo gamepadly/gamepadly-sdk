@@ -3,6 +3,8 @@
  *
  * Sample playback lives in `@gamepadly/sdk/audio` and the mic blow sensor in `@gamepadly/sdk/mic`;
  * `createLinkAudio()` simply pre-wires a sample bank onto the engine for convenience.
+ *
+ * @module @gamepadly/sdk/link
  */
 export {
   COMPANION_HTTP_BASE,

@@ -25,7 +25,7 @@ Tree-shakable subpaths (import only what you need):
 
 ## Hardware Capability Tiers (Zero-Friction Progressive Enhancement)
 
-- **L0 (Default, zero prompts, all desktop/mobile browsers)**: Gamepad API (0% hidden deadzone) + dual-motor rumble + native Xbox Series Impulse Triggers (`trigger-rumble` in Chrome/Edge).
+- **L0 (Default, zero prompts, any browser with the Gamepad API; verified on Windows Chrome/Edge)**: Gamepad API (0% hidden deadzone) + dual-motor rumble + native Xbox Series Impulse Triggers (`trigger-rumble` in Chrome/Edge).
 - **L1 (One-click `hub.connectWebHID()` in desktop Chrome/Edge, USB & Bluetooth, zero install)**: PS5 DualSense / Edge (10-zone Adaptive Triggers, 6-axis Gyro/Accel, dual-finger Touchpad, RGB Lightbar) + Nintendo Switch Pro (dual-band LRA HD Rumble, 6-axis Gyro/Accel).
 - **L2 (Optional `@gamepadly/sdk/link`, Windows + USB DualSense only)**: 4-channel 48 kHz audio (Ch0/1 controller speaker + Ch2/3 L/R voice coils) via browser `setSinkId()` OR the open-source MIT companion `Gamepadly Link v0.4.0+` (`protocol/v1.1` tray consent) OR your own forked companion via `createLinkAudio({ httpBase, wsBase })`.
 
@@ -86,8 +86,8 @@ function cleanup() {
 }
 ```
 
-Available tactile presets (`playPreset`): `'click' | 'tick' | 'recoil' | 'heavy_impact' | 'glass_break' | 'metal_clang' | 'splash' | 'footstep' | 'lock_snap' | 'confirm' | 'error'`.
-Available trigger presets (`applyPreset`): `'off' | 'soft_resistance' | 'heavy_resistance' | 'weapon' | 'bow' | 'machine_gun' | 'wall' | 'brake'`.
+Available tactile presets (`playPreset`): `'click' | 'ratchet' | 'wall_hit' | 'marble_click' | 'recoil' | 'heavy_impact' | 'lock_unlock' | 'splash' | 'boost' | 'error_buzz'`.
+Available trigger presets (`applyPreset`): `'off' | 'weapon' | 'heavy_weapon' | 'bow' | 'abs' | 'soft_wall' | 'rapid_pulse' | 'precision_damp'`.
 
 ## Recipe 2: Retrofit an Existing Keyboard H5 Game (~10 Lines)
 
@@ -172,8 +172,9 @@ browserAudioBtn.addEventListener('click', async () => {
 
 ## Links
 
-- SDK overview & docs: https://gamepadly.com/sdk
-- Live examples (zero-bundler HTML): https://gamepadly.com/sdk/examples
+- Docs (guides + API reference): https://gamepadly.com/sdk/docs
+- Docs as plain text for agents: https://gamepadly.com/sdk/docs/llms.txt (index), https://gamepadly.com/sdk/docs/llms-full.txt (everything)
+- Live examples (zero-bundler HTML): https://gamepadly.com/sdk/docs/examples
 - Same examples as plain static files on GitHub Pages (single HTML, no build): https://gamepadly.github.io/gamepadly-sdk/examples/
 - AI agent guide (canonical): https://gamepadly.com/sdk/llms.txt
 - Compatibility matrix: https://github.com/gamepadly/gamepadly-sdk/blob/main/COMPATIBILITY.md
