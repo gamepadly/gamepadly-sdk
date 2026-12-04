@@ -1,9 +1,10 @@
-import type { ButtonName, TriggerEffectSpec } from '../hid/index.js';
+import type { TriggerEffectSpec } from '../hid/index.js';
+import type { ButtonInput } from '../input/buttons.js';
 import type { TactilePresetId, TriggerPresetId } from '../haptics/presets.js';
 import type { HapticPulseSpec } from '../haptics/router.js';
 
 export type BridgeSourceInput =
-  | ButtonName
+  | ButtonInput
   | 'l2'
   | 'r2'
   | 'lx+'

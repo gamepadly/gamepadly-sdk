@@ -1,6 +1,6 @@
 # @gamepadly/sdk — AI Coding Agent Integration Guide (llms.txt)
 
-> Add cross-brand controller input, adaptive triggers, HD rumble, and haptics to any web game (Three.js, Canvas, Phaser, PixiJS, React, Vue, or plain HTML) in ~10 lines. Zero runtime dependencies. Pure browser L0/L1 by default — does NOT require Gamepadly Link unless you want optional Windows USB DualSense 4-channel speaker/voice-coil audio (L2).
+> Add cross-brand controller input, adaptive triggers, HD rumble, and haptics to any web game (Three.js, Canvas, Phaser, PixiJS, React, Vue, or plain HTML); an existing keyboard game needs about 10 lines of glue. Zero runtime dependencies. Pure browser L0/L1 by default — does NOT require Gamepadly Link unless you want optional Windows USB DualSense 4-channel speaker/voice-coil audio (L2).
 
 ## Install & Entrypoints
 
@@ -10,11 +10,11 @@ npm install @gamepadly/sdk
 
 Zero-bundler HTML:
 ```js
-import { createGamepadly, createKeyMouseBridge } from 'https://esm.sh/@gamepadly/sdk@0.5.0/browser';
+import { createGamepadly, createKeyMouseBridge } from 'https://esm.sh/@gamepadly/sdk@0.6.0/browser';
 ```
 
 Tree-shakable subpaths (import only what you need):
-- `@gamepadly/sdk` — `createGamepadly()`, P1–P4 players, `createActions()`, `createMotionTracker()`, `createTouchpadGestures()`, cross-brand `haptics` (`pulse` / `sweep` / `playPreset` -> returns `HapticRouteTier`), `triggers`, `lightbar`
+- `@gamepadly/sdk` — `createGamepadly()`, P1–P4 players, `createActions()`, `getButtonLabel()`, `createMotionTracker()`, `createTouchpadGestures()`, cross-brand `haptics` (`pulse` / `sweep` / `playPreset` -> returns `HapticRouteTier`), `triggers`, `lightbar`
 - `@gamepadly/sdk/bridge` — `createKeyMouseBridge()` + presets (`platformer`, `arcade-4way`, `racing`, `twin-stick`) to retrofit existing keyboard/mouse H5 games
 - `@gamepadly/sdk/loop` — `createCanvasStage()`, `createGameLoop({ fixedStep })`, `createDisposables()`
 - `@gamepadly/sdk/game` — portable `defineGame()`, `createGameHost()`, and `createMockGameSDK()` for hardware-free unit tests
@@ -28,6 +28,12 @@ Tree-shakable subpaths (import only what you need):
 - **L0 (Default, zero prompts, all desktop/mobile browsers)**: Gamepad API (0% hidden deadzone) + dual-motor rumble + native Xbox Series Impulse Triggers (`trigger-rumble` in Chrome/Edge).
 - **L1 (One-click `hub.connectWebHID()` in desktop Chrome/Edge, USB & Bluetooth, zero install)**: PS5 DualSense / Edge (10-zone Adaptive Triggers, 6-axis Gyro/Accel, dual-finger Touchpad, RGB Lightbar) + Nintendo Switch Pro (dual-band LRA HD Rumble, 6-axis Gyro/Accel).
 - **L2 (Optional `@gamepadly/sdk/link`, Windows + USB DualSense only)**: 4-channel 48 kHz audio (Ch0/1 controller speaker + Ch2/3 L/R voice coils) via browser `setSinkId()` OR the open-source MIT companion `Gamepadly Link v0.4.0+` (`protocol/v1.1` tray consent) OR your own forked companion via `createLinkAudio({ httpBase, wsBase })`.
+
+## Button Names & Layouts
+
+- Prefer position-based names in action maps and bridge profiles: `south` / `east` / `west` / `north` (bottom / right / left / top face button), `select`, `start`, `home`. `south` is Xbox A, PlayStation Cross, Nintendo B. Legacy names (`cross`, `circle`, `square`, `triangle`, `create`, `options`, `ps`) still work.
+- For on-screen prompts use `getButtonLabel('south', p1.getCapabilities().identity.brand)` (returns `'A'`, `'Cross'`, or `'B'`). Never hard-code one brand's labels.
+- `p1.input.getState().mapping` is `'standard' | 'nonstandard' | 'custom' | 'hid' | 'none'`. On `'nonstandard'` (common in Firefox/Safari) button positions may be wrong: show a hint, offer `hub.connectWebHID()` for DualSense / Switch Pro, or pass `createGamepadly({ gamepadMappings: [{ match, buttons, axes, triggers }] })`.
 
 ## Recipe 1: New Web Game (Canvas / Three.js / Phaser)
 
@@ -45,7 +51,7 @@ connectBtn.addEventListener('click', () => hub.connectWebHID());
 const actions = p1.createActions({
   actions: {
     fire: ['r2', 'Space', 'MouseLeft'],
-    jump: ['cross', 'KeyW', 'ArrowUp'],
+    jump: ['south', 'KeyW', 'ArrowUp'],
   },
   axes: {
     moveX: { stick: 'lx', negativeKeys: ['KeyA', 'ArrowLeft'], positiveKeys: ['KeyD', 'ArrowRight'] },
@@ -83,7 +89,7 @@ function cleanup() {
 Available tactile presets (`playPreset`): `'click' | 'tick' | 'recoil' | 'heavy_impact' | 'glass_break' | 'metal_clang' | 'splash' | 'footstep' | 'lock_snap' | 'confirm' | 'error'`.
 Available trigger presets (`applyPreset`): `'off' | 'soft_resistance' | 'heavy_resistance' | 'weapon' | 'bow' | 'machine_gun' | 'wall' | 'brake'`.
 
-## Recipe 2: Retrofit an Existing Keyboard H5 Game (10 Lines)
+## Recipe 2: Retrofit an Existing Keyboard H5 Game (~10 Lines)
 
 ```ts
 import { createGamepadly } from '@gamepadly/sdk';
@@ -162,6 +168,7 @@ browserAudioBtn.addEventListener('click', async () => {
 2. **Never write controller firmware/NVRAM** — all WebHID calls are strictly volatile runtime commands (triggers, rumble, lightbar) or read-only inspection.
 3. **Always dispose** — call `hub.dispose()` (and `bridge.dispose()` / `loop.dispose()`) on unmount so triggers and rumble reset cleanly.
 4. **Never require Link for gameplay** — always let L0/L1 work out of the box and treat L2 (`@gamepadly/sdk/link`) as an optional enhancement.
+5. **Use position-based button names and `getButtonLabel()`** — never assume the player holds a PlayStation (or Xbox) controller.
 
 ## Links
 

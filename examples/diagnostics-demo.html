@@ -234,10 +234,11 @@
           const drift = f.diagnostics.drift.getSnapshot();
           const bounced = new Set(f.diagnostics.bounce.getBouncedButtons());
 
+          const nonstandard = inp.connected && inp.mapping === 'nonstandard';
           elDevice.textContent = inp.connected
-            ? `${inp.identity.displayName} (${inp.source})`
+            ? `${inp.identity.displayName} (${inp.source})${nonstandard ? ' · non-standard layout, button names may be off' : ''}`
             : 'No controller connected · press a button or try Simulate';
-          elDevice.className = inp.connected ? 'pill ok' : 'pill';
+          elDevice.className = nonstandard ? 'pill warn' : inp.connected ? 'pill ok' : 'pill';
 
           renderStick('L', inp.lx, inp.ly, f.diagnostics.circularity.left, drift.left);
           renderStick('R', inp.rx, inp.ry, f.diagnostics.circularity.right, drift.right);

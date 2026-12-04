@@ -8,6 +8,7 @@
 import { applyDeadzone, type ButtonName, type TriggerEffectSpec, type UnifiedInputState } from '../hid/index.js';
 import { TRIGGER_PRESETS, type TactilePresetId, type TriggerPresetId } from '../haptics/presets.js';
 import type { HapticPulseSpec, HapticRouteTier } from '../haptics/router.js';
+import { resolveButtonName } from '../input/buttons.js';
 import type { GamepadlyHub, PlayerHandle } from '../hub.js';
 import {
   BUILTIN_BRIDGE_PROFILES,
@@ -136,7 +137,7 @@ function readSourceValue(source: BridgeSourceInput, input: UnifiedInputState): n
   if (source === 'rx-') return Math.max(0, -input.rx);
   if (source === 'ry+') return Math.max(0, input.ry);
   if (source === 'ry-') return Math.max(0, -input.ry);
-  return input.buttons[source as ButtonName] ? 1 : 0;
+  return input.buttons[resolveButtonName(source) as ButtonName] ? 1 : 0;
 }
 
 function resolveTriggerSpec(val: TriggerPresetId | TriggerEffectSpec | undefined): TriggerEffectSpec | undefined {

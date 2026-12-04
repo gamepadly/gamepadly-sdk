@@ -3,6 +3,7 @@ import {
   DualSenseControllerManager,
   applyDeadzone,
   type CapabilityId,
+  type GamepadMappingRule,
   type CapabilityStatus,
   type ControllerIdentity,
   type ControllerSlotInfo,
@@ -122,6 +123,11 @@ export interface PlayerHandle {
 export interface GamepadlyHubOptions {
   /** Reuse an existing controller manager (e.g. from a host app context). */
   hid?: DualSenseControllerManager;
+  /**
+   * Custom layouts for controllers the browser exposes with a non-standard Gamepad API mapping
+   * (check `player.input.getState().mapping === 'nonstandard'`). First matching rule wins.
+   */
+  gamepadMappings?: GamepadMappingRule[];
   /** Optional 3-layer audio / 4ch Link engine (from `@gamepadly/sdk/link`). */
   audio?: HapticAudioSink | null;
   /**
@@ -256,7 +262,8 @@ export function toPcBusSampleOptions(opts: PlaySampleOptions): PlaySampleOptions
 
 export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub {
   const ownsHid = !options.hid;
-  const hid = options.hid ?? new DualSenseControllerManager();
+  const hid = options.hid ?? new DualSenseControllerManager({ gamepadMappings: options.gamepadMappings });
+  if (options.hid && options.gamepadMappings) options.hid.setGamepadMappings(options.gamepadMappings);
   let audio: HapticAudioSink | null = options.audio ?? null;
   const samples: SampleAudioSink | null = options.samples ?? null;
   let disposed = false;
