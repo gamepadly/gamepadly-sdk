@@ -6,7 +6,7 @@
 - **Implemented (Untested)**: Protocol/API path is implemented per spec, not yet verified on that exact OS/transport combination.
 - **Unsupported**: Not supported by browser APIs, OS audio stack, or hardware transport.
 
-> **Current verification scope: Windows 10/11 + desktop Chrome / Edge only.** Everything outside that is implemented to spec but has not been confirmed on physical hardware yet. If you run the [live demos](https://gamepadly.com/sdk/demos) on another OS, browser, or controller, please [open an issue](https://github.com/gamepadly/gamepadly-sdk/issues) with what worked and what did not; confirmed results are promoted to **Verified**.
+> **Current verification scope: Windows 10/11 + desktop Chrome / Edge only.** Everything outside that is implemented to spec but has not been confirmed on physical hardware yet. If you run the [live examples](https://gamepadly.com/sdk/examples) on another OS, browser, or controller, please [open an issue](https://github.com/gamepadly/gamepadly-sdk/issues) with what worked and what did not; confirmed results are promoted to **Verified**.
 
 ## 1. Browser & OS Tier Overview
 

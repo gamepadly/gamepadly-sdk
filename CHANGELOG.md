@@ -4,6 +4,12 @@ All notable changes to `@gamepadly/sdk` are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). While in `0.x`, minor versions (`0.x.0`) may introduce additive features and occasional breaking changes (always documented here with migration notes); patch versions (`0.x.y`) are strictly backward-compatible bug fixes.
 
+## [Unreleased]
+
+### Changed
+- Live examples moved to URLs that match the repo folder: `https://gamepadly.com/sdk/examples/*` (old `/sdk/demos/*` URLs redirect with 301) and `https://gamepadly.github.io/gamepadly-sdk/examples/*.html` (old Pages URLs forward). `bridge-arcade-demo.html` and `diagnostics-demo.html` are now `bridge-arcade.html` and `diagnostics.html`.
+- Diagnostics example: chips for L2 / R2 / Create now light up, and labels follow the connected brand.
+
 ## [0.6.0] - 2026-12-04
 
 ### Added

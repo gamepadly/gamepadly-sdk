@@ -1,4 +1,4 @@
-name: Deploy Demos to GitHub Pages
+name: Deploy Examples to GitHub Pages
 
 on:
   push:
@@ -32,10 +32,19 @@ jobs:
 
       - name: Assemble standalone static site
         run: |
-          mkdir -p _site
-          cp -r examples/* _site/
+          # Served paths mirror the repo: examples/x.html -> /gamepadly-sdk/examples/x.html
+          mkdir -p _site/examples
+          cp -r examples/* _site/examples/
           cp llms.txt _site/llms.txt
           touch _site/.nojekyll
+          # Root and pre-rename URLs forward to the examples (GitHub Pages has no server redirects)
+          redirect() {
+            printf '<!doctype html><meta charset="utf-8"><title>@gamepadly/sdk examples</title><link rel="canonical" href="%s"><meta http-equiv="refresh" content="0; url=%s"><a href="%s">@gamepadly/sdk examples</a>\n' "$3" "$2" "$2" > "_site/$1"
+          }
+          redirect index.html ./examples/ https://gamepadly.com/sdk/examples
+          redirect playground.html ./examples/playground.html https://gamepadly.com/sdk/examples/playground
+          redirect bridge-arcade-demo.html ./examples/bridge-arcade.html https://gamepadly.com/sdk/examples/bridge-arcade
+          redirect diagnostics-demo.html ./examples/diagnostics.html https://gamepadly.com/sdk/examples/diagnostics
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
