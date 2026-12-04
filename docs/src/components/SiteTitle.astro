@@ -1,19 +1,17 @@
 ---
-// Brand lockup links back to gamepadly.com; the / SDK label returns to the SDK home.
-// The lockup is loaded from gamepadly.com/brand (maintained there, not copied into this MIT repo).
+// "Gamepadly / SDK" lockup, one link to the SDK docs home (/sdk or /sdk/zh).
+// The lockup is loaded from gamepadly.com/brand (maintained there, not copied into this MIT repo) and is
+// drawn at the main site's navbar size, 40px tall.
 const { siteTitleHref, lang } = Astro.locals.starlightRoute;
 const isZh = lang?.startsWith('zh');
-const mainSiteHref = isZh ? 'https://gamepadly.com/zh' : 'https://gamepadly.com';
-const mainSiteLabel = isZh ? '返回 Gamepadly 主站' : 'Gamepadly home';
+const label = isZh ? 'Gamepadly SDK 文档首页' : 'Gamepadly SDK docs home';
 ---
 
-<div class="site-title">
-  <a href={mainSiteHref} class="brand" aria-label={mainSiteLabel}>
-    <img alt="Gamepadly" src="https://gamepadly.com/brand/gamepadly-lockup-light.svg" width="1200" height="360" />
-  </a>
+<a href={siteTitleHref} class="site-title" aria-label={label}>
+  <img alt="Gamepadly" src="https://gamepadly.com/brand/gamepadly-lockup-light.svg" width="1200" height="360" />
   <span class="sep" aria-hidden="true">/</span>
-  <a href={siteTitleHref} class="section" translate="no">SDK</a>
-</div>
+  <span class="section" translate="no">SDK</span>
+</a>
 
 <style>
   .site-title {
@@ -22,25 +20,22 @@ const mainSiteLabel = isZh ? '返回 Gamepadly 主站' : 'Gamepadly home';
     gap: 8px;
     min-width: 0;
     white-space: nowrap;
-  }
-  .brand {
-    display: inline-flex;
-    align-items: center;
-    /* Compensate the lockup SVG's built-in right clear space (35/1200) so "/" sits optically centered. */
-    margin-inline-end: -3px;
     text-decoration: none;
+    border-radius: 6px;
   }
   img {
     display: block;
-    height: 34px;
+    height: 40px;
     width: auto;
-    transform: translateY(2px);
+    /* Compensate the lockup SVG's built-in right clear space (35/1200 of its width) so "/" sits optically centered. */
+    margin-inline-end: -3.5px;
   }
   .sep,
   .section {
     line-height: 1;
-    /* Align to the lockup wordmark's cap-height center (y=182/360) plus the img's 2px navbar optical offset. */
-    transform: translateY(2.25px);
+    /* The wordmark's cap-height center sits at y=182 of the lockup's 360 units, 2 units below the image's
+       center: 2/360 × 40px ≈ 0.25px. */
+    transform: translateY(0.25px);
   }
   .sep {
     color: var(--sl-color-gray-4);
@@ -53,13 +48,8 @@ const mainSiteLabel = isZh ? '返回 Gamepadly 主站' : 'Gamepadly home';
     font-size: 14.5px;
     font-weight: 500;
     letter-spacing: -0.01em;
-    text-decoration: none;
   }
-  .section:hover {
+  .site-title:hover .section {
     color: var(--gp-ink);
-  }
-  @media (max-width: 50rem) {
-    img { height: 30px; }
-    .section { font-size: 13.5px; }
   }
 </style>
