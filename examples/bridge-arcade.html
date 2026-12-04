@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="canonical" href="https://gamepadly.com/sdk/examples/bridge-arcade" />
+    <link rel="canonical" href="https://gamepadly.com/docs/examples/bridge-arcade" />
     <title>Keyboard H5 Game → Controller in ~15 Lines — @gamepadly/sdk/bridge</title>
     <style>
       :root { color-scheme: light; --bg: #fff; --subtle: #f2f2f7; --border: #e5e5ea; --ink: #1c1c1e; --muted: #6e6e73; --blue: #007aff; font: 14px/1.5 Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
@@ -64,8 +64,8 @@
   <body>
     <main class="wrap">
       <nav aria-label="Examples navigation">
-        <a class="brand" href="https://gamepadly.com/sdk/docs/examples"><img src="https://gamepadly.com/brand/gamepadly-lockup-light.svg" alt="Gamepadly" width="1200" height="360" /><span class="hint">/ Examples</span></a>
-        <div class="row"><a href="https://gamepadly.com/sdk/docs">SDK docs ↗</a><a href="https://github.com/gamepadly/gamepadly-sdk">GitHub ↗</a></div>
+        <a class="brand" href="https://gamepadly.com/docs/examples"><img src="https://gamepadly.com/brand/gamepadly-lockup-light.svg" alt="Gamepadly" width="1200" height="360" /><span class="hint">/ Examples</span></a>
+        <div class="row"><a href="https://gamepadly.com/docs">SDK docs ↗</a><a href="https://github.com/gamepadly/gamepadly-sdk">GitHub ↗</a></div>
       </nav>
       <header class="top">
         <div><h1>Keyboard game → controller in ~15 lines</h1><p class="hint">Same game loop. The bridge turns sticks and triggers into the keys the game already reads, then adds haptics.</p></div>
@@ -98,8 +98,8 @@ bridge.triggerHaptic('heavy_impact', { pan });</pre>
         </div>
         <div class="panel soft">
           <div class="panel-head"><h2>Or ask your coding agent</h2><button class="btn small" type="button" data-copy-from="agentPrompt">Copy prompt</button></div>
-          <p class="hint">Works with Claude Code, Cursor, Codex, or Antigravity. Full reference: <a href="https://gamepadly.com/sdk/llms.txt">llms.txt</a>.</p>
-          <pre id="agentPrompt">Read https://gamepadly.com/sdk/llms.txt and wire @gamepadly/sdk/bridge into this keyboard game without rewriting its loop. Map left stick / D-pad to movement keys, R2 / the south face button to action keys, enable DualSense 'weapon' trigger wall when WebHID connects, and call bridge.triggerHaptic('heavy_impact', { pan }) on collisions.</pre>
+          <p class="hint">Works with Claude Code, Cursor, Codex, or Antigravity. Full reference: <a href="https://gamepadly.com/docs/llms.txt">llms.txt</a>.</p>
+          <pre id="agentPrompt">Read https://gamepadly.com/docs/llms.txt and wire @gamepadly/sdk/bridge into this keyboard game without rewriting its loop. Map left stick / D-pad to movement keys, R2 / the south face button to action keys, enable DualSense 'weapon' trigger wall when WebHID connects, and call bridge.triggerHaptic('heavy_impact', { pan }) on collisions.</pre>
         </div>
       </section>
       <footer><span>Single HTML · Public npm SDK · No build step</span><div class="row"><a href="https://gamepadly.com/">Controller tester ↗</a><a href="https://github.com/gamepadly/gamepadly-sdk/blob/main/COMPATIBILITY.md">Compatibility ↗</a><a href="https://github.com/gamepadly/gamepadly-sdk/blob/main/examples/bridge-arcade.html">View source ↗</a></div></footer>

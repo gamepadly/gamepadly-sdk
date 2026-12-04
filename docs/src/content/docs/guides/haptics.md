@@ -7,7 +7,7 @@ sidebar:
 
 Every haptic call picks the best output the controller has (DualSense voice coils, Switch Pro HD Rumble, Xbox
 trigger motors, or dual-motor rumble) and returns which one it used. See
-[haptic routing](/sdk/docs/start/tiers#haptic-routing).
+[haptic routing](/docs/start/tiers#haptic-routing).
 
 ## Presets
 

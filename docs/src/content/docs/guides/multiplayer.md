@@ -18,7 +18,7 @@ its outputs do nothing. You can also pass a slot ID (`'hid-1'`, `'gp-0'`) to bin
 
 `hub.active` is the active controller: the first one connected, or the one just connected over WebHID. Change it
 with `hub.hid.setActiveSlot(slotId)`. For testers that should follow whichever controller the player touches, see
-`createControllerTelemetry()` in [Diagnostics](/sdk/docs/guides/diagnostics), which switches automatically.
+`createControllerTelemetry()` in [Diagnostics](/docs/guides/diagnostics), which switches automatically.
 
 ## Connected controllers
 
@@ -46,5 +46,5 @@ await hub.disconnectWebHID('hid-1', { forget: true }); // also revoke the browse
 
 ## Seats for local multiplayer games
 
-The [game contract](/sdk/docs/guides/games-and-testing) in `@gamepadly/sdk/game` adds seat management on top of
+The [game contract](/docs/guides/games-and-testing) in `@gamepadly/sdk/game` adds seat management on top of
 this: a host decides which controller sits in which seat, and the game reads `sdk.players.get(seat)`.

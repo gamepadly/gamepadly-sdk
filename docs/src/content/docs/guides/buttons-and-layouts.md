@@ -74,5 +74,5 @@ const hub = createGamepadly({
 The first rule whose `match` returns true is used. `buttons` maps SDK button names to raw button indices, `axes`
 maps sticks to raw axis indices, and `triggers` reads each analog trigger from a button value or an axis (signed
 `-1..1` axes are rescaled to `0..1`). The indices above are illustrative: log `navigator.getGamepads()` for your
-controller to find the real ones. The [compatibility matrix](/sdk/docs/compatibility) tracks which combinations have
+controller to find the real ones. The [compatibility matrix](/docs/compatibility) tracks which combinations have
 been verified.

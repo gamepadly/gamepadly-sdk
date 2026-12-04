@@ -5,7 +5,7 @@
   "license": "MIT",
   "type": "module",
   "author": "Gamepadly (https://gamepadly.com)",
-  "homepage": "https://gamepadly.com/sdk",
+  "homepage": "https://gamepadly.com/docs",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/gamepadly/gamepadly-sdk.git"

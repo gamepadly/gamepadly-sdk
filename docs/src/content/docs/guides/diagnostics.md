@@ -52,4 +52,4 @@ each one. `f.slots` lists them and `f.activeSlotId` is the one being shown. Call
 to pick one manually and `telemetry.resetActive()` to clear its measurements. Pass `brandFilter: 'sony'` to build
 a brand-specific tester.
 
-See the [diagnostics example](/sdk/docs/examples#controller-diagnostics) for a complete page.
+See the [diagnostics example](/docs/examples#controller-diagnostics) for a complete page.

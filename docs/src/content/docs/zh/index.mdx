@@ -7,10 +7,10 @@ hero:
   tagline: '@gamepadly/sdk 为 Canvas、Three.js、Phaser 或纯 HTML 游戏接入跨品牌手柄输入、PS5 自适应扳机、Switch Pro HD 震动、Xbox 脉冲扳机与触觉反馈。零运行时依赖，不需要安装任何伴侣软件。'
   actions:
     - text: 快速开始
-      link: /sdk/docs/zh/start/quick-start
+      link: /docs/zh/start/quick-start
       icon: right-arrow
     - text: 在线示例
-      link: /sdk/docs/zh/examples
+      link: /docs/zh/examples
       variant: minimal
     - text: GitHub
       link: https://github.com/gamepadly/gamepadly-sdk
@@ -51,7 +51,7 @@ if (actions.justPressed('fire')) p1.haptics.playPreset('recoil'); // 自动选�
     `@gamepadly/sdk/bridge` 把手柄输入转换成游戏原本监听的键盘和鼠标事件，不用改游戏主循环。
   </Card>
   <Card title="为 AI Agent 与自动化测试设计" icon="approve-check">
-    提供给编程 Agent 的单文件 [`llms.txt`](https://gamepadly.com/sdk/llms.txt)、可观测的触觉返回值，以及无需实体手柄的
+    提供给编程 Agent 的单文件 [`llms.txt`](https://gamepadly.com/docs/llms.txt)、可观测的触觉返回值，以及无需实体手柄的
     `createMockGameSDK()` 单元测试工具。
   </Card>
 </CardGrid>
@@ -65,4 +65,4 @@ if (actions.justPressed('fire')) p1.haptics.playPreset('recoil'); // 自动选�
 | **L2** | DualSense 四声道音频：手柄扬声器加左右音圈触觉 | 可选。Windows + USB，通过 `@gamepadly/sdk/link` |
 
 游戏始终能在 L0 运行，更高档位只是渐进增强，不会阻碍游玩。哪些组合已在实体硬件上验证，见
-[兼容性](/sdk/docs/zh/compatibility)。
+[兼容性](/docs/zh/compatibility)。

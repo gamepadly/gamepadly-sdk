@@ -55,9 +55,9 @@ Browsers start an `AudioContext` suspended, so call `ctx.resume()` from a click 
 | `'vcm'` | The DualSense voice coils, falling back to the haptic router |
 | `'quad'` | All four DualSense channels in sync (speaker plus voice coils) |
 
-The controller routes need [4-channel audio (L2)](/sdk/docs/guides/link). Without it they fall back as listed, so
+The controller routes need [4-channel audio (L2)](/docs/guides/link). Without it they fall back as listed, so
 one call works for every player. `loadSample` accepts a URL, an encoded `ArrayBuffer`, or raw PCM. To generate
-voice-coil textures procedurally, see `createTactileBuffer()` in the [API reference](/sdk/docs/api/readme).
+voice-coil textures procedurally, see `createTactileBuffer()` in the [API reference](/docs/api/readme).
 
 ## Microphone blow detection
 

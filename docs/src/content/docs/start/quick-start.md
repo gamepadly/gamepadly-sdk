@@ -7,7 +7,7 @@ sidebar:
 
 This page builds the input layer for a new game: movement, a fire button that works on controller, keyboard, and
 mouse, DualSense adaptive triggers, and haptics that fall back on every other controller. Already have a keyboard
-game? See [Retrofit a keyboard game](/sdk/docs/start/retrofit-keyboard-game) instead.
+game? See [Retrofit a keyboard game](/docs/start/retrofit-keyboard-game) instead.
 
 ## 1. Create the hub
 
@@ -37,7 +37,7 @@ const actions = p1.createActions({
 
 Each action lists every binding that should trigger it: controller buttons, triggers, stick directions, keyboard
 `event.code` values, and mouse buttons. `south` is the bottom face button on every controller (Xbox A, PlayStation
-Cross, Nintendo B). See [Buttons and layouts](/sdk/docs/guides/buttons-and-layouts).
+Cross, Nintendo B). See [Buttons and layouts](/docs/guides/buttons-and-layouts).
 
 ## 3. Read actions in your loop
 
@@ -94,6 +94,6 @@ resets it.
 
 ## Next steps
 
-- [Haptics](/sdk/docs/guides/haptics) and [Adaptive triggers](/sdk/docs/guides/adaptive-triggers) list every preset.
-- [Testing without hardware](/sdk/docs/guides/games-and-testing) shows how to unit-test this code in CI.
-- [Examples](/sdk/docs/examples) has complete single-file pages you can copy.
+- [Haptics](/docs/guides/haptics) and [Adaptive triggers](/docs/guides/adaptive-triggers) list every preset.
+- [Testing without hardware](/docs/guides/games-and-testing) shows how to unit-test this code in CI.
+- [Examples](/docs/examples) has complete single-file pages you can copy.

@@ -29,7 +29,7 @@ visit without a prompt, and `hub.disconnectWebHID(slotId, { forget: true })` rev
 ## L2: 4-channel DualSense audio (optional)
 
 On Windows with a USB DualSense, `@gamepadly/sdk/link` can drive the controller speaker and the left/right voice
-coils as audio channels. It is entirely optional. See [Optional Link (L2)](/sdk/docs/guides/link).
+coils as audio channels. It is entirely optional. See [Optional Link (L2)](/docs/guides/link).
 
 ## Asking what is available
 

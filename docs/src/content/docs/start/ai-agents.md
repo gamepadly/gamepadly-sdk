@@ -10,21 +10,20 @@ single-file guide written for them.
 
 ## Point the agent at llms.txt
 
-[`https://gamepadly.com/sdk/llms.txt`](https://gamepadly.com/sdk/llms.txt) covers installation, the subpath
+[`https://gamepadly.com/docs/llms.txt`](https://gamepadly.com/docs/llms.txt) covers installation, the subpath
 modules, button naming, four recipes, and the rules below in one page. A prompt that works well:
 
 ```text
-Read https://gamepadly.com/sdk/llms.txt and add cross-brand controller input, triggers, and haptics to this web
+Read https://gamepadly.com/docs/llms.txt and add cross-brand controller input, triggers, and haptics to this web
 game using @gamepadly/sdk (pure browser L0/L1 by default, no Gamepadly Link required). Keep keyboard and mouse
 working via createActions() or createKeyMouseBridge(), dispose cleanly on unmount, and add a hardware-free Vitest
 test with createMockGameSDK().
 ```
 
-These docs are also available as plain text for agents that prefer the full reference:
+For the full reference, these docs are also available as plain text:
 
-- [`/sdk/docs/llms.txt`](/sdk/docs/llms.txt): index of these docs
-- [`/sdk/docs/llms-full.txt`](/sdk/docs/llms-full.txt): every page in one file
-- [`/sdk/docs/llms-small.txt`](/sdk/docs/llms-small.txt): a condensed version
+- [`/docs/llms-full.txt`](/docs/llms-full.txt): every page in one file
+- [`/docs/llms-small.txt`](/docs/llms-small.txt): a condensed version
 
 ## Rules to keep in the prompt
 
@@ -38,5 +37,5 @@ These docs are also available as plain text for agents that prefer the full refe
 
 - **Observable results.** Haptic calls return which output actually played, so an agent can log and assert it.
 - **Tests without hardware.** `createMockGameSDK()` from `@gamepadly/sdk/game` gives the agent a fake controller it
-  can press in Vitest or Jest. See [Games and testing](/sdk/docs/guides/games-and-testing).
+  can press in Vitest or Jest. See [Games and testing](/docs/guides/games-and-testing).
 - **One file to read.** The browser bundle and `llms.txt` let an agent produce a single HTML file that runs as-is.

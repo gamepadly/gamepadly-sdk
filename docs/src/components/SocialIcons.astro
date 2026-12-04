@@ -1,0 +1,23 @@
+---
+import Default from '@astrojs/starlight/components/SocialIcons.astro';
+// A text link back to the main site, ahead of the GitHub / npm icons.
+const { lang } = Astro.locals.starlightRoute;
+const home = lang?.startsWith('zh') ? 'https://gamepadly.com/zh' : 'https://gamepadly.com/';
+---
+
+<a class="site-link" href={home}>gamepadly.com</a>
+<Default />
+
+<style>
+  .site-link {
+    color: var(--sl-color-gray-2);
+    font-size: 14px;
+    font-weight: 500;
+    text-decoration: none;
+    white-space: nowrap;
+    margin-inline-end: 0.5rem;
+  }
+  .site-link:hover {
+    color: var(--sl-color-accent);
+  }
+</style>

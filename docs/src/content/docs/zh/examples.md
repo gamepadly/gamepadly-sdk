@@ -13,7 +13,7 @@ description: 三个完整的 @gamepadly/sdk 单文件 HTML 示例，内置模拟
 
 试用每个触觉预设并调节左右声像，设置 DualSense 扳机效果与灯条颜色，查看每种手柄实际走的触觉通道。折叠面板里还有可选的 L2 四声道音频。
 
-- 在线：[gamepadly.com/sdk/examples/playground](https://gamepadly.com/sdk/examples/playground)
+- 在线：[gamepadly.com/docs/examples/playground](https://gamepadly.com/docs/examples/playground)
 - GitHub Pages：[gamepadly.github.io/gamepadly-sdk/examples/playground.html](https://gamepadly.github.io/gamepadly-sdk/examples/playground.html)
 - 源码：[`examples/playground.html`](https://github.com/gamepadly/gamepadly-sdk/blob/main/examples/playground.html)
 
@@ -23,7 +23,7 @@ description: 三个完整的 @gamepadly/sdk 单文件 HTML 示例，内置模拟
 
 一个只支持键盘的 Canvas 射击小游戏，可以在“仅键盘”和“手柄 + 触觉”之间切换。bridge 用约 15 行代码加上了摇杆移动、DualSense 扳机阻力和命中时的立体声触觉，没有改动游戏主循环。
 
-- 在线：[gamepadly.com/sdk/examples/bridge-arcade](https://gamepadly.com/sdk/examples/bridge-arcade)
+- 在线：[gamepadly.com/docs/examples/bridge-arcade](https://gamepadly.com/docs/examples/bridge-arcade)
 - GitHub Pages：[gamepadly.github.io/gamepadly-sdk/examples/bridge-arcade.html](https://gamepadly.github.io/gamepadly-sdk/examples/bridge-arcade.html)
 - 源码：[`examples/bridge-arcade.html`](https://github.com/gamepadly/gamepadly-sdk/blob/main/examples/bridge-arcade.html)
 
@@ -33,6 +33,6 @@ description: 三个完整的 @gamepadly/sdk 单文件 HTML 示例，内置模拟
 
 基于 `@gamepadly/sdk/diagnostics` 自建的手柄检测页：原始轴数值、360° 圆度轨迹、静置漂移、按键回弹，以及按已连接手柄品牌显示按键名的测试清单。
 
-- 在线：[gamepadly.com/sdk/examples/diagnostics](https://gamepadly.com/sdk/examples/diagnostics)
+- 在线：[gamepadly.com/docs/examples/diagnostics](https://gamepadly.com/docs/examples/diagnostics)
 - GitHub Pages：[gamepadly.github.io/gamepadly-sdk/examples/diagnostics.html](https://gamepadly.github.io/gamepadly-sdk/examples/diagnostics.html)
 - 源码：[`examples/diagnostics.html`](https://github.com/gamepadly/gamepadly-sdk/blob/main/examples/diagnostics.html)

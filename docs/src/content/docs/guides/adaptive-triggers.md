@@ -6,7 +6,7 @@ sidebar:
 ---
 
 DualSense triggers can resist, click, or vibrate as the player pulls them. They need the
-[L1 WebHID connection](/sdk/docs/start/tiers#l1-webhid-one-click-desktop-chrome--edge). On other controllers these
+[L1 WebHID connection](/docs/start/tiers#l1-webhid-one-click-desktop-chrome--edge). On other controllers these
 calls do nothing, so you can call them unconditionally.
 
 ## Presets

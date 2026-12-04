@@ -172,11 +172,11 @@ browserAudioBtn.addEventListener('click', async () => {
 
 ## Links
 
-- Docs (guides + API reference): https://gamepadly.com/sdk/docs
-- Docs as plain text for agents: https://gamepadly.com/sdk/docs/llms.txt (index), https://gamepadly.com/sdk/docs/llms-full.txt (everything)
-- Live examples (zero-bundler HTML): https://gamepadly.com/sdk/docs/examples
+- Docs (guides + API reference): https://gamepadly.com/docs
+- Docs as plain text for agents: https://gamepadly.com/docs/llms-full.txt (every page), https://gamepadly.com/docs/llms-small.txt (condensed)
+- Live examples (zero-bundler HTML): https://gamepadly.com/docs/examples
 - Same examples as plain static files on GitHub Pages (single HTML, no build): https://gamepadly.github.io/gamepadly-sdk/examples/
-- AI agent guide (canonical): https://gamepadly.com/sdk/llms.txt
+- AI agent guide (canonical): https://gamepadly.com/docs/llms.txt
 - Compatibility matrix: https://github.com/gamepadly/gamepadly-sdk/blob/main/COMPATIBILITY.md
 - Optional open-source companion (MIT, forkable): https://github.com/gamepadly/gamepadly-link
 - Third-party origin L2 consent test sandbox: https://gamepadly.github.io/gamepadly-sdk/examples/playground.html

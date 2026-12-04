@@ -42,7 +42,7 @@ Load the browser bundle from a CDN inside a module script:
 ```
 
 Pin the version in the URL so a future release cannot change your page. Every
-[live example](/sdk/docs/examples) is one HTML file written this way.
+[live example](/docs/examples) is one HTML file written this way.
 
 ## Browser requirements
 
@@ -52,4 +52,4 @@ Pin the version in the URL so a future release cannot change your page. Every
 - **Input arrives after a button press.** Browsers hide connected controllers until the player presses a button
   on the page. Show a "press any button" hint until `p1.input.getState().connected` is true.
 
-See [Compatibility](/sdk/docs/compatibility) for the browser and operating system matrix.
+See [Compatibility](/docs/compatibility) for the browser and operating system matrix.

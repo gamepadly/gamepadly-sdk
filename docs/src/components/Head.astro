@@ -1,8 +1,27 @@
 ---
 import Default from '@astrojs/starlight/components/Head.astro';
-// Untranslated pages render English content under /zh/. Keep them usable but out of search indexes.
-const { isFallback } = Astro.locals.starlightRoute;
+const { id, isFallback, lang, entry } = Astro.locals.starlightRoute;
+const isZh = lang?.startsWith('zh');
+// The docs home describes the package itself (structured data for search results).
+const jsonLd =
+  id === '' || id === 'zh'
+    ? {
+        '@context': 'https://schema.org',
+        '@type': 'SoftwareApplication',
+        name: '@gamepadly/sdk',
+        url: new URL(Astro.url.pathname.replace(/\/$/, ''), Astro.site).href,
+        inLanguage: isZh ? 'zh-CN' : 'en-US',
+        applicationCategory: 'DeveloperApplication',
+        operatingSystem: 'Windows, macOS, Linux, Web',
+        license: 'https://opensource.org/licenses/MIT',
+        offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+        publisher: { '@type': 'Organization', name: 'Gamepadly', url: 'https://gamepadly.com' },
+        description: entry.data.description,
+      }
+    : undefined;
 ---
 
 <Default />
+{/* Untranslated pages render English content under /zh/. Keep them usable but out of search indexes. */}
 {isFallback && <meta name="robots" content="noindex, follow" />}
+{jsonLd && <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />}

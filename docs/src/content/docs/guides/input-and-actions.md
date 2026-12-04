@@ -29,7 +29,7 @@ Bindings can be:
 
 | Binding | Examples |
 | :--- | :--- |
-| Button names | `'south'`, `'east'`, `'l1'`, `'r3'`, `'up'`, `'start'` (see [Buttons and layouts](/sdk/docs/guides/buttons-and-layouts)) |
+| Button names | `'south'`, `'east'`, `'l1'`, `'r3'`, `'up'`, `'start'` (see [Buttons and layouts](/docs/guides/buttons-and-layouts)) |
 | Analog triggers | `'l2'`, `'r2'` (pressed above `analogThreshold`, default `0.45`) |
 | Stick directions | `'lx+'`, `'lx-'`, `'ly+'`, `'ly-'`, `'rx+'`, `'rx-'`, `'ry+'`, `'ry-'` |
 | Keyboard | Any `KeyboardEvent.code`: `'Space'`, `'KeyW'`, `'ArrowLeft'` |
@@ -76,4 +76,4 @@ const x = p1.input.applyDeadzone(s.lx, 0.12);
 ## Several players
 
 `hub.player(1)` is P2, `hub.player(2)` P3, and so on. Each handle has its own `input`, `haptics`, `triggers`, and
-`createActions()`. See [Multiple players](/sdk/docs/guides/multiplayer).
+`createActions()`. See [Multiple players](/docs/guides/multiplayer).

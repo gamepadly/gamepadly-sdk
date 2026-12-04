@@ -11,7 +11,7 @@ import starlightTypeDoc, { typeDocSidebarGroup } from 'starlight-typedoc';
 /** The SDK package root (this site lives in its docs/ folder). */
 const SDK = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');
 const SITE = 'https://gamepadly.com';
-const BASE = '/sdk/docs';
+const BASE = '/docs';
 
 /** Chinese pages that exist as real translations; other /zh/ URLs are English fallbacks kept out of the sitemap. */
 function translatedZhPaths() {
@@ -32,7 +32,7 @@ function translatedZhPaths() {
 }
 const zhPages = translatedZhPaths();
 
-// Served at https://gamepadly.com/sdk/docs: the gamepadly.com build copies dist/ under /sdk/docs, where
+// Served at https://gamepadly.com/docs: the gamepadly.com build copies dist/ under /docs, where
 // Cloudflare's `drop-trailing-slash` html_handling serves `x/index.html` at `/x`.
 export default defineConfig({
   site: SITE,
@@ -72,6 +72,7 @@ export default defineConfig({
       components: {
         Head: './src/components/Head.astro',
         SiteTitle: './src/components/SiteTitle.astro',
+        SocialIcons: './src/components/SocialIcons.astro',
         ThemeProvider: './src/components/ThemeProvider.astro',
         ThemeSelect: './src/components/ThemeSelect.astro',
       },

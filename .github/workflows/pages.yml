@@ -38,15 +38,15 @@ jobs:
           cp llms.txt _site/llms.txt
           touch _site/.nojekyll
           # Root, the examples folder, and pre-rename URLs forward (GitHub Pages has no server redirects).
-          # The examples index lives in the docs site: https://gamepadly.com/sdk/docs/examples
+          # The examples index lives in the docs site: https://gamepadly.com/docs/examples
           redirect() {
             printf '<!doctype html><meta charset="utf-8"><title>@gamepadly/sdk examples</title><link rel="canonical" href="%s"><meta http-equiv="refresh" content="0; url=%s"><a href="%s">@gamepadly/sdk examples</a>\n' "$3" "$2" "$2" > "_site/$1"
           }
-          redirect index.html https://gamepadly.com/sdk/docs/examples https://gamepadly.com/sdk/docs/examples
-          redirect examples/index.html https://gamepadly.com/sdk/docs/examples https://gamepadly.com/sdk/docs/examples
-          redirect playground.html ./examples/playground.html https://gamepadly.com/sdk/examples/playground
-          redirect bridge-arcade-demo.html ./examples/bridge-arcade.html https://gamepadly.com/sdk/examples/bridge-arcade
-          redirect diagnostics-demo.html ./examples/diagnostics.html https://gamepadly.com/sdk/examples/diagnostics
+          redirect index.html https://gamepadly.com/docs/examples https://gamepadly.com/docs/examples
+          redirect examples/index.html https://gamepadly.com/docs/examples https://gamepadly.com/docs/examples
+          redirect playground.html ./examples/playground.html https://gamepadly.com/docs/examples/playground
+          redirect bridge-arcade-demo.html ./examples/bridge-arcade.html https://gamepadly.com/docs/examples/bridge-arcade
+          redirect diagnostics-demo.html ./examples/diagnostics.html https://gamepadly.com/docs/examples/diagnostics
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
