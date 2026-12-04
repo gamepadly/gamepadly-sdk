@@ -30,7 +30,8 @@
   --sl-color-hairline-light: var(--gp-border);
   --sl-color-hairline-shade: var(--gp-border);
 
-  --sl-nav-height: 4.25rem;
+  /* Same navbar height as gamepadly.com: a 46px row, 12px padding, 1px border (67px on phones). */
+  --sl-nav-height: 71px;
   --sl-content-width: 46rem;
   --sl-text-h1: 2rem;
   --sl-text-h2: 1.5rem;
@@ -45,6 +46,13 @@
   :root,
   :root[data-theme='light'] {
     --sl-content-width: 52rem;
+  }
+}
+
+@media (max-width: 47.999rem) {
+  :root,
+  :root[data-theme='light'] {
+    --sl-nav-height: 67px;
   }
 }
 
@@ -175,11 +183,17 @@ starlight-tabs [role='tab'][aria-selected='true'] {
   color: var(--gp-ink);
 }
 
-.social-icons a {
-  color: var(--gp-muted);
+/* Header right side in the main site's order and spacing: language picker, then the icon links, with no
+   divider. The icon links are styled in SocialIcons.astro. */
+header.header .right-group {
+  gap: 0.5rem;
 }
-.social-icons a:hover {
-  color: var(--gp-ink);
+header.header .social-icons {
+  order: 1;
+  gap: 0.25rem;
+}
+header.header .social-icons::after {
+  content: none;
 }
 
 /* Use Apple system blue for keyboard focus rings instead of browser default amber/yellow. */

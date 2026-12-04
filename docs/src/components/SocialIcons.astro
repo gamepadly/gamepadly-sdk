@@ -1,22 +1,30 @@
 ---
+// Header icon links, styled like the main site's GitHub button: an 18px glyph in a 32px round hover target.
+// GitHub uses its official mark, the same glyph gamepadly.com shows.
 import config from 'virtual:starlight/user-config';
 import { Icon } from '@astrojs/starlight/components';
 import { externalLinkAttributes } from '../utils/external-links.mjs';
 ---
 
 {(config.social ?? []).map(({ label, href, icon }) => (
-  <a href={href} {...{ rel: 'me', ...externalLinkAttributes(href, 'me') }} class="sl-flex">
-    <span class="sr-only">{label}</span>
-    <Icon name={icon} />
+  <a href={href} {...{ rel: 'me', ...externalLinkAttributes(href, 'me') }} class="gp-icon-link" aria-label={label} title={label}>
+    <Icon name={icon} size="18px" />
   </a>
 ))}
 
 <style>
-  @layer starlight.core {
-    a {
-      color: var(--sl-color-text-accent);
-      padding: 0.5em;
-      margin: -0.5em;
-    }
+  .gp-icon-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 999px;
+    color: #6e6e73;
+    transition: background-color 0.15s, color 0.15s;
+  }
+  .gp-icon-link:hover {
+    background: #f2f2f7;
+    color: #1c1c1e;
   }
 </style>

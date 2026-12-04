@@ -13,7 +13,14 @@ const [primary, secondary, github] = HOME_ACTIONS[Astro.props.lang];
 <div class="gp-actions not-content">
   <LinkButton href={primary.href} icon="right-arrow">{primary.text}</LinkButton>
   <LinkButton href={secondary.href} variant="secondary">{secondary.text}</LinkButton>
-  <LinkButton href={github.href} variant="minimal" icon="github" target="_blank" rel="noopener noreferrer">
+  <LinkButton
+    href={github.href}
+    variant="secondary"
+    icon="github"
+    iconPlacement="start"
+    target="_blank"
+    rel="noopener noreferrer"
+  >
     {github.text}
   </LinkButton>
 </div>
@@ -25,5 +32,10 @@ const [primary, secondary, github] = HOME_ACTIONS[Astro.props.lang];
     align-items: center;
     gap: 0.75rem 1rem;
     margin-top: 1.5rem;
+  }
+  /* Starlight draws button icons at 1.5rem; match the GitHub mark to the label like the header icon. */
+  .gp-actions :global(.sl-link-button svg) {
+    width: 18px;
+    height: 18px;
   }
 </style>
