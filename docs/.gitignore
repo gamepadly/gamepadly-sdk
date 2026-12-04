@@ -5,3 +5,5 @@ dist/
 src/content/docs/api/
 src/content/docs/compatibility.md
 src/content/docs/changelog.md
+src/data/bundle-size.json
+.snippets/

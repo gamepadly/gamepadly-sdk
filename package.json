@@ -91,6 +91,7 @@
     "test": "vitest run",
     "docs:dev": "pnpm --dir docs dev",
     "docs:build": "pnpm --dir docs build",
+    "docs:check": "node docs/scripts/check-snippets.mjs",
     "prepublishOnly": "pnpm typecheck && pnpm test && pnpm build"
   },
   "engines": {

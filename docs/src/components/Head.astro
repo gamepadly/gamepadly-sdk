@@ -1,4 +1,7 @@
 ---
+import { FAQ, faqText } from '../data/faq';
+import sizes from '../data/bundle-size.json';
+
 const SITE = 'https://gamepadly.com';
 const OG_IMAGE_URL = `${SITE}/og/gamepadly-og-1200x630.png`;
 // Resolved statically by Vite/Astro at build time (safe inside bundled SSR chunks).
@@ -72,8 +75,8 @@ for (const item of head) {
   }
   if (isHome && item.tag === 'meta' && nextAttrs.property === 'og:title') {
     nextAttrs.content = isZh
-      ? '@gamepadly/sdk — 网页手柄与触觉开发套件'
-      : '@gamepadly/sdk — Web Controller & Haptics SDK';
+      ? '一句提示词，让网页游戏支持手柄 · @gamepadly/sdk'
+      : 'Controller support for web games, in one prompt · @gamepadly/sdk';
   }
   if (
     customDescription &&
@@ -90,6 +93,15 @@ if (is404) {
   transformedHead.push({ tag: 'meta', attrs: { name: 'robots', content: 'noindex' } });
 } else if (isFallback) {
   transformedHead.push({ tag: 'meta', attrs: { name: 'robots', content: 'noindex, follow' } });
+}
+
+if (!is404 && !isFallback) {
+  // The same page as Markdown, for coding agents and AI search (see pages/[...slug].md.ts).
+  const mdPath = rel === '' ? '/sdk/index.md' : `/sdk/${rel}.md`;
+  transformedHead.push({
+    tag: 'link',
+    attrs: { rel: 'alternate', type: 'text/markdown', href: mdPath, title: 'Markdown' },
+  });
 }
 
 if (!is404) {
@@ -109,25 +121,40 @@ if (!is404) {
   );
 }
 
-const softwareJsonLd = isHome
-  ? {
-      '@context': 'https://schema.org',
-      '@type': 'SoftwareApplication',
-      name: '@gamepadly/sdk',
-      url: isZh ? `${SITE}/sdk/zh` : `${SITE}/sdk`,
-      inLanguage: isZh ? 'zh-CN' : 'en-US',
-      applicationCategory: 'DeveloperApplication',
-      operatingSystem: 'Windows, macOS, Linux, Web',
-      license: 'https://opensource.org/licenses/MIT',
-      offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
-      description: entry.data.description,
-    }
-  : null;
+const homeUrl = isZh ? `${SITE}/sdk/zh` : `${SITE}/sdk`;
+const jsonLd = isHome
+  ? [
+      {
+        '@context': 'https://schema.org',
+        '@type': 'SoftwareSourceCode',
+        name: '@gamepadly/sdk',
+        description: entry.data.description,
+        url: homeUrl,
+        inLanguage: isZh ? 'zh-CN' : 'en-US',
+        codeRepository: 'https://github.com/gamepadly/gamepadly-sdk',
+        programmingLanguage: ['TypeScript', 'JavaScript'],
+        runtimePlatform: 'Web browser',
+        license: 'https://opensource.org/licenses/MIT',
+        version: sizes.version,
+        author: { '@type': 'Organization', name: 'Gamepadly', url: SITE },
+      },
+      {
+        '@context': 'https://schema.org',
+        '@type': 'FAQPage',
+        inLanguage: isZh ? 'zh-CN' : 'en-US',
+        mainEntity: FAQ[isZh ? 'zh' : 'en'].map(({ q, a }) => ({
+          '@type': 'Question',
+          name: q,
+          acceptedAnswer: { '@type': 'Answer', text: faqText(a) },
+        })),
+      },
+    ]
+  : [];
 ---
 
 {transformedHead.map(({ tag: Tag, attrs, content }) => (
   <Tag {...attrs} set:html={content} />
 ))}
-{softwareJsonLd && (
-  <script type="application/ld+json" set:html={JSON.stringify(softwareJsonLd).replace(/</g, '\\u003c')} />
-)}
+{jsonLd.map((data) => (
+  <script type="application/ld+json" set:html={JSON.stringify(data).replace(/</g, '\\u003c')} />
+))}

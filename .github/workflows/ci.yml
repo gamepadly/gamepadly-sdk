@@ -31,6 +31,9 @@ jobs:
       - name: Test
         run: pnpm test
 
+      - name: Check docs code blocks
+        run: pnpm docs:check
+
       - name: Build
         run: pnpm build
 

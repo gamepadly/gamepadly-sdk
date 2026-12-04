@@ -1,66 +1,152 @@
 ---
-title: 网页手柄与触觉 SDK
-description: 为任意网页游戏接入跨品牌手柄输入、自适应扳机、HD 震动与触觉反馈。零运行时依赖，默认纯浏览器运行。
+title: 一句提示词，让网页游戏支持手柄
+description: '@gamepadly/sdk 是一个开源 JavaScript 库，为网页游戏加上 Xbox、PlayStation、Switch 手柄支持、触觉反馈和 DualSense 自适应扳机。给编程 Agent 一句提示词，或者自己写十来行代码。'
+template: splash
+hero:
+  title: 一句提示词，<br />让网页游戏支持手柄
+  tagline: '<code>@gamepadly/sdk</code> 是一个开源 JavaScript 库，为网页游戏加上 Xbox、PlayStation 和 Switch 手柄支持，并带有触觉反馈和 DualSense 自适应扳机。把一句提示词交给编程 Agent，或者自己写十来行代码。'
+  actions:
+    - text: 5 分钟接入手柄
+      link: /sdk/zh/start/add-controller
+      icon: right-arrow
+    - text: 配合 AI Agent 使用
+      link: /sdk/zh/start/ai-agents
+      variant: secondary
+    - text: GitHub
+      link: https://github.com/gamepadly/gamepadly-sdk
+      icon: github
+      variant: minimal
 ---
 
-import { Card, CardGrid } from '@astrojs/starlight/components';
+import { Card, CardGrid, TabItem, Tabs } from '@astrojs/starlight/components';
+import BundleSize from '../../../components/landing/BundleSize.astro';
+import ExampleGallery from '../../../components/landing/ExampleGallery.astro';
+import Faq from '../../../components/landing/Faq.astro';
 
-`@gamepadly/sdk` 为 Canvas、Three.js、Phaser 或纯 HTML 游戏接入跨品牌手柄输入与触觉反馈。
-零运行时依赖，不需要安装伴侣软件。
+## 把这句话粘贴给你的编程 Agent
 
-[快速开始](/sdk/zh/start/quick-start) · [在线示例](/sdk/zh/examples)
-
-## 安装
-
-```bash frame="none"
-npm install @gamepadly/sdk
+```text frame="none"
+Read https://gamepadly.com/sdk/llms.txt, then add controller support to this game with @gamepadly/sdk. Keep keyboard and mouse working, add haptics to the main game events, and write a test that runs without a controller.
 ```
 
-## 示例
+也可以用中文：
+
+```text frame="none"
+阅读 https://gamepadly.com/sdk/llms.txt，然后用 @gamepadly/sdk 给这个游戏加上手柄支持。保持键盘和鼠标照常可用，给主要的游戏事件加上触觉反馈，并写一个不接手柄也能运行的测试。
+```
+
+Claude Code、Cursor、Codex、GitHub Copilot 等能读取网址的 Agent 都可以用。
+[`llms.txt`](/sdk/llms.txt) 是专门写给 Agent 的一页说明：什么情况用哪个 API、可以直接复制的代码、
+要避开的坑，以及测试模板。[更多提示词](/sdk/zh/start/ai-agents)。
+
+## 或者自己动手
+
+<Tabs>
+  <TabItem label="已有的键盘游戏">
+
+桥接模块替玩家按下游戏本来就在监听的按键，游戏代码不用改。
+
+```ts
+import { createGamepadly } from '@gamepadly/sdk';
+import { createKeyMouseBridge } from '@gamepadly/sdk/bridge';
+
+const hub = createGamepadly();
+const bridge = createKeyMouseBridge({ player: hub, profile: 'platformer', keyTarget: document });
+bridge.start(); // 十字键和左摇杆 → 方向键，A / 叉键 → 空格……
+
+// 再让游戏里发生的事情可以被感觉到：
+bridge.triggerHaptic('heavy_impact', { pan: -0.5 });
+```
+
+[完整步骤 →](/sdk/zh/start/add-controller)
+
+  </TabItem>
+  <TabItem label="新游戏">
+
+把每个动作同时绑定到手柄、键盘和鼠标。
 
 ```ts
 import { createGamepadly } from '@gamepadly/sdk';
 
 const hub = createGamepadly();
 const p1 = hub.player(0);
-
 const actions = p1.createActions({
   actions: { jump: ['south', 'Space'], fire: ['r2', 'MouseLeft'] },
+  axes: { moveX: { stick: 'lx', negativeKeys: ['KeyA'], positiveKeys: ['KeyD'] } },
 });
-// 每一帧：
+
+// 在游戏循环里：
 actions.update(p1.input.getState(), performance.now());
-if (actions.justPressed('fire')) p1.haptics.playPreset('recoil'); // 自动选用当前手柄最好的触觉通道
+if (actions.justPressed('fire')) p1.haptics.playPreset('recoil');
 ```
 
-## 功能
+[开发新游戏 →](/sdk/zh/start/quick-start)
+
+  </TabItem>
+  <TabItem label="单个 HTML 文件">
+
+不需要构建步骤，直接从 CDN 加载。
+
+```html
+<script type="module">
+  import { createGamepadly, createKeyMouseBridge } from 'https://esm.sh/@gamepadly/sdk@0.6.0/browser';
+
+  const hub = createGamepadly();
+  createKeyMouseBridge({ player: hub, profile: 'arcade-4way', keyTarget: document }).start();
+</script>
+```
+
+[安装方式 →](/sdk/zh/start/installation)
+
+  </TabItem>
+</Tabs>
+
+## 每只手柄都用上最合适的马达
+
+调用一次 `p1.haptics.playPreset('recoil')`，SDK 会用这只手柄最好的输出来播放，并返回实际用了哪一路，
+方便你记日志或在测试里断言：
+
+| 手柄 | 玩家感受到的 | 返回值 |
+| :--- | :--- | :--- |
+| DualSense，启用可选的四声道音频（Windows，USB） | 音圈马达触觉，带左右声像 | `'4ch_vcm'` |
+| Switch Pro 手柄，点一下即可连接（WebHID） | HD 震动 | `'hd_rumble'` |
+| Xbox Series 手柄，Chrome 或 Edge | 扳机马达和震动 | `'impulse_triggers'` |
+| DualSense 和其他手柄 | 双马达震动 | `'dual_rumble'` |
+| 没有手柄 | 没有震动，游戏照常运行 | `'none'` |
+
+想亲手感受区别？把手柄接到基于这个 SDK 的[在线手柄测试](https://gamepadly.com/zh)上试试。
+
+## 你能得到什么
 
 <CardGrid>
-  <Card title="一套 API 支持所有手柄" icon="puzzle">
-    Xbox、PlayStation、Switch Pro 与通用手柄共用同一套输入模型：按位置命名按键（`south` 在不同手柄上分别是
-    A、Cross、B），摇杆读数为 0% 死区原始值，最多支持 4 名玩家。
+  <Card title="所有手柄，一套 API" icon="puzzle">
+    Xbox、PlayStation、Switch Pro 和通用手柄用同一种方式读取。按键按位置命名：`south` 在 Xbox 上是
+    A，在 PlayStation 上是叉键，在 Nintendo 上是 B。最多四名玩家。
   </Card>
-  <Card title="无需插件的硬件特性" icon="rocket">
-    点一次授权即可通过 WebHID 启用 DualSense 10 段自适应扳机、陀螺仪、触控板与灯条，以及 Switch Pro HD
-    震动。其他手柄的触觉效果会自动降级。
+  <Card title="浏览器里的主机特性" icon="rocket">
+    在桌面版 Chrome 或 Edge 里授权一次，就能用上 DualSense 自适应扳机、陀螺仪、触摸板和灯条，以及
+    Switch Pro 的 HD 震动。其他手柄会自动降级。
   </Card>
-  <Card title="改造键盘游戏" icon="setting">
-    `@gamepadly/sdk/bridge` 把手柄输入转换成游戏原本监听的键盘和鼠标事件，不用改游戏主循环。
+  <Card title="不接手柄也能测试" icon="approve-check">
+    一个用代码按键的模拟手柄。测试在纯 Node 下用 Vitest 或 Jest 运行，编程 Agent 和 CI 都能检查手柄支持。
   </Card>
-  <Card title="为 AI Agent 与自动化测试设计" icon="approve-check">
-    提供给编程 Agent 的单文件 [`llms.txt`](https://gamepadly.com/sdk/llms.txt)、可观测的触觉返回值，以及无需实体手柄的
-    `createMockGameSDK()` 单元测试工具。
+  <Card title="轻量且安全" icon="setting">
+    核心 gzip 后 <BundleSize entry="core" />，零依赖，MIT 许可。页面关闭时自动复位震动和扳机，SDK 从不改写手柄固件。
   </Card>
 </CardGrid>
 
-## 三档硬件能力
+## 浏览器和手柄支持
 
-| 档位 | 能力 | 条件 |
-| :--- | :--- | :--- |
-| **L0** | Gamepad API 输入、双马达震动、Xbox 脉冲扳机（Chrome / Edge） | 无，不弹任何授权 |
-| **L1** | DualSense 自适应扳机、陀螺仪、触控板、灯条；Switch Pro HD 震动与陀螺仪 | 桌面版 Chrome / Edge 中点一次 WebHID 授权 |
-| **L2** | DualSense 四声道音频：手柄扬声器加左右音圈触觉 | 可选。Windows + USB，通过 `@gamepadly/sdk/link` |
+手柄输入和震动适用于所有通过 Gamepad API 暴露手柄的现代浏览器，无需授权。自适应扳机、陀螺仪、触摸板和
+HD 震动需要 WebHID，桌面版 Chrome 和 Edge 支持。目前已在真机上验证：**Windows 上的 Chrome 和 Edge**。
+其他平台已实现、尚未验证，[兼容性矩阵](/sdk/compatibility)记录了每种组合。
 
-游戏始终能在 L0 运行，更高档位只是渐进增强，不会阻碍游玩。哪些组合已在实体硬件上验证，见
-[兼容性](/sdk/zh/compatibility)。
+## 示例
 
-与 [Gamepadly 在线手柄测试](https://gamepadly.com/zh)、[手柄网页小游戏](https://gamepadly.com/zh/mini-games) 和可选伴侣 [Gamepadly Link](https://gamepadly.com/zh/link) 共用同一套开源硬件底层。
+每个示例都是一个 HTML 文件，可以直接打开、阅读和复制。每个示例都有模拟模式，没有手柄也能试。
+
+<ExampleGallery lang="zh" />
+
+## 常见问题
+
+<Faq lang="zh" />

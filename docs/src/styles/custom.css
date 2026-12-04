@@ -204,3 +204,15 @@ starlight-tabs [role='tab'][aria-selected='true'] {
     padding: 1rem;
   }
 }
+
+/* Landing hero has no image: use the full width instead of Starlight's 7fr / 4fr split, and keep the
+   headline's lines even so it never leaves one word alone. */
+.hero:not(:has(img)) {
+  grid-template-columns: 100%;
+}
+.hero:not(:has(img)) .copy > * {
+  max-width: 44rem;
+}
+.hero h1 {
+  text-wrap: balance;
+}

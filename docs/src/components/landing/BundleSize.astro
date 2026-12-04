@@ -1,0 +1,12 @@
+---
+// Renders a measured size (see scripts/measure-bundle-size.mjs), e.g. <BundleSize entry="core" /> → "16.2 KB".
+import sizes from '../../data/bundle-size.json';
+
+interface Props {
+  entry: 'core' | 'bridge' | 'game' | 'loop' | 'audio' | 'mic' | 'diagnostics' | 'link' | 'browser';
+  kind?: 'gzipKB' | 'minKB';
+}
+const { entry, kind = 'gzipKB' } = Astro.props;
+---
+
+{`${sizes[entry][kind]} KB`}

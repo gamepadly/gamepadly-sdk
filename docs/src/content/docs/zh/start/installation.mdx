@@ -1,0 +1,60 @@
+---
+title: 安装
+description: 通过 npm 安装 @gamepadly/sdk，或在单个 HTML 文件里从 CDN 加载，不需要构建。零运行时依赖，ESM 加 TypeScript 类型，每个入口都有实测体积。
+sidebar:
+  order: 4
+---
+
+import BundleSize from '../../../../components/landing/BundleSize.astro';
+
+## npm
+
+```bash
+npm install @gamepadly/sdk
+# 或：pnpm add @gamepadly/sdk / yarn add @gamepadly/sdk / bun add @gamepadly/sdk
+```
+
+这个包只提供 ESM，自带 TypeScript 类型，**零运行时依赖**。每个功能是一个独立入口，打包结果只包含你导入的部分。
+下表是每个导入给压缩并 gzip 后的包增加的体积，每次构建文档时从源码实测：
+
+| 导入 | 用途 | 体积（gzip） |
+| :--- | :--- | ---: |
+| `@gamepadly/sdk` | 核心 hub：玩家、输入、动作映射、触觉、扳机、灯条、体感、触摸板 | <BundleSize entry="core" /> |
+| `@gamepadly/sdk/bridge` | 用手柄操作已有的键盘鼠标游戏（体积包含 hub） | <BundleSize entry="bridge" /> |
+| `@gamepadly/sdk/game` | 测试用的模拟手柄、可移植的游戏契约和参考宿主 | <BundleSize entry="game" /> |
+| `@gamepadly/sdk/loop` | 固定步长游戏循环、适配 DPR 的 canvas 舞台和资源释放工具 | <BundleSize entry="loop" /> |
+| `@gamepadly/sdk/diagnostics` | 自己做手柄检测页（圆度、漂移、回弹） | <BundleSize entry="diagnostics" /> |
+| `@gamepadly/sdk/audio` | 在任意 `AudioContext` 上播放和路由音频采样 | <BundleSize entry="audio" /> |
+| `@gamepadly/sdk/mic` | 麦克风吹气检测和音量测量 | <BundleSize entry="mic" /> |
+| `@gamepadly/sdk/link` | 可选的 DualSense 扬声器和四声道音频 | <BundleSize entry="link" /> |
+| `@gamepadly/sdk/browser` | 以上全部打成一个 ESM 文件，供 CDN 使用 | <BundleSize entry="browser" /> |
+
+## 单个 HTML 文件，不需要构建
+
+在模块脚本里从 CDN 加载浏览器版：
+
+```html
+<script type="module">
+  import { createGamepadly, createKeyMouseBridge } from 'https://esm.sh/@gamepadly/sdk@0.6.0/browser';
+
+  const hub = createGamepadly();
+  // ...
+</script>
+```
+
+在网址里固定版本号，以后发布新版本也不会改变你的页面。所有[示例](/sdk/zh/examples)都是这样写的单个 HTML 文件。
+
+## 服务端渲染
+
+在服务端（Next.js、Nuxt、Astro、SvelteKit）导入 SDK 并调用 `createGamepadly()` 是安全的：它会报告没有手柄，什么也不做。
+手柄只会出现在浏览器里，所以要在客户端代码里创建 hub，比如 React 的 `useEffect`。
+
+## 浏览器要求
+
+- **安全上下文。** Gamepad API 和 WebHID 只能在 HTTPS 或 `localhost` 下使用。
+- **先按一下按键。** 玩家在页面上按下手柄按键之前，浏览器会隐藏已连接的手柄。在
+  `p1.input.getState().connected` 变为 true 之前，显示“按任意键”之类的提示。
+- **WebHID 需要点击。** `hub.connectWebHID()` 会打开浏览器的设备选择框，所以要在点击事件里调用，不能在页面加载时调用。
+  WebHID 在桌面版 Chrome 和 Edge 中可用。
+
+哪些浏览器、系统和手柄已经验证过，见[兼容性](/sdk/compatibility)。
