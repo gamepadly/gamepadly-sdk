@@ -166,7 +166,7 @@ browserAudioBtn.addEventListener('click', async () => {
 ## Links
 
 - SDK overview & docs: https://gamepadly.com/sdk
-- Live demos (zero-bundler HTML): https://gamepadly.com/sdk/demos/
+- Live demos (zero-bundler HTML): https://gamepadly.com/sdk/demos
 - AI agent guide (canonical): https://gamepadly.com/sdk/llms.txt
 - Compatibility matrix: https://github.com/gamepadly/gamepadly-sdk/blob/main/COMPATIBILITY.md
 - Optional open-source companion (MIT, forkable): https://github.com/gamepadly/gamepadly-link
