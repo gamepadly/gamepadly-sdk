@@ -1,0 +1,47 @@
+---
+// Starlight's sidebar (same parts, same order) with one link back to gamepadly.com under the page list,
+// above the mobile menu's icons and language picker. The logo links to the docs home instead.
+import MobileMenuFooter from 'virtual:starlight/components/MobileMenuFooter';
+import SidebarPersister from '@astrojs/starlight/components/SidebarPersister.astro';
+import SidebarSublist from '@astrojs/starlight/components/SidebarSublist.astro';
+
+const { sidebar } = Astro.locals.starlightRoute;
+const isZh = Astro.locals.starlightRoute.lang?.startsWith('zh');
+const href = isZh ? 'https://gamepadly.com/zh' : 'https://gamepadly.com';
+const label = isZh ? '返回 Gamepadly 主站' : 'Back to gamepadly.com';
+---
+
+<SidebarPersister><SidebarSublist sublist={sidebar} /></SidebarPersister>
+
+<div class="gp-home-link">
+  <a href={href}>
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M19 12H5" /><path d="m12 19-7-7 7-7" />
+    </svg>
+    {label}
+  </a>
+</div>
+
+<div class="md:sl-hidden"><MobileMenuFooter /></div>
+
+<style>
+  .gp-home-link {
+    margin-top: 1.25rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--gp-border);
+  }
+  .gp-home-link a {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.375rem 0.5rem;
+    border-radius: 8px;
+    color: var(--gp-muted);
+    font-size: var(--sl-text-sm);
+    text-decoration: none;
+  }
+  .gp-home-link a:hover {
+    background: var(--gp-subtle);
+    color: var(--gp-ink);
+  }
+</style>

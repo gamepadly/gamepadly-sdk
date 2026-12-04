@@ -131,7 +131,8 @@ import Default from '@astrojs/starlight/components/Search.astro';
       min-height: 0;
       max-height: min(36rem, calc(100% - 10rem));
       border: 1px solid var(--gp-border);
-      border-radius: 20px;
+      /* Concentric with the pill field: its 22px radius + the 12px gap around it + this 1px border. */
+      border-radius: calc(1.375rem + 0.75rem + 1px);
       box-shadow: 0 24px 64px -16px rgba(0, 0, 0, 0.18), 0 4px 12px rgba(0, 0, 0, 0.04);
     }
   }
@@ -160,11 +161,14 @@ import Default from '@astrojs/starlight/components/Search.astro';
     --pagefind-ui-border-radius: 9999px;
     --pagefind-ui-tag: var(--gp-subtle);
     --gp-search-pad: 1rem;
+    --gp-results-pad: 0.5rem;
     --sl-search-cancel-space: 4.5rem;
   }
   @media (min-width: 50rem) {
     #starlight__search {
-      --gp-search-pad: 1.25rem;
+      /* The same 12px gap above and beside the field, so its pill ends run parallel to the dialog's corners. */
+      --gp-search-pad: 0.75rem;
+      --gp-results-pad: 0.75rem;
       --sl-search-cancel-space: 0px;
     }
   }
@@ -272,7 +276,7 @@ import Default from '@astrojs/starlight/components/Search.astro';
   #starlight__search .pagefind-ui__results-area {
     min-width: 0;
     margin-top: 0;
-    padding: 0.5rem calc(var(--gp-search-pad) - 0.5rem) 1rem;
+    padding: 0.5rem var(--gp-results-pad) 1rem;
   }
   #starlight__search .pagefind-ui__message {
     height: auto;
