@@ -1,0 +1,25 @@
+{
+  "name": "@gamepadly/sdk-docs",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Source of https://gamepadly.com/sdk/docs (Astro Starlight). Not published to npm.",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/sync-root-pages.mjs && astro dev",
+    "build": "node scripts/sync-root-pages.mjs && astro build",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "@astrojs/sitemap": "^3.7.7",
+    "@astrojs/starlight": "^0.43.2",
+    "@fontsource-variable/inter": "^5.3.0",
+    "@fontsource-variable/jetbrains-mono": "^5.3.0",
+    "astro": "^7.4.14",
+    "sharp": "^0.35.6",
+    "starlight-llms-txt": "^0.12.0",
+    "starlight-typedoc": "^0.23.3",
+    "typedoc": "^0.28.20",
+    "typedoc-plugin-markdown": "^4.14.1",
+    "typescript": "^5.9.3"
+  }
+}

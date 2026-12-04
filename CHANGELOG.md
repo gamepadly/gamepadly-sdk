@@ -7,7 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
-- **Documentation site** at https://gamepadly.com/sdk/docs: getting started, guides for every subpath, an API reference generated from the source, the compatibility matrix, and `llms.txt` / `llms-full.txt` generated from the same pages. Sources live in [`docs/`](./docs). Home, installation, quick start, and examples are also in Chinese.
+- **Documentation site** at https://gamepadly.com/sdk/docs: getting started, guides for every subpath, an API reference generated from the source, the compatibility matrix, and `llms.txt` / `llms-full.txt` generated from the same pages. The whole site (pages, components, and Astro config) lives in [`docs/`](./docs); preview it locally with `pnpm docs:dev`. Home, installation, quick start, and examples are also in Chinese.
 
 ### Changed
 - The examples index page (`examples/index.html`) is replaced by the docs [Examples](https://gamepadly.com/sdk/docs/examples) page. `https://gamepadly.com/sdk/examples` and the GitHub Pages root redirect there.

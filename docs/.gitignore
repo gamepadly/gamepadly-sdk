@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.astro/
+# Generated at build time: API reference (typedoc) and pages copied from the repo root
+src/content/docs/api/
+src/content/docs/compatibility.md
+src/content/docs/changelog.md

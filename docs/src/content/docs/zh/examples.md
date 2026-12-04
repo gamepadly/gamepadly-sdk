@@ -9,7 +9,7 @@ description: 三个完整的 @gamepadly/sdk 单文件 HTML 示例，内置模拟
 
 ## 触觉演练场
 
-![模拟 DualSense 的触觉演练场：触觉预设按钮、左右声像滑块、扳机预设与灯条颜色](../assets/example-playground.png)
+![模拟 DualSense 的触觉演练场：触觉预设按钮、左右声像滑块、扳机预设与灯条颜色](../../../assets/example-playground.png)
 
 试用每个触觉预设并调节左右声像，设置 DualSense 扳机效果与灯条颜色，查看每种手柄实际走的触觉通道。折叠面板里还有可选的 L2 四声道音频。
 
@@ -19,7 +19,7 @@ description: 三个完整的 @gamepadly/sdk 单文件 HTML 示例，内置模拟
 
 ## 键盘游戏改造
 
-![以手柄模式运行的键盘街机射击小游戏](../assets/example-bridge-arcade.png)
+![以手柄模式运行的键盘街机射击小游戏](../../../assets/example-bridge-arcade.png)
 
 一个只支持键盘的 Canvas 射击小游戏，可以在“仅键盘”和“手柄 + 触觉”之间切换。bridge 用约 15 行代码加上了摇杆移动、DualSense 扳机阻力和命中时的立体声触觉，没有改动游戏主循环。
 
@@ -29,7 +29,7 @@ description: 三个完整的 @gamepadly/sdk 单文件 HTML 示例，内置模拟
 
 ## 手柄诊断
 
-![模拟两个摇杆的诊断示例：圆度轨迹、正常的左摇杆和漂移的右摇杆](../assets/example-diagnostics.png)
+![模拟两个摇杆的诊断示例：圆度轨迹、正常的左摇杆和漂移的右摇杆](../../../assets/example-diagnostics.png)
 
 基于 `@gamepadly/sdk/diagnostics` 自建的手柄检测页：原始轴数值、360° 圆度轨迹、静置漂移、按键回弹，以及按已连接手柄品牌显示按键名的测试清单。
 
