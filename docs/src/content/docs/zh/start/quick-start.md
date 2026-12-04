@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-本页为一个新游戏搭建输入层：移动、同时支持手柄 / 键盘 / 鼠标的开火键、DualSense 自适应扳机，以及在所有其他手柄上自动降级的触觉反馈。如果你已有一个键盘游戏，请看[改造键盘游戏](/sdk/docs/zh/start/retrofit-keyboard-game)。
+本页为一个新游戏搭建输入层：移动、同时支持手柄 / 键盘 / 鼠标的开火键、DualSense 自适应扳机，以及在所有其他手柄上自动降级的触觉反馈。如果你已有一个键盘游戏，请看[改造键盘游戏](/sdk/zh/start/retrofit-keyboard-game)。
 
 ## 1. 创建 hub
 
@@ -86,6 +86,6 @@ function destroy() {
 
 ## 下一步
 
-- [触觉反馈](/sdk/docs/zh/guides/haptics)与[自适应扳机](/sdk/docs/zh/guides/adaptive-triggers)列出了全部预设（英文）。
-- [游戏与测试](/sdk/docs/zh/guides/games-and-testing)介绍如何在 CI 中不接手柄测试这些代码（英文）。
-- [示例](/sdk/docs/zh/examples)里有可以直接复制的完整单文件页面。
+- [触觉反馈](/sdk/zh/guides/haptics)与[自适应扳机](/sdk/zh/guides/adaptive-triggers)列出了全部预设（英文）。
+- [游戏与测试](/sdk/zh/guides/games-and-testing)介绍如何在 CI 中不接手柄测试这些代码（英文）。
+- [示例](/sdk/zh/examples)里有可以直接复制的完整单文件页面。

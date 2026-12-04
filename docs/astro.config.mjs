@@ -9,9 +9,9 @@ import starlightLlmsTxt from 'starlight-llms-txt';
 import starlightTypeDoc, { typeDocSidebarGroup } from 'starlight-typedoc';
 
 /** The SDK package root (this site lives in its docs/ folder). */
-const SDK = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');
+const SDK = fileURLToPath(new URL('..', import.meta.url)).replaceAll('\\', '/').replace(/\/$/, '');
 const SITE = 'https://gamepadly.com';
-const BASE = '/sdk/docs';
+const BASE = '/sdk';
 
 /** Chinese pages that exist as real translations; other /zh/ URLs are English fallbacks kept out of the sitemap. */
 function translatedZhPaths() {
@@ -22,7 +22,7 @@ function translatedZhPaths() {
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) walk(full);
       else if (/\.mdx?$/.test(entry.name)) {
-        const slug = path.relative(root, full).replace(/\.mdx?$/, '').replace(/(^|\/)index$/, '');
+        const slug = path.relative(root, full).replaceAll('\\', '/').replace(/\.mdx?$/, '').replace(/(^|\/)index$/, '');
         out.add(`${SITE}${BASE}/zh${slug ? `/${slug}` : ''}`);
       }
     }
@@ -32,12 +32,13 @@ function translatedZhPaths() {
 }
 const zhPages = translatedZhPaths();
 
-// Served at https://gamepadly.com/sdk/docs: the gamepadly.com build copies dist/ under /sdk/docs, where
+// Served at https://gamepadly.com/sdk: the gamepadly.com build copies dist/ under /sdk, where
 // Cloudflare's `drop-trailing-slash` html_handling serves `x/index.html` at `/x`.
 export default defineConfig({
   site: SITE,
   base: BASE,
   trailingSlash: 'never',
+  server: { host: '127.0.0.1' },
   build: { format: 'directory' },
   integrations: [
     // Added explicitly (Starlight skips its own) to drop untranslated /zh/ fallbacks.
@@ -49,7 +50,7 @@ export default defineConfig({
       },
     }),
     starlight({
-      title: { en: 'Gamepadly SDK Docs', 'zh-CN': 'Gamepadly SDK 文档' },
+      title: { en: 'Gamepadly SDK', 'zh-CN': 'Gamepadly SDK' },
       description:
         'Docs for @gamepadly/sdk: cross-brand controller input, adaptive triggers, HD rumble, and haptics for web games. Zero runtime dependencies.',
       // Brand files stay on gamepadly.com/brand (not copied into this MIT repo); see SiteTitle.astro.

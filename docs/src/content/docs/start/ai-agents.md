@@ -22,9 +22,9 @@ test with createMockGameSDK().
 
 These docs are also available as plain text for agents that prefer the full reference:
 
-- [`/sdk/docs/llms.txt`](/sdk/docs/llms.txt): index of these docs
-- [`/sdk/docs/llms-full.txt`](/sdk/docs/llms-full.txt): every page in one file
-- [`/sdk/docs/llms-small.txt`](/sdk/docs/llms-small.txt): a condensed version
+- [`/sdk/llms.txt`](/sdk/llms.txt): curated single-file integration guide (recipes and rules)
+- [`/sdk/llms-small.txt`](/sdk/llms-small.txt): condensed guides (without API reference)
+- [`/sdk/llms-full.txt`](/sdk/llms-full.txt): every docs page and API reference in one file
 
 ## Rules to keep in the prompt
 
@@ -38,5 +38,5 @@ These docs are also available as plain text for agents that prefer the full refe
 
 - **Observable results.** Haptic calls return which output actually played, so an agent can log and assert it.
 - **Tests without hardware.** `createMockGameSDK()` from `@gamepadly/sdk/game` gives the agent a fake controller it
-  can press in Vitest or Jest. See [Games and testing](/sdk/docs/guides/games-and-testing).
+  can press in Vitest or Jest. See [Games and testing](/sdk/guides/games-and-testing).
 - **One file to read.** The browser bundle and `llms.txt` let an agent produce a single HTML file that runs as-is.

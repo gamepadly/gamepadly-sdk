@@ -2,7 +2,7 @@
   "name": "@gamepadly/sdk-docs",
   "version": "0.0.0",
   "private": true,
-  "description": "Source of https://gamepadly.com/sdk/docs (Astro Starlight). Not published to npm.",
+  "description": "Source of https://gamepadly.com/sdk (Astro Starlight). Not published to npm.",
   "type": "module",
   "scripts": {
     "dev": "node scripts/sync-root-pages.mjs && astro dev",

@@ -66,4 +66,4 @@ game.onPlayerHit = (pan) => bridge.triggerHaptic('heavy_impact', { pan });
   `bridge.tick(dt, now)` to run it from your own loop.
 - Events go to `window` by default. Pass `keyTarget` if the game listens on a specific element.
 
-See the [keyboard game example](/sdk/docs/examples#keyboard-game-bridge) for a before/after comparison.
+See the [keyboard game example](/sdk/examples#keyboard-game-bridge) for a before/after comparison.

@@ -5,7 +5,7 @@ sidebar:
   order: 5
 ---
 
-Motion and touchpad data arrive over [WebHID](/sdk/docs/start/tiers#l1-webhid-one-click-desktop-chrome--edge):
+Motion and touchpad data arrive over [WebHID](/sdk/start/tiers#l1-webhid-one-click-desktop-chrome--edge):
 DualSense and Switch Pro for motion, DualSense for the touchpad. Check `p1.getCapabilities().hasGyro` and
 `hasTouchpad` before relying on them, and keep a stick or keyboard alternative.
 

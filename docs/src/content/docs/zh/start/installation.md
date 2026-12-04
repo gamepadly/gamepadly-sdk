@@ -40,7 +40,7 @@ pnpm add @gamepadly/sdk
 </script>
 ```
 
-请在地址里固定版本号，避免以后的新版本改变你的页面。所有[在线示例](/sdk/docs/zh/examples)都是这样写成的单个 HTML 文件。
+请在地址里固定版本号，避免以后的新版本改变你的页面。所有[在线示例](/sdk/zh/examples)都是这样写成的单个 HTML 文件。
 
 ## 浏览器要求
 
@@ -49,4 +49,4 @@ pnpm add @gamepadly/sdk
 - **按下按键后才有输入。** 玩家在页面上按下手柄按键之前，浏览器不会暴露已连接的手柄。在
   `p1.input.getState().connected` 变为 true 之前，请显示“按任意键”之类的提示。
 
-浏览器与操作系统的支持情况见[兼容性](/sdk/docs/zh/compatibility)。
+浏览器与操作系统的支持情况见[兼容性](/sdk/zh/compatibility)。

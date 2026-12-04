@@ -1,8 +1,27 @@
 ---
 import Default from '@astrojs/starlight/components/Head.astro';
 // Untranslated pages render English content under /zh/. Keep them usable but out of search indexes.
-const { isFallback } = Astro.locals.starlightRoute;
+const { isFallback, entry, lang } = Astro.locals.starlightRoute;
+const isSplashHome = !isFallback && entry.data.template === 'splash';
+const isZh = lang?.startsWith('zh');
+const softwareJsonLd = isSplashHome
+  ? {
+      '@context': 'https://schema.org',
+      '@type': 'SoftwareApplication',
+      name: '@gamepadly/sdk',
+      url: isZh ? 'https://gamepadly.com/sdk/zh' : 'https://gamepadly.com/sdk',
+      inLanguage: isZh ? 'zh-CN' : 'en-US',
+      applicationCategory: 'DeveloperApplication',
+      operatingSystem: 'Windows, macOS, Linux, Web',
+      license: 'https://opensource.org/licenses/MIT',
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+      description: entry.data.description,
+    }
+  : null;
 ---
 
 <Default />
 {isFallback && <meta name="robots" content="noindex, follow" />}
+{softwareJsonLd && (
+  <script type="application/ld+json" set:html={JSON.stringify(softwareJsonLd).replace(/</g, '\\u003c')} />
+)}

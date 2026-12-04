@@ -1,14 +1,19 @@
 ---
-// Brand lockup + muted section label, like the standalone examples. The lockup is loaded from
-// gamepadly.com/brand (maintained there, not copied into this MIT repo).
+// Brand lockup links back to gamepadly.com; the / SDK label returns to the SDK home.
+// The lockup is loaded from gamepadly.com/brand (maintained there, not copied into this MIT repo).
 const { siteTitleHref, lang } = Astro.locals.starlightRoute;
-const section = lang?.startsWith('zh') ? 'SDK 文档' : 'SDK Docs';
+const isZh = lang?.startsWith('zh');
+const mainSiteHref = isZh ? 'https://gamepadly.com/zh' : 'https://gamepadly.com';
+const mainSiteLabel = isZh ? '返回 Gamepadly 主站' : 'Gamepadly home';
 ---
 
-<a href={siteTitleHref} class="site-title">
-  <img alt="Gamepadly" src="https://gamepadly.com/brand/gamepadly-lockup-light.svg" width="1200" height="360" />
-  <span class="section" translate="no">/ {section}</span>
-</a>
+<div class="site-title">
+  <a href={mainSiteHref} class="brand" aria-label={mainSiteLabel}>
+    <img alt="Gamepadly" src="https://gamepadly.com/brand/gamepadly-lockup-light.svg" width="1200" height="360" />
+  </a>
+  <span class="sep" aria-hidden="true">/</span>
+  <a href={siteTitleHref} class="section" translate="no">SDK</a>
+</div>
 
 <style>
   .site-title {
@@ -16,8 +21,12 @@ const section = lang?.startsWith('zh') ? 'SDK 文档' : 'SDK Docs';
     align-items: center;
     gap: 6px;
     min-width: 0;
-    text-decoration: none;
     white-space: nowrap;
+  }
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    text-decoration: none;
   }
   img {
     display: block;
@@ -25,11 +34,21 @@ const section = lang?.startsWith('zh') ? 'SDK 文档' : 'SDK Docs';
     width: auto;
     transform: translateY(2px);
   }
+  .sep {
+    color: var(--gp-muted);
+    font-size: 14px;
+    font-weight: 400;
+    user-select: none;
+  }
   .section {
     color: var(--gp-muted);
     font-size: 14px;
     font-weight: 500;
     letter-spacing: -0.01em;
+    text-decoration: none;
+  }
+  .section:hover {
+    color: var(--gp-ink);
   }
   @media (max-width: 50rem) {
     img { height: 30px; }

@@ -1,5 +1,5 @@
 ---
-title: Gamepadly SDK
+title: Web Controller & Haptics SDK
 description: Add cross-brand controller input, adaptive triggers, HD rumble, and haptics to any web game. Zero runtime dependencies, pure browser by default.
 template: splash
 hero:
@@ -7,10 +7,10 @@ hero:
   tagline: '@gamepadly/sdk adds cross-brand input, PS5 adaptive triggers, Switch Pro HD Rumble, Xbox impulse triggers, and haptics to Canvas, Three.js, Phaser, or plain HTML games. Zero runtime dependencies. No companion app required.'
   actions:
     - text: Get started
-      link: /sdk/docs/start/quick-start
+      link: /sdk/start/quick-start
       icon: right-arrow
     - text: Live examples
-      link: /sdk/docs/examples
+      link: /sdk/examples
       variant: minimal
     - text: GitHub
       link: https://github.com/gamepadly/gamepadly-sdk
@@ -66,5 +66,8 @@ if (actions.justPressed('fire')) p1.haptics.playPreset('recoil'); // best haptic
 | **L2** | DualSense 4-channel audio: controller speaker plus left/right voice-coil haptics | Optional. Windows + USB, via `@gamepadly/sdk/link` |
 
 Games always work at L0. Higher tiers are progressive enhancements that never block gameplay. See
-[Capability tiers](/sdk/docs/start/tiers) and the [compatibility matrix](/sdk/docs/compatibility) for what has
+[Capability tiers](/sdk/start/tiers) and the [compatibility matrix](/sdk/compatibility) for what has
 been verified on real hardware.
+
+Powered by the same open hardware stack behind the [Gamepadly online controller tester](https://gamepadly.com/),
+[browser haptic mini games](https://gamepadly.com/mini-games), and optional [Gamepadly Link](https://gamepadly.com/link).

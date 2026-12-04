@@ -9,7 +9,7 @@ Powered by the same open hardware & diagnostics stack behind [gamepadly.com](htt
   - Keyboard Game → Controller: https://gamepadly.github.io/gamepadly-sdk/examples/bridge-arcade.html
   - Diagnostics UI: https://gamepadly.github.io/gamepadly-sdk/examples/diagnostics.html
 - **For AI Coding Agents**: [`llms.txt`](https://gamepadly.com/sdk/llms.txt) (drop into Claude Code, Cursor, Codex, or Antigravity)
-- **Docs**: https://gamepadly.com/sdk/docs (guides, API reference, [examples](https://gamepadly.com/sdk/docs/examples)) · [Compatibility Matrix](./COMPATIBILITY.md) · [Changelog](./CHANGELOG.md) · [Security](./SECURITY.md)
+- **Docs**: https://gamepadly.com/sdk (guides, API reference, [examples](https://gamepadly.com/sdk/examples)) · [Compatibility Matrix](./COMPATIBILITY.md) · [Changelog](./CHANGELOG.md) · [Security](./SECURITY.md)
 
 > **API status (`0.x`)**: Core interfaces used by the examples are kept stable; while in `0.x`, minor versions may evolve with migration notes in [`CHANGELOG.md`](./CHANGELOG.md).
 

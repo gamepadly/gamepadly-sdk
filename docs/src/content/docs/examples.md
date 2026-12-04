@@ -25,7 +25,7 @@ haptic route each controller takes. A collapsed panel adds the optional L2 4-cha
 
 A plain keyboard Canvas shooter, switchable between keyboard only and controller plus haptics. The bridge adds
 stick movement, a DualSense trigger wall, and stereo hit haptics in about 15 lines, without touching the game loop.
-See [Retrofit a keyboard game](/sdk/docs/start/retrofit-keyboard-game).
+See [Retrofit a keyboard game](/sdk/start/retrofit-keyboard-game).
 
 - Live: [gamepadly.com/sdk/examples/bridge-arcade](https://gamepadly.com/sdk/examples/bridge-arcade)
 - GitHub Pages: [gamepadly.github.io/gamepadly-sdk/examples/bridge-arcade.html](https://gamepadly.github.io/gamepadly-sdk/examples/bridge-arcade.html)
@@ -37,7 +37,7 @@ See [Retrofit a keyboard game](/sdk/docs/start/retrofit-keyboard-game).
 
 A custom controller tester built on `@gamepadly/sdk/diagnostics`: raw axes, 360° circularity rings, resting drift,
 button bounce, and a tested-buttons checklist with labels that match the connected brand. See
-[Diagnostics](/sdk/docs/guides/diagnostics).
+[Diagnostics](/sdk/guides/diagnostics).
 
 - Live: [gamepadly.com/sdk/examples/diagnostics](https://gamepadly.com/sdk/examples/diagnostics)
 - GitHub Pages: [gamepadly.github.io/gamepadly-sdk/examples/diagnostics.html](https://gamepadly.github.io/gamepadly-sdk/examples/diagnostics.html)
