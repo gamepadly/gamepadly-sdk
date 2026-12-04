@@ -1,0 +1,448 @@
+---
+// Keeps Starlight's Pagefind search (shortcut, dialog, indexing) and restyles it in the
+// gamepadly.com language: white hairline pill trigger, sheet-style dialog, pill search field
+// and rounded, softly highlighted result rows instead of boxed cards with tree lines.
+import Default from '@astrojs/starlight/components/Search.astro';
+---
+
+<Default {...Astro.props} />
+
+<style is:global>
+  /* ---------- Header trigger ---------- */
+  site-search button[data-open-modal] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    width: 2.25rem;
+    height: 2.25rem;
+    padding: 0;
+    border: 0;
+    border-radius: 9999px;
+    background: transparent;
+    color: var(--gp-ink);
+    font-family: var(--sl-font);
+    font-size: 1.25rem;
+    cursor: pointer;
+    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+  }
+  site-search button[data-open-modal]:hover {
+    background: var(--gp-subtle);
+  }
+  site-search button[data-open-modal] > svg {
+    flex-shrink: 0;
+  }
+
+  @media (min-width: 50rem) {
+    site-search button[data-open-modal] {
+      justify-content: flex-start;
+      width: 100%;
+      max-width: 20rem;
+      height: 2rem;
+      padding-inline: 0.75rem 0.3125rem;
+      border: 1px solid rgba(28, 28, 30, 0.15);
+      background: #ffffff;
+      color: var(--gp-muted);
+      font-size: 0.8125rem;
+      font-weight: 400;
+    }
+    site-search button[data-open-modal]:hover {
+      border-color: rgba(28, 28, 30, 0.4);
+      background: #ffffff;
+      color: var(--gp-ink);
+    }
+    site-search button[data-open-modal] > svg {
+      width: 0.875rem;
+      height: 0.875rem;
+      color: #48484a;
+    }
+    site-search button[data-open-modal] > :last-child {
+      margin-inline-start: auto;
+    }
+  }
+
+  /* Shortcut hint: one quiet capsule ("⌘ K" / "Ctrl K"), not two boxed keys. */
+  site-search button[data-open-modal] > kbd {
+    align-items: center;
+    gap: 0.1875rem;
+    height: 1.375rem;
+    padding-inline: 0.5rem;
+    border-radius: 9999px;
+    background: var(--gp-subtle);
+    color: var(--gp-muted);
+    font-family: var(--sl-font);
+    font-size: 0.6875rem;
+    font-weight: 500;
+    line-height: 1;
+  }
+  site-search button[data-open-modal] > kbd kbd {
+    font-family: inherit;
+    font-size: inherit;
+  }
+
+  /* ---------- Dialog ---------- */
+  site-search dialog {
+    background: #ffffff;
+    border: 0;
+    color: var(--gp-ink);
+    box-shadow: none;
+  }
+  site-search dialog::backdrop {
+    background: rgba(28, 28, 30, 0.2);
+    -webkit-backdrop-filter: blur(8px) saturate(140%);
+    backdrop-filter: blur(8px) saturate(140%);
+  }
+  site-search dialog[open] {
+    animation: gp-search-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  @keyframes gp-search-in {
+    from {
+      opacity: 0;
+      transform: translateY(-6px) scale(0.985);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    site-search dialog[open] {
+      animation: none;
+    }
+  }
+
+  /* The field stays pinned while only the result list scrolls. */
+  site-search .dialog-frame {
+    overflow: hidden;
+    gap: 0;
+    padding: 0;
+  }
+  site-search .search-container,
+  #starlight__search,
+  #starlight__search .pagefind-ui,
+  #starlight__search .pagefind-ui__form {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  @media (min-width: 50rem) {
+    site-search dialog {
+      margin: 5rem auto auto;
+      width: calc(100% - 3rem);
+      max-width: 40rem;
+      min-height: 0;
+      max-height: min(36rem, calc(100% - 10rem));
+      border: 1px solid var(--gp-border);
+      border-radius: 20px;
+      box-shadow: 0 24px 64px -16px rgba(0, 0, 0, 0.18), 0 4px 12px rgba(0, 0, 0, 0.04);
+    }
+  }
+
+  /* Mobile "Cancel" sits beside the field, iOS search-bar style. */
+  site-search button[data-close-modal] {
+    top: 0.75rem;
+    inset-inline-end: 0.75rem;
+    height: 2.75rem;
+    padding: 0 0.25rem;
+    color: var(--gp-blue);
+    font-family: var(--sl-font);
+    font-size: 1rem;
+    font-weight: 400;
+  }
+
+  /* ---------- Search field ---------- */
+  #starlight__search {
+    --pagefind-ui-scale: 1;
+    --pagefind-ui-primary: var(--gp-blue);
+    --pagefind-ui-text: var(--gp-ink);
+    --pagefind-ui-font: var(--sl-font);
+    --pagefind-ui-background: #ffffff;
+    --pagefind-ui-border: var(--gp-border);
+    --pagefind-ui-border-width: 1px;
+    --pagefind-ui-border-radius: 9999px;
+    --pagefind-ui-tag: var(--gp-subtle);
+    --gp-search-pad: 1rem;
+    --sl-search-cancel-space: 4.5rem;
+  }
+  @media (min-width: 50rem) {
+    #starlight__search {
+      --gp-search-pad: 1.25rem;
+      --sl-search-cancel-space: 0px;
+    }
+  }
+
+  #starlight__search .pagefind-ui__form {
+    position: relative;
+  }
+  #starlight__search .pagefind-ui__form::before {
+    top: calc(0.75rem + 1.375rem - 8px);
+    left: calc(var(--gp-search-pad) + 14px);
+    width: 16px;
+    height: 16px;
+    background-color: var(--gp-muted);
+    opacity: 1;
+    z-index: 1;
+    /* Same stroke magnifier as the header trigger and the main site's icon set. */
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E")
+      center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E")
+      center / contain no-repeat;
+  }
+  #starlight__search .pagefind-ui__search-input {
+    flex-shrink: 0;
+    box-sizing: border-box;
+    width: calc(100% - 2 * var(--gp-search-pad) - var(--sl-search-cancel-space));
+    height: 2.75rem;
+    margin: 0.75rem var(--gp-search-pad);
+    padding: 0 2.75rem 0 2.5rem !important;
+    border: 1px solid transparent;
+    border-radius: 9999px;
+    background: var(--gp-subtle);
+    color: var(--gp-ink);
+    font-size: 1rem;
+    font-weight: 400;
+    outline: none;
+    transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+  }
+  #starlight__search .pagefind-ui__search-input::placeholder {
+    color: #8e8e93;
+    opacity: 1;
+  }
+  #starlight__search .pagefind-ui__search-input:focus {
+    background: #ffffff;
+    border-color: var(--gp-blue);
+    box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.15);
+  }
+
+  /* Clear: small filled circle with a white cross, as in iOS search fields. */
+  #starlight__search .pagefind-ui__search-clear {
+    top: calc(0.75rem + 1.375rem - 0.75rem);
+    left: auto;
+    right: calc(var(--gp-search-pad) + var(--sl-search-cancel-space) + 0.625rem);
+    width: 1.5rem;
+    height: 1.5rem;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+    background: transparent;
+    overflow: hidden;
+    z-index: 1;
+    /* Hide Pagefind's "Clear" text; the accessible name stays on the button. */
+    color: transparent;
+    font-size: 0;
+  }
+  #starlight__search .pagefind-ui__search-clear::before {
+    flex: none;
+    width: 1.125rem;
+    height: 1.125rem;
+    margin: 0;
+    border-radius: 9999px;
+    background-color: #aeaeb2;
+    -webkit-mask: none;
+    mask: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M8 8l8 8M16 8l-8 8'/%3E%3C/svg%3E");
+    background-position: center;
+    background-size: 0.75rem;
+    background-repeat: no-repeat;
+  }
+  #starlight__search .pagefind-ui__search-clear:hover::before {
+    background-color: #8e8e93;
+  }
+  #starlight__search .pagefind-ui__search-clear:focus {
+    outline: none;
+  }
+  #starlight__search .pagefind-ui__search-clear:focus-visible {
+    outline: 2px solid var(--gp-blue);
+    outline-offset: 1px;
+  }
+
+  /* ---------- Results ---------- */
+  #starlight__search .pagefind-ui__drawer {
+    flex: 1 1 auto;
+    min-height: 0;
+    gap: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-top: 1px solid var(--gp-border);
+  }
+  #starlight__search .pagefind-ui__drawer:empty,
+  #starlight__search .pagefind-ui__drawer:not(:has(.pagefind-ui__results-area > *)) {
+    border-top-color: transparent;
+  }
+  #starlight__search .pagefind-ui__results-area {
+    min-width: 0;
+    margin-top: 0;
+    padding: 0.5rem calc(var(--gp-search-pad) - 0.5rem) 1rem;
+  }
+  #starlight__search .pagefind-ui__message {
+    height: auto;
+    margin: 0;
+    padding: 0.625rem 0.75rem 0.375rem;
+    color: var(--gp-muted);
+    font-size: 0.75rem;
+    font-weight: 500;
+  }
+
+  #starlight__search .pagefind-ui__results {
+    padding: 0;
+  }
+  #starlight__search .pagefind-ui__results > * + * {
+    margin-top: 0.25rem;
+  }
+  #starlight__search .pagefind-ui__result {
+    padding: 0;
+    border: 0;
+  }
+  #starlight__search .pagefind-ui__result + .pagefind-ui__result {
+    margin-top: 0.5rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--gp-subtle);
+  }
+  #starlight__search .pagefind-ui__result-inner {
+    gap: 2px;
+    margin: 0;
+  }
+  #starlight__search .pagefind-ui__result-inner > :first-child,
+  #starlight__search .pagefind-ui__result-inner > :last-child {
+    border-radius: 12px;
+  }
+
+  /* Every row (page title or section hit) is a rounded, full-width target. */
+  #starlight__search .pagefind-ui__result-title:not(:where(.pagefind-ui__result-nested *)),
+  #starlight__search .pagefind-ui__result-nested {
+    position: relative;
+    width: 100%;
+    box-sizing: border-box;
+    border-radius: 12px;
+    background: transparent;
+    outline: none;
+    transition: background-color 120ms ease;
+  }
+  #starlight__search .pagefind-ui__result-inner > .pagefind-ui__result-title {
+    display: flex;
+    align-items: center;
+    min-height: 2.5rem;
+    padding: 0.5rem 0.75rem 0.5rem 2.75rem;
+  }
+  #starlight__search .pagefind-ui__result-nested {
+    padding: 0.5rem 0.75rem 0.5rem 2.75rem;
+  }
+  #starlight__search .pagefind-ui__result-title:not(:where(.pagefind-ui__result-nested *)):hover,
+  #starlight__search .pagefind-ui__result-nested:hover {
+    outline: none;
+    background: var(--gp-subtle);
+  }
+  #starlight__search .pagefind-ui__result-title:not(:where(.pagefind-ui__result-nested *)):focus-within,
+  #starlight__search .pagefind-ui__result-nested:focus-within {
+    outline: none;
+    background: #e5f1ff;
+  }
+  #starlight__search .pagefind-ui__result-link:focus-visible {
+    outline: none;
+  }
+  #starlight__search .pagefind-ui__result-title:not(:where(.pagefind-ui__result-nested *)):focus-within .pagefind-ui__result-link,
+  #starlight__search .pagefind-ui__result-nested:focus-within > .pagefind-ui__result-title .pagefind-ui__result-link {
+    color: var(--gp-blue);
+  }
+
+  /* Page icon: a small document glyph in a soft tile. */
+  #starlight__search .pagefind-ui__result-inner > .pagefind-ui__result-title::before {
+    inset-block: auto;
+    top: 50%;
+    inset-inline-start: 0.625rem;
+    width: 1.5rem;
+    height: 1.5rem;
+    margin-top: -0.75rem;
+    border-radius: 7px;
+    background-color: var(--gp-subtle);
+    -webkit-mask: none;
+    mask: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236e6e73' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z'/%3E%3Cpath d='M14 3v5h5M9 13h6M9 17h4'/%3E%3C/svg%3E");
+    background-position: center;
+    background-size: 0.875rem;
+    background-repeat: no-repeat;
+  }
+  #starlight__search .pagefind-ui__result-title:not(:where(.pagefind-ui__result-nested *)):hover::before {
+    background-color: #ffffff;
+  }
+
+  /* Section hits: a hairline guide instead of the tree diagram. */
+  #starlight__search .pagefind-ui__result-nested::before,
+  #starlight__search .pagefind-ui__result-nested:last-of-type::before {
+    content: '';
+    inset-block: 0.625rem;
+    inset-inline-start: 1.3125rem;
+    width: 2px;
+    border-radius: 2px;
+    background: var(--gp-border);
+    -webkit-mask: none;
+    mask: none;
+  }
+  #starlight__search .pagefind-ui__result-nested:hover::before {
+    background: var(--sl-color-gray-5);
+  }
+  #starlight__search .pagefind-ui__result-nested:focus-within::before {
+    background: var(--gp-blue);
+  }
+
+  #starlight__search .pagefind-ui__result-title {
+    margin: 0;
+    font-size: inherit;
+    line-height: 1.4;
+  }
+  #starlight__search .pagefind-ui__result-link {
+    --pagefind-ui-text: var(--gp-ink);
+    color: var(--gp-ink);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 1.4;
+  }
+  #starlight__search .pagefind-ui__result-nested .pagefind-ui__result-link {
+    font-size: 0.875rem;
+    font-weight: 500;
+  }
+  #starlight__search .pagefind-ui__result-excerpt {
+    min-width: 0;
+    margin-top: 0.125rem;
+    color: var(--gp-muted);
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+  }
+  #starlight__search mark {
+    padding: 0 0.125em;
+    border-radius: 4px;
+    background: rgba(0, 122, 255, 0.12);
+    color: var(--gp-ink);
+    font-weight: 500;
+  }
+
+  /* "Load more results": a quiet pill, like the main site's secondary buttons. */
+  #starlight__search .pagefind-ui__button {
+    width: auto;
+    height: 2.25rem;
+    margin: 0.75rem auto 0;
+    padding: 0 1.125rem;
+    display: block;
+    border: 1px solid rgba(28, 28, 30, 0.15);
+    border-radius: 9999px;
+    background: #ffffff;
+    color: var(--gp-ink);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    transition: border-color 150ms ease, background-color 150ms ease;
+  }
+  #starlight__search .pagefind-ui__button:hover {
+    border-color: rgba(28, 28, 30, 0.4);
+    background: var(--gp-subtle);
+  }
+
+  #starlight__search .pagefind-ui__result-tags {
+    background: transparent;
+  }
+</style>

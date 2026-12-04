@@ -66,6 +66,7 @@ export default defineConfig({
         Head: './src/components/Head.astro',
         EditLink: './src/components/EditLink.astro',
         LanguageSelect: './src/components/LanguageSelect.astro',
+        Search: './src/components/Search.astro',
         SiteTitle: './src/components/SiteTitle.astro',
         SocialIcons: './src/components/SocialIcons.astro',
         ThemeProvider: './src/components/ThemeProvider.astro',
