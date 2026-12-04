@@ -6,7 +6,7 @@
     <link rel="canonical" href="https://gamepadly.com/sdk/demos/bridge-arcade-demo" />
     <title>Keyboard H5 Game → Controller in ~15 Lines — @gamepadly/sdk/bridge</title>
     <style>
-      :root { color-scheme: light; --bg: #fff; --subtle: #f2f2f7; --border: #e5e5ea; --ink: #1c1c1e; --muted: #6e6e73; --blue: #007aff; font: 14px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+      :root { color-scheme: light; --bg: #fff; --subtle: #f2f2f7; --border: #e5e5ea; --ink: #1c1c1e; --muted: #6e6e73; --blue: #007aff; font: 14px/1.5 Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
       * { box-sizing: border-box; }
       body { margin: 0; background: var(--bg); color: var(--ink); -webkit-font-smoothing: antialiased; }
       a { color: var(--blue); text-decoration: none; }
@@ -17,7 +17,9 @@
       nav, footer, .row, .top { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
       nav { min-height: 72px; justify-content: space-between; border-bottom: 1px solid var(--border); }
       nav a { color: var(--muted); font-size: 13px; }
-      nav .brand { color: var(--ink); font-size: 15px; font-weight: 650; letter-spacing: -.025em; }
+      nav .brand { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font-size: 15px; font-weight: 650; letter-spacing: -.025em; }
+      nav .brand:hover { text-decoration: none; }
+      nav .brand img { display: block; height: 36px; width: auto; transform: translateY(2px); }
       .top { justify-content: space-between; padding: 36px 0 24px; }
       h1 { margin: 0; font-size: clamp(28px, 4vw, 36px); line-height: 1.15; letter-spacing: -.04em; font-weight: 650; }
       p { margin: 8px 0 0; }
@@ -35,7 +37,7 @@
       footer { justify-content: space-between; margin-top: 36px; padding-top: 20px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; }
       footer a { color: var(--muted); }
       [role='status'] { overflow-wrap: anywhere; }
-      @media (max-width: 640px) { .wrap { padding: 0 16px 28px; } nav { min-height: 60px; } .top { padding: 28px 0 20px; } .btn { min-height: 44px; } }
+      @media (max-width: 640px) { .wrap { padding: 0 16px 28px; } nav { min-height: 60px; } nav .brand img { height: 32px; } .top { padding: 28px 0 20px; } .btn { min-height: 44px; } }
 
       .mode { display: inline-flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--subtle); }
       .mode .btn { border: 0; background: transparent; color: var(--muted); }
@@ -51,7 +53,7 @@
       .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
       h2 { margin: 0; font-size: 17px; letter-spacing: -.02em; font-weight: 600; }
       .panel pre { background: var(--subtle); }
-      .panel.soft pre { padding: 14px; background: #fff; border: 1px solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere; }
+      .panel.soft pre { padding: 16px; background: var(--ink); color: #f5f5f7; white-space: pre-wrap; overflow-wrap: anywhere; }
       .panel.soft p { margin: 0 0 16px; }
       .btn.small { min-height: 30px; padding: 5px 11px; font-size: 12px; }
       @media (max-width: 760px) { .integrate { grid-template-columns: 1fr; } }
@@ -62,7 +64,7 @@
   <body>
     <main class="wrap">
       <nav aria-label="Demo navigation">
-        <a class="brand" href="./index.html">Gamepadly <span class="hint">/ Demos</span></a>
+        <a class="brand" href="./index.html"><img src="https://gamepadly.com/brand/gamepadly-lockup-light.svg" alt="Gamepadly" width="1200" height="360" /><span class="hint">/ Demos</span></a>
         <div class="row"><a href="https://gamepadly.com/sdk">SDK docs ↗</a><a href="https://github.com/gamepadly/gamepadly-sdk">GitHub ↗</a></div>
       </nav>
       <header class="top">
