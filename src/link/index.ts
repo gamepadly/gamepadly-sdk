@@ -7,11 +7,13 @@
 export {
   COMPANION_HTTP_BASE,
   COMPANION_WS_BASE,
+  CompanionRequestError,
   ThreeLayerAudioEngine,
   type AudioGraphEvent,
   type AudioRoutingSnapshot,
   type BrowserAudioDeviceInfo,
   type ComboPresetId,
+  type CompanionErrorCode,
   type CompanionHealth,
   type CompanionStreamState,
   type ContinuousHapticHandle,
@@ -29,6 +31,7 @@ export {
 
 export {
   LINK_PROTOCOL_START_URI,
+  LINK_RELEASES_URL,
   connectDualSenseViaBrowser,
   connectDualSenseViaCompanion,
   launchLinkViaProtocol,

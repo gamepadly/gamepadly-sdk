@@ -1,11 +1,11 @@
 {
   "name": "@gamepadly/sdk",
-  "version": "0.4.3",
-  "description": "Headless, framework-agnostic Web Gamepad, WebHID (DualSense Adaptive Triggers, Switch Pro HD Rumble, Gyro), Xbox Impulse Triggers, 4ch Audio Haptics (Gamepadly Link) and H5 Key/Mouse Bridge SDK.",
+  "version": "0.5.0",
+  "description": "Zero-dependency Web controller & haptics SDK for web games and AI coding agents: PS5 Adaptive Triggers, Switch Pro HD Rumble, Xbox Impulse Triggers, Diagnostics, H5 Key/Mouse Bridge & optional 4ch DualSense audio.",
   "license": "MIT",
   "type": "module",
   "author": "Gamepadly (https://gamepadly.com)",
-  "homepage": "https://gamepadly.com",
+  "homepage": "https://gamepadly.com/sdk",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/gamepadly/gamepadly-sdk.git"
@@ -26,6 +26,10 @@
     "haptics",
     "audio-haptics",
     "html5-game",
+    "web-game",
+    "threejs",
+    "phaser",
+    "ai-agents",
     "gamepad-bridge",
     "gamepadly"
   ],
@@ -33,6 +37,9 @@
   "files": [
     "dist",
     "README.md",
+    "CHANGELOG.md",
+    "COMPATIBILITY.md",
+    "llms.txt",
     "LICENSE",
     "SECURITY.md"
   ],

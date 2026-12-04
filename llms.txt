@@ -1,0 +1,171 @@
+# @gamepadly/sdk — AI Coding Agent Integration Guide (llms.txt)
+
+> Add cross-brand controller input, adaptive triggers, HD rumble, and haptics to any web game (Three.js, Canvas, Phaser, PixiJS, React, Vue, or plain HTML) in ~10 lines. Zero runtime dependencies. Pure browser L0/L1 by default — does NOT require Gamepadly Link unless you want optional Windows USB DualSense 4-channel speaker/voice-coil audio (L2).
+
+## Install & Entrypoints
+
+```bash
+npm install @gamepadly/sdk
+```
+
+Zero-bundler HTML:
+```js
+import { createGamepadly, createKeyMouseBridge } from 'https://esm.sh/@gamepadly/sdk@0.5.0/browser';
+```
+
+Tree-shakable subpaths (import only what you need):
+- `@gamepadly/sdk` — `createGamepadly()`, P1–P4 players, `createActions()`, `createMotionTracker()`, `createTouchpadGestures()`, cross-brand `haptics` (`pulse` / `sweep` / `playPreset` -> returns `HapticRouteTier`), `triggers`, `lightbar`
+- `@gamepadly/sdk/bridge` — `createKeyMouseBridge()` + presets (`platformer`, `arcade-4way`, `racing`, `twin-stick`) to retrofit existing keyboard/mouse H5 games
+- `@gamepadly/sdk/loop` — `createCanvasStage()`, `createGameLoop({ fixedStep })`, `createDisposables()`
+- `@gamepadly/sdk/game` — portable `defineGame()`, `createGameHost()`, and `createMockGameSDK()` for hardware-free unit tests
+- `@gamepadly/sdk/diagnostics` — `createControllerTelemetry()`, `buildSectorPath()`, stick drift & button bounce diagnostics
+- `@gamepadly/sdk/audio` — `createSampleBank()`, `createPcAudioRouting()` (sample playback on any `AudioContext`, no Link needed)
+- `@gamepadly/sdk/mic` — `createMicBlowSensor()`, `createMicLevelMeter()`
+- `@gamepadly/sdk/link` — OPTIONAL L2 DualSense 4-channel voice-coil + speaker audio (`createLinkAudio()`, `connectDualSenseViaCompanion()`, `connectDualSenseViaBrowser()`)
+
+## Hardware Capability Tiers (Zero-Friction Progressive Enhancement)
+
+- **L0 (Default, zero prompts, all desktop/mobile browsers)**: Gamepad API (0% hidden deadzone) + dual-motor rumble + native Xbox Series Impulse Triggers (`trigger-rumble` in Chrome/Edge).
+- **L1 (One-click `hub.connectWebHID()` in desktop Chrome/Edge, USB & Bluetooth, zero install)**: PS5 DualSense / Edge (10-zone Adaptive Triggers, 6-axis Gyro/Accel, dual-finger Touchpad, RGB Lightbar) + Nintendo Switch Pro (dual-band LRA HD Rumble, 6-axis Gyro/Accel).
+- **L2 (Optional `@gamepadly/sdk/link`, Windows + USB DualSense only)**: 4-channel 48 kHz audio (Ch0/1 controller speaker + Ch2/3 L/R voice coils) via browser `setSinkId()` OR the open-source MIT companion `Gamepadly Link v0.4.0+` (`protocol/v1.1` tray consent) OR your own forked companion via `createLinkAudio({ httpBase, wsBase })`.
+
+## Recipe 1: New Web Game (Canvas / Three.js / Phaser)
+
+```ts
+import { createGamepadly } from '@gamepadly/sdk';
+import { createGameLoop } from '@gamepadly/sdk/loop';
+
+const hub = createGamepadly();
+const p1 = hub.player(0);
+
+// WebHID MUST be called inside a user click gesture (optional L1 upgrade)
+connectBtn.addEventListener('click', () => hub.connectWebHID());
+
+// Fuse gamepad + keyboard + mouse into semantic actions
+const actions = p1.createActions({
+  actions: {
+    fire: ['r2', 'Space', 'MouseLeft'],
+    jump: ['cross', 'KeyW', 'ArrowUp'],
+  },
+  axes: {
+    moveX: { stick: 'lx', negativeKeys: ['KeyA', 'ArrowLeft'], positiveKeys: ['KeyD', 'ArrowRight'] },
+    moveY: { stick: 'ly', negativeKeys: ['KeyW', 'ArrowUp'], positiveKeys: ['KeyS', 'ArrowDown'] },
+  },
+});
+
+// Re-apply DualSense adaptive triggers whenever WebHID connects
+const syncTriggers = () => p1.triggers.applyPreset('weapon', 'right');
+syncTriggers();
+hub.onCapabilitiesChange(syncTriggers);
+
+const loop = createGameLoop({
+  fixedStep: 1 / 60,
+  onUpdate(dt, now) {
+    actions.update(p1.input.getState(), now);
+    const dx = actions.axis('moveX');
+    if (actions.justPressed('fire')) {
+      // Automatically routes: 4ch_vcm -> hd_rumble -> impulse_triggers -> dual_rumble -> none
+      const routedTier = p1.haptics.playPreset('recoil', { pan: dx });
+    }
+  },
+  onRender() { /* draw frame */ },
+});
+loop.start();
+
+// Always clean up when unmounting
+function cleanup() {
+  loop.dispose();
+  actions.dispose();
+  hub.dispose(); // resets triggers & rumble across all controllers
+}
+```
+
+Available tactile presets (`playPreset`): `'click' | 'tick' | 'recoil' | 'heavy_impact' | 'glass_break' | 'metal_clang' | 'splash' | 'footstep' | 'lock_snap' | 'confirm' | 'error'`.
+Available trigger presets (`applyPreset`): `'off' | 'soft_resistance' | 'heavy_resistance' | 'weapon' | 'bow' | 'machine_gun' | 'wall' | 'brake'`.
+
+## Recipe 2: Retrofit an Existing Keyboard H5 Game (10 Lines)
+
+```ts
+import { createGamepadly } from '@gamepadly/sdk';
+import { createKeyMouseBridge } from '@gamepadly/sdk/bridge';
+
+const hub = createGamepadly();
+const bridge = createKeyMouseBridge({
+  player: hub,
+  profile: 'platformer', // built-in: 'platformer' | 'arcade-4way' | 'racing' | 'twin-stick' | custom BridgeProfile
+});
+bridge.start();
+
+// Optional: fire cross-brand haptics on real game events (returns HapticRouteTier)
+onPlayerHit = (pan) => bridge.triggerHaptic('heavy_impact', { pan, intensity: 0.9 });
+```
+
+## Recipe 3: Hardware-Free Automated Tests (Vitest / Jest)
+
+```ts
+import { describe, expect, it } from 'vitest';
+import { createMockGameSDK } from '@gamepadly/sdk/game';
+import myGame from './my-game';
+
+describe('myGame', () => {
+  it('handles controller input and haptics without physical hardware', async () => {
+    const sdk = createMockGameSDK({ gameId: 'my-game', locale: 'en', players: [{ brand: 'sony' }] });
+    const container = document.createElement('div');
+    const instance = await myGame.mount(container, sdk);
+
+    sdk.mockPlayers[0].state.r2 = 1;
+    expect(sdk.haptics.playPreset('recoil')).toBe('4ch_vcm');
+
+    instance.unmount();
+  });
+});
+```
+
+## Recipe 4: Optional L2 DualSense 4-Channel Audio & Speaker
+
+Only add this if your game explicitly wants Windows USB DualSense speaker + 4ch voice-coil audio:
+
+```ts
+import { createGamepadly } from '@gamepadly/sdk';
+import {
+  LINK_RELEASES_URL,
+  connectDualSenseViaBrowser,
+  connectDualSenseViaCompanion,
+  createLinkAudio,
+} from '@gamepadly/sdk/link';
+
+const audio = createLinkAudio(); // pass { workletUrl } only if CSP blocks blob: worklets
+const hub = createGamepadly({ audio, teardownAudioOnExit: true });
+
+// MUST be called inside a user click (Chrome Local Network Access compliance)
+linkBtn.addEventListener('click', async () => {
+  const res = await connectDualSenseViaCompanion(audio, { minProtocolVersion: 1.1 });
+  if (!res.ok) {
+    // res.error: 'link_not_running' | 'link_outdated' | 'user_denied' | 'consent_timeout'
+    //          | 'consent_busy' | 'origin_not_allowed' | 'dualsense_audio_not_found' | 'failed'
+    console.warn(res.error, res.retryAfterSec, LINK_RELEASES_URL);
+    return;
+  }
+  hub.syncCapabilities();
+});
+
+// Zero-install Chrome/Edge fallback (requires Windows Quadraphonic + one-time audio label permission)
+browserAudioBtn.addEventListener('click', async () => {
+  const res = await connectDualSenseViaBrowser(audio);
+  if (res.ok) hub.syncCapabilities();
+});
+```
+
+## Non-Negotiable Rules for Agents
+
+1. **Never probe `127.0.0.1:5178` or call `connectWebHID()` / `connectDualSenseViaCompanion()` on page load** — always trigger inside a user click gesture (browser WebHID & Chrome LNA requirement).
+2. **Never write controller firmware/NVRAM** — all WebHID calls are strictly volatile runtime commands (triggers, rumble, lightbar) or read-only inspection.
+3. **Always dispose** — call `hub.dispose()` (and `bridge.dispose()` / `loop.dispose()`) on unmount so triggers and rumble reset cleanly.
+4. **Never require Link for gameplay** — always let L0/L1 work out of the box and treat L2 (`@gamepadly/sdk/link`) as an optional enhancement.
+
+## Links
+
+- Live demos: https://gamepadly.github.io/gamepadly-sdk/
+- Compatibility matrix: https://github.com/gamepadly/gamepadly-sdk/blob/main/COMPATIBILITY.md
+- Optional open-source companion (MIT, forkable): https://github.com/gamepadly/gamepadly-link
+- Built by Gamepadly: https://gamepadly.com/sdk

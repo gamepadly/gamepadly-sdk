@@ -65,6 +65,7 @@ export {
   type HapticAudioSink,
   type HapticPulseSpec,
   type HapticRouteContext,
+  type HapticRouteTier,
   type HapticSweepSpec,
   type ImpulseTriggerSpec,
   type NoiseBurstSpec,

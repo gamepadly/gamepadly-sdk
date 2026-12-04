@@ -112,6 +112,8 @@ export interface HapticAudioSink {
   playSample?(id: string, options?: PlaySampleOptions): SamplePlaybackHandle;
 }
 
+export type HapticRouteTier = '4ch_vcm' | 'hd_rumble' | 'impulse_triggers' | 'dual_rumble' | 'none';
+
 export interface HapticRouteContext {
   hid: DualSenseControllerManager;
   audio?: HapticAudioSink | null;
@@ -131,11 +133,13 @@ function canUse4Ch(ctx: HapticRouteContext): boolean {
  * 2. Nintendo Switch Pro dual-band LRA HD Rumble (preserves pan + freqHz)
  * 3. Xbox Series Impulse Triggers (maps pan + crisp frequencies into L/R trigger motors)
  * 4. Standard Gamepad / DualSense legacy dual-motor fallback
+ *
+ * Returns the actual hardware tier selected (`HapticRouteTier`).
  */
-export function routeHapticPulse(ctx: HapticRouteContext, spec: HapticPulseSpec): void {
+export function routeHapticPulse(ctx: HapticRouteContext, spec: HapticPulseSpec): HapticRouteTier {
   if (canUse4Ch(ctx)) {
     ctx.audio!.playHapticPulse(spec);
-    return;
+    return '4ch_vcm';
   }
 
   const matrix = ctx.hid.getCapabilityMatrixForSlot(ctx.slotId);
@@ -151,7 +155,7 @@ export function routeHapticPulse(ctx: HapticRouteContext, spec: HapticPulseSpec)
       durationMs,
     });
     void ctx.hid.playSwitchHdRumble(hdSpec, ctx.slotId);
-    return;
+    return 'hd_rumble';
   }
 
   if (matrix.impulse_triggers?.availability === 'ready') {
@@ -167,12 +171,13 @@ export function routeHapticPulse(ctx: HapticRouteContext, spec: HapticPulseSpec)
       intensity * gripBias,
       ctx.slotId
     );
-    return;
+    return 'impulse_triggers';
   }
 
   const strong = spec.freqHz < 120 ? intensity * 0.8 : intensity * 0.3;
   const weak = spec.freqHz >= 120 ? intensity * 0.85 : intensity * 0.4;
   ctx.hid.triggerGamepadRumbleFallback(weak, strong, durationMs, ctx.slotId);
+  return matrix.dual_motor_rumble?.availability === 'ready' ? 'dual_rumble' : 'none';
 }
 
 /**
@@ -180,11 +185,13 @@ export function routeHapticPulse(ctx: HapticRouteContext, spec: HapticPulseSpec)
  * 1. DualSense 4ch VCM audio sweep
  * 2. Switch Pro multi-step stereo HD Rumble sequence (interpolating pan & frequency)
  * 3. Xbox / standard dual-motor fallback
+ *
+ * Returns the actual hardware tier selected (`HapticRouteTier`).
  */
-export function routeHapticSweep(ctx: HapticRouteContext, spec: HapticSweepSpec): void {
+export function routeHapticSweep(ctx: HapticRouteContext, spec: HapticSweepSpec): HapticRouteTier {
   if (canUse4Ch(ctx)) {
     ctx.audio!.playHapticSweep(spec);
-    return;
+    return '4ch_vcm';
   }
 
   const matrix = ctx.hid.getCapabilityMatrixForSlot(ctx.slotId);
@@ -205,7 +212,7 @@ export function routeHapticSweep(ctx: HapticRouteContext, spec: HapticSweepSpec)
       });
     }
     void ctx.hid.playSwitchHdRumbleSequence(steps, ctx.slotId);
-    return;
+    return 'hd_rumble';
   }
 
   if (matrix.impulse_triggers?.availability === 'ready') {
@@ -220,22 +227,24 @@ export function routeHapticSweep(ctx: HapticRouteContext, spec: HapticSweepSpec)
       intensity * 0.6,
       ctx.slotId
     );
-    return;
+    return 'impulse_triggers';
   }
 
   ctx.hid.triggerGamepadRumbleFallback(intensity * 0.55, intensity * 0.65, durationMs, ctx.slotId);
+  return matrix.dual_motor_rumble?.availability === 'ready' ? 'dual_rumble' : 'none';
 }
 
 /**
  * Plays a named cross-brand tactile preset with optional pan & intensity scale overrides.
+ * Returns the actual hardware tier selected (`HapticRouteTier`).
  */
 export function routeTactilePreset(
   ctx: HapticRouteContext,
   presetId: TactilePresetId,
   opts: { pan?: number; intensity?: number } = {}
-): void {
+): HapticRouteTier {
   const preset = TACTILE_PRESETS[presetId];
-  if (!preset) return;
+  if (!preset) return 'none';
 
   const pan = Math.max(-1, Math.min(1, opts.pan ?? 0));
   const intensity = Math.max(0, Math.min(1, (opts.intensity ?? 1) * preset.intensity));
@@ -249,7 +258,7 @@ export function routeTactilePreset(
       intensity,
       wave: preset.wave,
     });
-    return;
+    return '4ch_vcm';
   }
 
   const matrix = ctx.hid.getCapabilityMatrixForSlot(ctx.slotId);
@@ -265,7 +274,7 @@ export function routeTactilePreset(
       lowWeight: preset.switchHd.lowWeight,
     });
     void ctx.hid.playSwitchHdRumble(hdSpec, ctx.slotId);
-    return;
+    return 'hd_rumble';
   }
 
   if (matrix.impulse_triggers?.availability === 'ready' && preset.triggerEmphasis) {
@@ -280,10 +289,10 @@ export function routeTactilePreset(
       intensity * 0.55,
       ctx.slotId
     );
-    return;
+    return 'impulse_triggers';
   }
 
-  routeHapticPulse(ctx, {
+  return routeHapticPulse(ctx, {
     pan,
     freqHz: preset.freqHz,
     endFreqHz: preset.endFreqHz,
