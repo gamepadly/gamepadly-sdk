@@ -41,7 +41,7 @@ Or load directly in plain HTML with zero bundler:
 
 ```html
 <script type="module">
-  import { createGamepadly, createKeyMouseBridge } from 'https://esm.sh/@gamepadly/sdk@0.6.0/browser';
+  import { createGamepadly, createKeyMouseBridge } from 'https://esm.sh/@gamepadly/sdk@0.7.0/browser';
 </script>
 ```
 

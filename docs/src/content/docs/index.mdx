@@ -48,7 +48,7 @@ import { createGamepadly } from '@gamepadly/sdk';
 import { createKeyMouseBridge } from '@gamepadly/sdk/bridge';
 
 const hub = createGamepadly();
-const bridge = createKeyMouseBridge({ player: hub, profile: 'platformer', keyTarget: document });
+const bridge = createKeyMouseBridge({ player: hub, profile: 'platformer' });
 bridge.start(); // D-pad and left stick → arrow keys, A / Cross → Space, ...
 
 // Then make the game's own events felt:
@@ -86,10 +86,10 @@ No build step: load the SDK from a CDN.
 
 ```html
 <script type="module">
-  import { createGamepadly, createKeyMouseBridge } from 'https://esm.sh/@gamepadly/sdk@0.6.0/browser';
+  import { createGamepadly, createKeyMouseBridge } from 'https://esm.sh/@gamepadly/sdk@0.7.0/browser';
 
   const hub = createGamepadly();
-  createKeyMouseBridge({ player: hub, profile: 'arcade-4way', keyTarget: document }).start();
+  createKeyMouseBridge({ player: hub, profile: 'arcade-4way' }).start();
 </script>
 ```
 

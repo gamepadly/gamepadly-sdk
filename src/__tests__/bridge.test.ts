@@ -140,4 +140,46 @@ describe('createKeyMouseBridge', () => {
 
     bridge.dispose();
   });
+
+  describe('default keyTarget', () => {
+    const codesFrom = (target: EventTarget) => {
+      const codes: string[] = [];
+      target.addEventListener('keydown', (e) => codes.push((e as Event & { code: string }).code));
+      return codes;
+    };
+    const pressSouth = () => {
+      const { state, player } = createMockPlayer();
+      const bridge = createKeyMouseBridge({ player, pointerTarget: null, autoRaf: false, profile: 'platformer' });
+      bridge.start();
+      state.buttons.cross = true;
+      bridge.tick(1 / 60, 16);
+      bridge.dispose();
+    };
+
+    it('dispatches on document, so games listening on document receive the keys', () => {
+      const doc = new EventTarget();
+      vi.stubGlobal('document', doc);
+      vi.stubGlobal('window', new EventTarget());
+      try {
+        const codes = codesFrom(doc);
+        pressSouth();
+        expect(codes).toEqual(['Space']);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('falls back to window where there is no document', () => {
+      const win = new EventTarget();
+      vi.stubGlobal('document', undefined);
+      vi.stubGlobal('window', win);
+      try {
+        const codes = codesFrom(win);
+        pressSouth();
+        expect(codes).toEqual(['Space']);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+  });
 });

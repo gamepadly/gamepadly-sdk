@@ -22,7 +22,7 @@ sidebar:
 npm install @gamepadly/sdk
 ```
 
-不用打包工具？在 `<script type="module">` 里从 `https://esm.sh/@gamepadly/sdk@0.6.0/browser` 导入即可。
+不用打包工具？在 `<script type="module">` 里从 `https://esm.sh/@gamepadly/sdk@0.7.0/browser` 导入即可。
 详见[安装](/sdk/zh/start/installation)。
 
 ## 2. 找到游戏读取键盘的方式
@@ -34,12 +34,12 @@ npm install @gamepadly/sdk
 
 | 游戏代码里写的是 | 传给桥接模块的参数 |
 | :--- | :--- |
-| `window.addEventListener('keydown', …)` | 不用传（默认目标就是 `window`） |
-| `document.addEventListener('keydown', …)` | `keyTarget: document` |
+| `window.addEventListener('keydown', …)` | 不用传 |
+| `document.addEventListener('keydown', …)` | 不用传 |
 | `canvas.addEventListener('keydown', …)` | `keyTarget: canvas` |
 
-桥接模块在 `keyTarget` 上派发事件，事件从那里向上冒泡：在 `document` 上派发的事件也会到达 `window` 上的监听器，
-但在 `window` 上派发的事件永远到不了 `document`。拿不准的话，用 `keyTarget: document`，两种情况都能覆盖。
+桥接模块在 `keyTarget` 上派发事件，默认是 `document`，事件从那里向上冒泡到 `window`。事件不会向下传到某个元素，
+所以在 canvas 上监听按键的游戏需要传 `keyTarget: canvas`。（0.7.0 之前默认是 `window`，旧版本请传 `keyTarget: document`。）
 
 事件同时带有 `code`、`key` 和 `keyCode`，游戏检查哪一个都没关系。
 
@@ -52,7 +52,6 @@ import { createKeyMouseBridge } from '@gamepadly/sdk/bridge';
 const hub = createGamepadly();
 const bridge = createKeyMouseBridge({
   player: hub,
-  keyTarget: document,
   profile: {
     name: 'My game',
     keys: {
@@ -100,7 +99,6 @@ import { createKeyMouseBridge } from '@gamepadly/sdk/bridge';
 const hub = createGamepadly();
 const bridge = createKeyMouseBridge({
   player: hub,
-  keyTarget: document,
   pointerTarget: canvas, // 游戏监听鼠标事件的元素
   onCursorUpdate: (cursor) => drawCrosshair(cursor.x, cursor.y),
   profile: {

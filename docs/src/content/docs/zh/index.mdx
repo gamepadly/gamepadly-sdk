@@ -54,7 +54,7 @@ import { createGamepadly } from '@gamepadly/sdk';
 import { createKeyMouseBridge } from '@gamepadly/sdk/bridge';
 
 const hub = createGamepadly();
-const bridge = createKeyMouseBridge({ player: hub, profile: 'platformer', keyTarget: document });
+const bridge = createKeyMouseBridge({ player: hub, profile: 'platformer' });
 bridge.start(); // 十字键和左摇杆 → 方向键，A / 叉键 → 空格……
 
 // 再让游戏里发生的事情可以被感觉到：
@@ -92,10 +92,10 @@ if (actions.justPressed('fire')) p1.haptics.playPreset('recoil');
 
 ```html
 <script type="module">
-  import { createGamepadly, createKeyMouseBridge } from 'https://esm.sh/@gamepadly/sdk@0.6.0/browser';
+  import { createGamepadly, createKeyMouseBridge } from 'https://esm.sh/@gamepadly/sdk@0.7.0/browser';
 
   const hub = createGamepadly();
-  createKeyMouseBridge({ player: hub, profile: 'arcade-4way', keyTarget: document }).start();
+  createKeyMouseBridge({ player: hub, profile: 'arcade-4way' }).start();
 </script>
 ```
 

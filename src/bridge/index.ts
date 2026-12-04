@@ -43,7 +43,11 @@ export interface KeyMouseBridgeOptions {
   player: PlayerHandle | GamepadlyHub;
   /** Built-in profile name or custom `BridgeProfile`. */
   profile: BuiltinBridgeProfileId | BridgeProfile;
-  /** Target receiving synthetic `KeyboardEvent`s (defaults to `window`). */
+  /**
+   * Target the synthetic `KeyboardEvent`s are dispatched on. Defaults to `document` (or `window` where there is
+   * no document): the events bubble from there, so games listening on `document` or `window` both receive them.
+   * Pass the element when the game listens on one, such as a focused canvas.
+   */
   keyTarget?: EventTarget;
   /** Element receiving synthetic `PointerEvent`/`MouseEvent`s for virtual cursor (defaults to `document.body`). */
   pointerTarget?: HTMLElement | null;
@@ -224,7 +228,8 @@ export function createKeyMouseBridge(options: KeyMouseBridgeOptions): KeyMouseBr
   const hub = isHub(options.player) ? options.player : null;
   const player: PlayerHandle = hub ? hub.active : (options.player as PlayerHandle);
   const keyTarget: EventTarget | undefined =
-    options.keyTarget ?? (typeof window !== 'undefined' ? window : undefined);
+    options.keyTarget ??
+    (typeof document !== 'undefined' ? document : typeof window !== 'undefined' ? window : undefined);
   const pointerTarget: HTMLElement | null =
     options.pointerTarget !== undefined
       ? options.pointerTarget

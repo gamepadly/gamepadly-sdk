@@ -6,14 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-04
+
 ### Added
-- **Documentation site** at https://gamepadly.com/sdk: getting started, guides for every subpath, an API reference generated from the source, the compatibility matrix, and `llms-small.txt` / `llms-full.txt` generated from the same pages alongside the curated `llms.txt`. The whole site (pages, components, and Astro config) lives in [`docs/`](./docs); preview it locally with `pnpm docs:dev`. Home, installation, quick start, and examples are also in Chinese.
+- **Documentation site** at https://gamepadly.com/sdk: getting started, guides for every subpath, an API reference generated from the source, the compatibility matrix, and `llms-small.txt` / `llms-full.txt` generated from the same pages alongside the curated `llms.txt`. The whole site (pages, components, and Astro config) lives in [`docs/`](./docs); preview it locally with `pnpm docs:dev`. The home page and the Get started pages are also in Chinese.
+- Every docs page is also served as Markdown at its URL plus `.md`, for coding agents.
+- `pnpm docs:check` (run in CI) type-checks every TypeScript / JavaScript code block in the docs, README and `llms.txt` against the source, runs the test examples, and checks that pinned CDN versions match `package.json`.
 
 ### Changed
+- **`createKeyMouseBridge()` dispatches keyboard events on `document` by default** (was `window`; falls back to `window` where there is no `document`). Events bubble from `document` to `window`, so games listening on either now work without `keyTarget`. Before, games listening on `document` silently received nothing unless `keyTarget: document` was passed.
+- `llms.txt` rewritten as a step-by-step guide for coding agents: a recipe table, the bridge, action maps, WebHID, tests without a controller, rules and a "done when" checklist.
 - The examples index page (`examples/index.html`) is replaced by the docs [Examples](https://gamepadly.com/sdk/examples) page; the GitHub Pages root redirects there.
 - `llms.txt`: listed the real tactile and trigger preset IDs (the previous list had names that do not exist) and stopped claiming L0 works on every browser.
 - Live examples moved to URLs that match the repo folder: `https://gamepadly.com/sdk/examples/*` (old `/sdk/demos/*` URLs redirect with 301) and `https://gamepadly.github.io/gamepadly-sdk/examples/*.html` (old Pages URLs forward). `bridge-arcade-demo.html` and `diagnostics-demo.html` are now `bridge-arcade.html` and `diagnostics.html`.
 - Diagnostics example: chips for L2 / R2 / Create now light up, and labels follow the connected brand.
+
+### Migration notes
+- A game that handles the same key on both `window` and `document` now receives bridged keys on both. Pass `keyTarget: window` to keep the old behavior.
+- Games that listen on an element (for example a focused canvas) still need `keyTarget: thatElement`, as before.
 
 ## [0.6.0] - 2026-12-04
 

@@ -4,7 +4,7 @@
 
 This file is written for coding agents. Follow it top to bottom: pick a recipe, apply it, run the test, check the "Done when" list. Every code block here type-checks against the current release.
 
-- Package: `@gamepadly/sdk` (current version 0.6.0)
+- Package: `@gamepadly/sdk` (current version 0.7.0)
 - This file: https://gamepadly.com/sdk/llms.txt (fetch it again for a newer release)
 - Docs: https://gamepadly.com/sdk · Source: https://github.com/gamepadly/gamepadly-sdk
 - Each docs page is also available as Markdown: append `.md` to its URL (for example https://gamepadly.com/sdk/start/add-controller.md).
@@ -30,7 +30,7 @@ npm install @gamepadly/sdk
 No bundler (single HTML file): load the browser build inside `<script type="module">` and pin the version.
 
 ```js
-import { createGamepadly, createKeyMouseBridge } from 'https://esm.sh/@gamepadly/sdk@0.6.0/browser';
+import { createGamepadly, createKeyMouseBridge } from 'https://esm.sh/@gamepadly/sdk@0.7.0/browser';
 ```
 
 Subpath imports (bundlers only include what you import):
@@ -55,10 +55,9 @@ Search the game's source for `keydown`, `keyup`, `addEventListener`, `event.code
 
 1. **Which keys** it reads (for example arrows + Space, or WASD + J/K).
 2. **Where it listens**: `window`, `document`, or an element such as a canvas. This decides `keyTarget`:
-   - listens on `window` only: the default target (`window`) works;
-   - listens on `document`: pass `keyTarget: document` (events dispatched on `document` also reach `window` listeners);
-   - listens on an element: pass that element (events bubble up to `document` and `window`).
-   The default dispatches on `window`, which listeners on `document` or on elements never see. A mismatch here is the most common reason "the controller does nothing".
+   - listens on `window` or `document`: leave `keyTarget` out. The default dispatches on `document`, and the events bubble up to `window`;
+   - listens on an element (for example a focused canvas): pass `keyTarget: thatElement` (events bubble up to `document` and `window`).
+   Events never travel down, so the default never reaches listeners on an element. A mismatch here is the most common reason "the controller does nothing". (Before 0.7.0 the default was `window`; with an older version, pass `keyTarget: document`.)
 3. **Mouse use**: if the game aims or clicks with the mouse, use the `pointer` option (A3).
 
 Synthetic events carry `code`, `key` and `keyCode` (inferred from `code`), so games that read any of the three work.
@@ -72,7 +71,7 @@ import { createKeyMouseBridge } from '@gamepadly/sdk/bridge';
 const hub = createGamepadly();
 const bridge = createKeyMouseBridge({
   player: hub,
-  keyTarget: document, // where the game listens, see A1
+  // keyTarget: canvas, // only if the game listens on an element, see A1
   profile: {
     name: 'My game',
     keys: {

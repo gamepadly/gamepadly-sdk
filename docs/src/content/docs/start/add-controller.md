@@ -23,7 +23,7 @@ See [Use with AI agents](/sdk/start/ai-agents).
 npm install @gamepadly/sdk
 ```
 
-No bundler? Import from `https://esm.sh/@gamepadly/sdk@0.6.0/browser` in a `<script type="module">` instead.
+No bundler? Import from `https://esm.sh/@gamepadly/sdk@0.7.0/browser` in a `<script type="module">` instead.
 See [Installation](/sdk/start/installation).
 
 ## 2. Find how your game reads the keyboard
@@ -35,13 +35,13 @@ Search the game's code for `keydown` and note two things:
 
 | The game calls | Pass to the bridge |
 | :--- | :--- |
-| `window.addEventListener('keydown', …)` | nothing (the default target is `window`) |
-| `document.addEventListener('keydown', …)` | `keyTarget: document` |
+| `window.addEventListener('keydown', …)` | nothing |
+| `document.addEventListener('keydown', …)` | nothing |
 | `canvas.addEventListener('keydown', …)` | `keyTarget: canvas` |
 
-The bridge dispatches its events on `keyTarget`, and they bubble up from there: an event dispatched on `document`
-also reaches `window` listeners, but one dispatched on `window` never reaches `document`. If you are unsure,
-`keyTarget: document` covers both.
+The bridge dispatches its events on `keyTarget`, which defaults to `document`, and they bubble up from there to
+`window`. Events never travel down to an element, so a game that listens on its canvas needs `keyTarget: canvas`.
+(Before version 0.7.0 the default was `window`. On an older version, pass `keyTarget: document`.)
 
 The events carry `code`, `key` and `keyCode`, so it does not matter which of the three the game checks.
 
@@ -54,7 +54,6 @@ import { createKeyMouseBridge } from '@gamepadly/sdk/bridge';
 const hub = createGamepadly();
 const bridge = createKeyMouseBridge({
   player: hub,
-  keyTarget: document,
   profile: {
     name: 'My game',
     keys: {
@@ -102,7 +101,6 @@ import { createKeyMouseBridge } from '@gamepadly/sdk/bridge';
 const hub = createGamepadly();
 const bridge = createKeyMouseBridge({
   player: hub,
-  keyTarget: document,
   pointerTarget: canvas, // the element the game listens on for mouse events
   onCursorUpdate: (cursor) => drawCrosshair(cursor.x, cursor.y),
   profile: {
