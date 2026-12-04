@@ -4,7 +4,7 @@ Add cross-brand controller input, adaptive triggers, HD rumble, and haptics to a
 
 Powered by the same open hardware & diagnostics stack behind [gamepadly.com](https://gamepadly.com) and built to run 100% independently on any HTTPS origin.
 
-- **Live Standalone Demos**: [Cross-Brand Haptics Playground](https://gamepadly.com/sdk/demos/playground.html) · [Keyboard H5 Game Adapter](https://gamepadly.com/sdk/demos/bridge-arcade-demo.html) · [Custom Diagnostics UI](https://gamepadly.com/sdk/demos/diagnostics-demo.html)
+- **Live Standalone Demos**: [Cross-Brand Haptics Playground](https://gamepadly.com/sdk/demos/playground) · [Keyboard H5 Game Adapter](https://gamepadly.com/sdk/demos/bridge-arcade-demo) · [Custom Diagnostics UI](https://gamepadly.com/sdk/demos/diagnostics-demo)
 - **For AI Coding Agents**: [`llms.txt`](https://gamepadly.com/sdk/llms.txt) (drop into Claude Code, Cursor, Codex, or Antigravity)
 - **Docs & Reference**: [SDK Overview](https://gamepadly.com/sdk) · [Compatibility Matrix](./COMPATIBILITY.md) · [Changelog](./CHANGELOG.md) · [Security](./SECURITY.md)
 
@@ -109,7 +109,7 @@ bridge.start();
 bridge.triggerHaptic('heavy_impact', { pan: -0.6 });
 ```
 
-Try it live: [Keyboard H5 Game Adapter Demo](https://gamepadly.com/sdk/demos/bridge-arcade-demo.html).
+Try it live: [Keyboard H5 Game Adapter Demo](https://gamepadly.com/sdk/demos/bridge-arcade-demo).
 
 ---
 
@@ -132,7 +132,7 @@ function frame(now: number) {
 requestAnimationFrame(frame);
 ```
 
-Try it live: [Custom Diagnostics UI Demo](https://gamepadly.com/sdk/demos/diagnostics-demo.html).
+Try it live: [Custom Diagnostics UI Demo](https://gamepadly.com/sdk/demos/diagnostics-demo).
 
 ---
 
