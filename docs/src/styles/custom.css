@@ -1,0 +1,157 @@
+/* gamepadly.com palette (Apple iOS system colors, light only) mapped onto Starlight tokens. */
+:root,
+:root[data-theme='light'] {
+  --gp-ink: #1c1c1e;
+  --gp-muted: #6e6e73;
+  --gp-subtle: #f2f2f7;
+  --gp-border: #e5e5ea;
+  --gp-blue: #007aff;
+  --gp-blue-press: #0066d6;
+
+  --sl-font: 'Inter Variable', Inter, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', 'Segoe UI', system-ui, sans-serif;
+  --sl-font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --sl-color-accent-low: #e5f1ff;
+  --sl-color-accent: var(--gp-blue);
+  --sl-color-accent-high: #0058b8;
+  --sl-color-white: var(--gp-ink);
+  --sl-color-gray-1: #1c1c1e;
+  --sl-color-gray-2: #3a3a3c;
+  --sl-color-gray-3: #6e6e73;
+  --sl-color-gray-4: #8e8e93;
+  --sl-color-gray-5: #d1d1d6;
+  --sl-color-gray-6: #f2f2f7;
+  --sl-color-gray-7: #f9f9fb;
+  --sl-color-black: #ffffff;
+  --sl-color-bg-nav: rgba(255, 255, 255, 0.86);
+  --sl-color-bg-sidebar: #ffffff;
+  --sl-color-hairline: var(--gp-border);
+  --sl-color-hairline-light: var(--gp-border);
+  --sl-color-hairline-shade: var(--gp-border);
+
+  --sl-nav-height: 4.25rem;
+  --sl-content-width: 46rem;
+  --sl-text-h1: 2.125rem;
+}
+
+body {
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  -webkit-font-smoothing: antialiased;
+}
+
+header.header {
+  backdrop-filter: saturate(180%) blur(16px);
+  border-bottom-color: var(--gp-border);
+}
+
+.sl-markdown-content h1,
+.sl-markdown-content h2,
+.sl-markdown-content h3,
+h1#_top {
+  letter-spacing: -0.025em;
+  font-weight: 650;
+  color: var(--gp-ink);
+}
+
+.sl-markdown-content :not(pre) > code {
+  background: var(--gp-subtle);
+  border: 0;
+  border-radius: 6px;
+  padding: 0.1em 0.35em;
+  font-size: 0.88em;
+  color: var(--gp-ink);
+}
+
+.sl-markdown-content a {
+  text-underline-offset: 3px;
+}
+
+.sl-markdown-content table {
+  font-size: 0.9em;
+}
+
+/* Sidebar: quiet labels, pill highlight for the current page like the main site's nav. */
+.sidebar-content a[aria-current='page'],
+.sidebar-content a[aria-current='page']:hover {
+  background: var(--gp-subtle);
+  color: var(--gp-ink);
+  font-weight: 600;
+  border-radius: 8px;
+}
+.sidebar-content .large {
+  font-weight: 600;
+  color: var(--gp-ink);
+}
+
+/* Buttons and cards follow the main site's rounded pill/card language. */
+.sl-link-button {
+  border-radius: 999px;
+  font-weight: 500;
+}
+.sl-link-button.primary {
+  background: var(--gp-blue);
+  border-color: var(--gp-blue);
+  color: #fff;
+}
+.sl-link-button.primary:hover {
+  background: var(--gp-blue-press);
+}
+.card,
+.sl-link-card {
+  border-radius: 1.25rem !important;
+  border-color: var(--gp-border) !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+
+.hero h1 {
+  letter-spacing: -0.035em;
+}
+
+starlight-tabs [role='tab'][aria-selected='true'] {
+  border-color: var(--gp-blue);
+  color: var(--gp-ink);
+}
+
+.social-icons a {
+  color: var(--gp-muted);
+}
+.social-icons a:hover {
+  color: var(--gp-ink);
+}
+
+/* Splash hero: single column with no artwork, main-site heading scale. */
+@media (min-width: 50rem) {
+  .hero {
+    grid-template-columns: 1fr;
+    padding-block: 4.5rem 2rem;
+  }
+}
+.hero h1 {
+  font-size: clamp(2rem, 1.1rem + 2.8vw, 3.125rem);
+  font-weight: 650;
+  letter-spacing: -0.035em;
+}
+.hero .copy > * {
+  max-width: 40rem;
+}
+.hero .tagline {
+  font-size: 1.0625rem;
+  line-height: 1.6;
+  color: var(--gp-muted);
+}
+
+/* Cards: one neutral treatment instead of Starlight's rotating accent colors. */
+.card {
+  --sl-card-border: var(--gp-border);
+  --sl-card-bg: var(--gp-subtle);
+}
+.card .icon {
+  color: var(--gp-ink);
+  border-radius: 8px;
+  padding: 0.3em;
+}
+.card .title {
+  font-size: 1.125rem;
+  letter-spacing: -0.02em;
+}

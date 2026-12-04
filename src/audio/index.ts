@@ -3,6 +3,8 @@
  *
  * Feed it any `AudioRoutingProvider`: `createPcAudioRouting(new AudioContext())` for PC-only playback,
  * `ThreeLayerAudioEngine` / `createLinkAudio()` from `@gamepadly/sdk/link` for DualSense 4ch, or your own engine.
+ *
+ * @module @gamepadly/sdk/audio
  */
 export {
   createPcAudioRouting,

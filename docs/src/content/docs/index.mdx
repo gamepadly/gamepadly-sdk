@@ -1,0 +1,70 @@
+---
+title: Gamepadly SDK
+description: Add cross-brand controller input, adaptive triggers, HD rumble, and haptics to any web game. Zero runtime dependencies, pure browser by default.
+template: splash
+hero:
+  title: Controllers for web games, in about 10 lines
+  tagline: '@gamepadly/sdk adds cross-brand input, PS5 adaptive triggers, Switch Pro HD Rumble, Xbox impulse triggers, and haptics to Canvas, Three.js, Phaser, or plain HTML games. Zero runtime dependencies. No companion app required.'
+  actions:
+    - text: Get started
+      link: /sdk/docs/start/quick-start
+      icon: right-arrow
+    - text: Live examples
+      link: /sdk/docs/examples
+      variant: minimal
+    - text: GitHub
+      link: https://github.com/gamepadly/gamepadly-sdk
+      icon: github
+      variant: minimal
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+```bash
+npm install @gamepadly/sdk
+```
+
+```ts
+import { createGamepadly } from '@gamepadly/sdk';
+
+const hub = createGamepadly();
+const p1 = hub.player(0);
+
+const actions = p1.createActions({
+  actions: { jump: ['south', 'Space'], fire: ['r2', 'MouseLeft'] },
+});
+// each frame:
+actions.update(p1.input.getState(), performance.now());
+if (actions.justPressed('fire')) p1.haptics.playPreset('recoil'); // best haptics this pad supports
+```
+
+<CardGrid>
+  <Card title="Every controller, one API" icon="puzzle">
+    Xbox, PlayStation, Switch Pro, and generic pads share one input model with position-based button names
+    (`south` is A, Cross, or B), raw 0% deadzone sticks, and up to four players.
+  </Card>
+  <Card title="Hardware features without plugins" icon="rocket">
+    One click upgrades DualSense to WebHID for 10-zone adaptive triggers, gyro, touchpad, and lightbar, and
+    Switch Pro for HD Rumble. Haptics fall back automatically on every other pad.
+  </Card>
+  <Card title="Retrofit keyboard games" icon="setting">
+    `@gamepadly/sdk/bridge` turns controller input into the keyboard and mouse events an existing game already
+    listens to, without touching its game loop.
+  </Card>
+  <Card title="Built for AI agents and CI" icon="approve-check">
+    A single-file [`llms.txt`](https://gamepadly.com/sdk/llms.txt) for coding agents, observable haptic return
+    values, and `createMockGameSDK()` for hardware-free unit tests.
+  </Card>
+</CardGrid>
+
+## Three capability tiers
+
+| Tier | What you get | What it needs |
+| :--- | :--- | :--- |
+| **L0** | Gamepad API input, dual-motor rumble, Xbox impulse triggers (Chrome / Edge) | Nothing. No prompts. |
+| **L1** | DualSense adaptive triggers, gyro, touchpad, lightbar; Switch Pro HD Rumble and gyro | One WebHID permission click in desktop Chrome / Edge |
+| **L2** | DualSense 4-channel audio: controller speaker plus left/right voice-coil haptics | Optional. Windows + USB, via `@gamepadly/sdk/link` |
+
+Games always work at L0. Higher tiers are progressive enhancements that never block gameplay. See
+[Capability tiers](/sdk/docs/start/tiers) and the [compatibility matrix](/sdk/docs/compatibility) for what has
+been verified on real hardware.
