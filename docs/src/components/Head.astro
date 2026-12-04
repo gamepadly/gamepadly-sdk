@@ -1,0 +1,8 @@
+---
+import Default from '@astrojs/starlight/components/Head.astro';
+// Untranslated pages render English content under /zh/. Keep them usable but out of search indexes.
+const { isFallback } = Astro.locals.starlightRoute;
+---
+
+<Default />
+{isFallback && <meta name="robots" content="noindex, follow" />}
