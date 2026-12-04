@@ -4,6 +4,22 @@ All notable changes to `@gamepadly/sdk` are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). While in `0.x`, minor versions (`0.x.0`) may introduce additive features and occasional breaking changes (always documented here with migration notes); patch versions (`0.x.y`) are strictly backward-compatible bug fixes.
 
+## [0.6.0] - 2026-12-04
+
+### Added
+- **Position-based button names**: action maps (`createActions()` / `createActionTracker()`) and key/mouse bridge profiles accept `south`, `east`, `west`, `north`, `select`, `start`, and `home` alongside the existing names. `south` is the bottom face button on every brand (Xbox A, PlayStation Cross, Nintendo B). Exported `BUTTON_ALIASES`, `resolveButtonName()`, `ButtonAlias`, and `ButtonInput`.
+- **`getButtonLabel(button, brand)`**: plain-text prompt labels that match what is printed on the player's controller (`'A'` / `'Cross'` / `'B'`, `'RT'` / `'R2'` / `'ZR'`, ...).
+- **Gamepad API mapping awareness**: every `UnifiedInputState` now carries `mapping` (`'standard' | 'nonstandard' | 'custom' | 'hid' | 'none'`). When the browser reports a non-standard layout, `getCapabilities()` explains it in `standard_input.reason`.
+- **Custom layouts**: `createGamepadly({ gamepadMappings })`, `new DualSenseControllerManager({ gamepadMappings })`, and `manager.setGamepadMappings()` remap buttons, stick axes (with optional inversion), and analog triggers read from buttons or axes. Exported `GamepadMappingRule`, `GamepadAxisSource`, `GamepadTriggerSource`, `InputMapping`, and `DualSenseControllerManagerOptions`.
+- Tests for the haptic routing fallback chain (`4ch_vcm → hd_rumble → impulse_triggers → dual_rumble → none`), button aliases, and mapping rules.
+
+### Changed
+- **Compatibility matrix now reflects actual hardware verification**: only Windows + desktop Chrome / Edge is marked **Verified**. macOS, Linux, Firefox, Safari, mobile browsers, and third-party pads are **Implemented (Untested)** until confirmed on hardware. Added a section on non-standard Gamepad API mappings.
+- README and `llms.txt` use position-based names, document layouts, and state line counts that match the code.
+
+### Migration notes
+- No breaking runtime changes. If you construct `UnifiedInputState` objects by hand (instead of `createEmptyInput()`), add `mapping: 'none'` (or the appropriate value) to satisfy the new required field.
+
 ## [0.5.0] - 2026-12-04
 
 ### Added

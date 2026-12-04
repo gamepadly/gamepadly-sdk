@@ -1,6 +1,6 @@
 # `@gamepadly/sdk`
 
-Add cross-brand controller input, adaptive triggers, HD rumble, and haptics to any web game (hand-written or built by AI coding agents) in ~10 lines — **zero runtime dependencies**, pure browser by default.
+Add cross-brand controller input, adaptive triggers, HD rumble, and haptics to any web game, hand-written or built by AI coding agents. An existing keyboard game needs about 10 lines of glue. **Zero runtime dependencies**, pure browser by default.
 
 Powered by the same open hardware & diagnostics stack behind [gamepadly.com](https://gamepadly.com) and built to run 100% independently on any HTTPS origin.
 
@@ -21,7 +21,7 @@ Modern web frameworks and AI coding agents let you build a Canvas, Three.js, or 
 - **L0 — Works everywhere, zero prompts**: Gamepad API with 0% hidden deadzone, P1–P4 multi-controller slots, dual-motor rumble, and native **Xbox Series Impulse Triggers** (`trigger-rumble` in Chrome/Edge).
 - **L1 — One-click WebHID, zero install (USB & Bluetooth)**: **PS5 DualSense / Edge** 10-zone Adaptive Triggers, 6-axis Gyro/Accel, dual-finger Touchpad, RGB Lightbar & read-only hardware info; **Nintendo Switch Pro** dual-band LRA **HD Rumble**, 6-axis Gyro/Accel & read-only SPI calibration.
 - **L2 — Optional 4-channel DualSense audio & speaker (`@gamepadly/sdk/link`)**: **Not required by default.** When a game explicitly wants Windows USB DualSense speaker + L/R voice-coil haptics, use zero-install browser `setSinkId()`, recommend the open-source MIT companion [`gamepadly-link`](https://github.com/gamepadly/gamepadly-link) (`protocol/v1.1` tray consent), or fork/build your own companion from its open protocol spec.
-- **Built for AI Agents & Automated Testing**: Semantic `createActions()`, 10-line keyboard H5 retrofit (`@gamepadly/sdk/bridge`), observable `HapticRouteTier` return values, concise [`llms.txt`](./llms.txt), and `createMockGameSDK()` for hardware-free Vitest unit tests.
+- **Built for AI Agents & Automated Testing**: Semantic `createActions()` with brand-neutral button names, ~10-line keyboard H5 retrofit (`@gamepadly/sdk/bridge`), observable `HapticRouteTier` return values, concise [`llms.txt`](./llms.txt), and `createMockGameSDK()` for hardware-free Vitest unit tests.
 - **Hardware-safe by default**: Read-only HID inspection (never flashes firmware/NVRAM), Switch Pro amplitudes clamped `<= 0.85` with neutral silence packets, automatic `pagehide`/`beforeunload`/`dispose()` emergency reset, and Chrome Local Network Access (LNA) compliance.
 
 ---
@@ -38,13 +38,13 @@ Or load directly in plain HTML with zero bundler:
 
 ```html
 <script type="module">
-  import { createGamepadly, createKeyMouseBridge } from 'https://esm.sh/@gamepadly/sdk@0.5.0/browser';
+  import { createGamepadly, createKeyMouseBridge } from 'https://esm.sh/@gamepadly/sdk@0.6.0/browser';
 </script>
 ```
 
 ---
 
-## 15-Line Quick Start (Zero Link Dependency)
+## Quick Start: New Game (Zero Link Dependency)
 
 ```ts
 import { createGamepadly } from '@gamepadly/sdk';
@@ -55,7 +55,7 @@ const p1 = hub.player(0);
 connectBtn.addEventListener('click', () => hub.connectWebHID()); // optional L1 PS5 / Switch Pro upgrade
 
 const actions = p1.createActions({
-  actions: { fire: ['r2', 'Space', 'MouseLeft'], jump: ['cross', 'KeyW', 'ArrowUp'] },
+  actions: { fire: ['r2', 'Space', 'MouseLeft'], jump: ['south', 'KeyW', 'ArrowUp'] },
   axes: { moveX: { stick: 'lx', negativeKeys: ['KeyA', 'ArrowLeft'], positiveKeys: ['KeyD', 'ArrowRight'] } },
 });
 
@@ -79,11 +79,27 @@ loop.start();
 
 ---
 
+## Button Names, Prompts & Layouts
+
+Use position-based names so the same code reads naturally on every brand. `south` is the bottom face button everywhere (Xbox **A**, PlayStation **Cross**, Nintendo **B**); `east`, `west`, `north`, `select`, `start`, and `home` follow the same rule. The original names (`cross`, `circle`, `options`, ...) keep working.
+
+```ts
+import { getButtonLabel } from '@gamepadly/sdk';
+
+const actions = p1.createActions({ actions: { jump: ['south', 'Space'], back: ['east', 'Escape'] } });
+const brand = p1.getCapabilities().identity.brand;
+hint.textContent = `Press ${getButtonLabel('south', brand)} to jump`; // "A" | "Cross" | "B"
+```
+
+Button positions are only guaranteed when the browser reports the standard Gamepad layout. Check `p1.input.getState().mapping`: on `'nonstandard'` (common in Firefox and Safari) pass your own `gamepadMappings` to `createGamepadly()`, or offer WebHID for DualSense / Switch Pro. See [Compatibility § 5](./COMPATIBILITY.md#5-non-standard-gamepad-api-mappings).
+
+---
+
 ## Subpath Modules
 
 | Import | Purpose |
 | :--- | :--- |
-| `@gamepadly/sdk` | Core `createGamepadly()` hub, P1–P4 players, `createActions()`, `createMotionTracker()`, `createTouchpadGestures()`, `createTactileBuffer()`, cross-brand haptics (`HapticRouteTier`) & protocol encoders |
+| `@gamepadly/sdk` | Core `createGamepadly()` hub, P1–P4 players, `createActions()`, `getButtonLabel()`, `createMotionTracker()`, `createTouchpadGestures()`, `createTactileBuffer()`, cross-brand haptics (`HapticRouteTier`) & protocol encoders |
 | `@gamepadly/sdk/bridge` | `createKeyMouseBridge()` + built-in profiles (`platformer`, `arcade-4way`, `racing`, `twin-stick`) for adapting keyboard/mouse H5 games in minutes |
 | `@gamepadly/sdk/loop` | Lightweight DPR `createCanvasStage()`, `createGameLoop({ fixedStep })`, and `createDisposables()` |
 | `@gamepadly/sdk/diagnostics` | Headless tester core: `createControllerTelemetry()`, 72-sector `createCircularity()` / `buildSectorPath()`, `StickDriftTracker`, `ButtonBounceTracker` |

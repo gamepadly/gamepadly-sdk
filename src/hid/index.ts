@@ -126,9 +126,52 @@ export interface TouchFinger {
   y: number; // 0..1
 }
 
+/**
+ * How the active input snapshot's buttons and axes were mapped.
+ * - `standard`: browser reports the W3C "standard" Gamepad layout (indices are reliable)
+ * - `nonstandard`: browser reports `mapping === ''`; indices are read as if standard and may be misnamed
+ * - `custom`: a `GamepadMappingRule` matched this pad and remapped it
+ * - `hid`: decoded directly from WebHID reports (always correct)
+ * - `none`: keyboard/mouse fallback or disconnected
+ */
+export type InputMapping = 'standard' | 'nonstandard' | 'custom' | 'hid' | 'none';
+
+/** Raw axis source for a remapped stick axis. */
+export type GamepadAxisSource = number | { index: number; invert?: boolean };
+
+/** Raw source for a remapped analog trigger (0..1). */
+export type GamepadTriggerSource =
+  | { button: number }
+  /** `range: 'signed'` (default) treats -1 as released and 1 as fully pressed; `'unsigned'` reads 0..1. */
+  | { axis: number; range?: 'signed' | 'unsigned' };
+
+/**
+ * Custom Gamepad API layout for controllers the browser exposes with a non-standard mapping
+ * (common in Firefox and Safari, and for some third-party pads). Unlisted buttons/axes keep their
+ * W3C standard index. Pass rules via `createGamepadly({ gamepadMappings })` or
+ * `manager.setGamepadMappings()`.
+ */
+export interface GamepadMappingRule {
+  /** Return true when this rule applies, e.g. `(pad) => pad.mapping === '' && pad.id.includes('054c')`. */
+  match: (pad: { id: string; mapping: string; index: number }) => boolean;
+  /** SDK button name → raw `pad.buttons[]` index. */
+  buttons?: Partial<Record<ButtonName, number>>;
+  /** Stick axis → raw `pad.axes[]` index (optionally inverted). */
+  axes?: Partial<Record<'lx' | 'ly' | 'rx' | 'ry', GamepadAxisSource>>;
+  /** Analog trigger → raw button or axis. */
+  triggers?: Partial<Record<'l2' | 'r2', GamepadTriggerSource>>;
+}
+
+export interface DualSenseControllerManagerOptions {
+  /** Custom layouts for Gamepad API controllers; the first matching rule wins. */
+  gamepadMappings?: GamepadMappingRule[];
+}
+
 export interface UnifiedInputState {
   connected: boolean;
   source: 'webhid' | 'gamepad' | 'keyboard_mouse' | 'none';
+  /** How buttons/axes were mapped for this snapshot (see `InputMapping`). */
+  mapping: InputMapping;
   deviceName: string;
   isDualSense: boolean;
   identity: ControllerIdentity;
@@ -194,6 +237,15 @@ export interface SwitchHdRumbleSpec {
   /** Auto-stop duration in ms (default 220, clamped 30..2500) */
   durationMs?: number;
 }
+
+/** W3C "standard" Gamepad button indices for each SDK button name. */
+const STANDARD_GAMEPAD_BUTTON_INDEX: ReadonlyArray<readonly [ButtonName, number]> = [
+  ['cross', 0], ['circle', 1], ['square', 2], ['triangle', 3],
+  ['l1', 4], ['r1', 5], ['l2Btn', 6], ['r2Btn', 7],
+  ['create', 8], ['options', 9], ['l3', 10], ['r3', 11],
+  ['up', 12], ['down', 13], ['left', 14], ['right', 15],
+  ['ps', 16], ['touchpadClick', 17],
+];
 
 const SONY_VENDOR_ID = 0x054c;
 const DUALSENSE_PIDS = [0x0ce6, 0x0df2];
@@ -438,6 +490,7 @@ export function createEmptyInput(): UnifiedInputState {
   return {
     connected: false,
     source: 'none',
+    mapping: 'none',
     deviceName: '',
     isDualSense: false,
     identity: {
@@ -599,6 +652,17 @@ function createDefaultOutState(playerIndex = 0): HidOutState {
 }
 
 export class DualSenseControllerManager {
+  private gamepadMappings: GamepadMappingRule[];
+
+  constructor(options: DualSenseControllerManagerOptions = {}) {
+    this.gamepadMappings = [...(options.gamepadMappings ?? [])];
+  }
+
+  /** Replace the custom Gamepad API layouts (first matching rule wins). */
+  public setGamepadMappings(rules: GamepadMappingRule[]): void {
+    this.gamepadMappings = [...rules];
+  }
+
   private hidSessions = new Map<string, HidDeviceSession>();
   private nextHidSeq = 1;
   private activeSlotId: string | null = null;
@@ -1036,6 +1100,7 @@ export class DualSenseControllerManager {
     const input = createEmptyInput();
     input.connected = true;
     input.source = 'webhid';
+    input.mapping = 'hid';
     input.isDualSense = true;
     input.deviceName = device.productName || displayName;
     input.identity = {
@@ -1131,6 +1196,7 @@ export class DualSenseControllerManager {
     const input = createEmptyInput();
     input.connected = true;
     input.source = 'webhid';
+    input.mapping = 'hid';
     input.isDualSense = false;
     input.deviceName = device.productName || displayName;
     input.identity = {
@@ -1677,32 +1743,46 @@ export class DualSenseControllerManager {
       transport: 'unknown',
       source: 'gamepad',
     };
-    // ZERO deadzone masking on Gamepad API raw axes
-    out.lx = clamp(pad.axes[0] ?? 0);
-    out.ly = clamp(pad.axes[1] ?? 0);
-    out.rx = clamp(pad.axes[2] ?? 0);
-    out.ry = clamp(pad.axes[3] ?? 0);
-    out.l2 = Math.max(0, Math.min(1, pad.buttons[6]?.value ?? 0));
-    out.r2 = Math.max(0, Math.min(1, pad.buttons[7]?.value ?? 0));
+    const rule = this.gamepadMappings.find((r) => {
+      try {
+        return r.match({ id: pad.id || '', mapping: pad.mapping ?? 'standard', index: pad.index });
+      } catch {
+        return false;
+      }
+    });
+    // Only an explicit empty string means "non-standard"; older shims omit the field entirely.
+    out.mapping = rule ? 'custom' : pad.mapping === '' ? 'nonstandard' : 'standard';
 
-    out.buttons.cross = Boolean(pad.buttons[0]?.pressed);
-    out.buttons.circle = Boolean(pad.buttons[1]?.pressed);
-    out.buttons.square = Boolean(pad.buttons[2]?.pressed);
-    out.buttons.triangle = Boolean(pad.buttons[3]?.pressed);
-    out.buttons.l1 = Boolean(pad.buttons[4]?.pressed);
-    out.buttons.r1 = Boolean(pad.buttons[5]?.pressed);
-    out.buttons.l2Btn = Boolean(pad.buttons[6]?.pressed);
-    out.buttons.r2Btn = Boolean(pad.buttons[7]?.pressed);
-    out.buttons.create = Boolean(pad.buttons[8]?.pressed);
-    out.buttons.options = Boolean(pad.buttons[9]?.pressed);
-    out.buttons.l3 = Boolean(pad.buttons[10]?.pressed);
-    out.buttons.r3 = Boolean(pad.buttons[11]?.pressed);
-    out.buttons.up = Boolean(pad.buttons[12]?.pressed);
-    out.buttons.down = Boolean(pad.buttons[13]?.pressed);
-    out.buttons.left = Boolean(pad.buttons[14]?.pressed);
-    out.buttons.right = Boolean(pad.buttons[15]?.pressed);
-    out.buttons.ps = Boolean(pad.buttons[16]?.pressed);
-    out.buttons.touchpadClick = Boolean(pad.buttons[17]?.pressed);
+    const axis = (name: 'lx' | 'ly' | 'rx' | 'ry', fallback: number) => {
+      const src = rule?.axes?.[name];
+      if (src === undefined) return clamp(pad.axes[fallback] ?? 0);
+      const index = typeof src === 'number' ? src : src.index;
+      const invert = typeof src === 'number' ? false : Boolean(src.invert);
+      const v = clamp(pad.axes[index] ?? 0);
+      return invert ? -v : v;
+    };
+    const unit = (v: number) => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0));
+    const trigger = (name: 'l2' | 'r2', fallback: number) => {
+      const src = rule?.triggers?.[name];
+      if (!src) return unit(pad.buttons[fallback]?.value ?? 0);
+      if ('button' in src) return unit(pad.buttons[src.button]?.value ?? 0);
+      const raw = pad.axes[src.axis] ?? (src.range === 'unsigned' ? 0 : -1);
+      return unit(src.range === 'unsigned' ? raw : (raw + 1) / 2);
+    };
+    const pressed = (name: ButtonName, fallback: number) =>
+      Boolean(pad.buttons[rule?.buttons?.[name] ?? fallback]?.pressed);
+
+    // ZERO deadzone masking on Gamepad API raw axes
+    out.lx = axis('lx', 0);
+    out.ly = axis('ly', 1);
+    out.rx = axis('rx', 2);
+    out.ry = axis('ry', 3);
+    out.l2 = trigger('l2', 6);
+    out.r2 = trigger('r2', 7);
+
+    for (const [name, index] of STANDARD_GAMEPAD_BUTTON_INDEX) out.buttons[name] = pressed(name, index);
+    if (rule?.triggers?.l2) out.buttons.l2Btn = out.buttons.l2Btn || out.l2 > 0.5;
+    if (rule?.triggers?.r2) out.buttons.r2Btn = out.buttons.r2Btn || out.r2 > 0.5;
     out.touch.active = false;
     out.touch2.active = false;
     out.battery.known = false;
@@ -1752,6 +1832,7 @@ export class DualSenseControllerManager {
     const out = this.fallbackInput;
     out.connected = false;
     out.source = 'keyboard_mouse';
+    out.mapping = 'none';
     out.deviceName = 'Keyboard & Mouse';
     out.isDualSense = false;
     out.identity = {
@@ -1836,7 +1917,14 @@ export class DualSenseControllerManager {
     }
 
     return {
-      standard_input: { inherent: true, availability: 'ready' },
+      standard_input: {
+        inherent: true,
+        availability: 'ready',
+        reason:
+          state.mapping === 'nonstandard'
+            ? 'Browser reports a non-standard layout; buttons may be misnamed. Provide createGamepadly({ gamepadMappings }) or connect via WebHID.'
+            : undefined,
+      },
       analog_triggers: {
         inherent: !isNintendo,
         availability: isNintendo ? 'unsupported' : 'ready',
