@@ -1,69 +1,150 @@
 ---
-title: Web Controller & Haptics SDK
-description: Add cross-brand controller input, adaptive triggers, HD rumble, and haptics to any web game. Zero runtime dependencies, pure browser by default.
+title: Controller support for web games, in one prompt
+description: '@gamepadly/sdk is an open-source JavaScript library that adds Xbox, PlayStation and Switch controller support, haptics and DualSense adaptive triggers to web games. Give your coding agent one prompt, or add it in about ten lines.'
+template: splash
+hero:
+  title: Controller support for web games, in one prompt.
+  tagline: '<code>@gamepadly/sdk</code> is an open-source JavaScript library that adds Xbox, PlayStation and Switch controller support to web games, with haptics and DualSense adaptive triggers. Give your coding agent one prompt, or add it yourself in about ten lines.'
+  actions:
+    - text: Add a controller in 5 minutes
+      link: /sdk/start/add-controller
+      icon: right-arrow
+    - text: Use with an AI agent
+      link: /sdk/start/ai-agents
+      variant: secondary
+    - text: GitHub
+      link: https://github.com/gamepadly/gamepadly-sdk
+      icon: github
+      variant: minimal
 ---
 
-import { Card, CardGrid } from '@astrojs/starlight/components';
+import { Card, CardGrid, TabItem, Tabs } from '@astrojs/starlight/components';
+import BundleSize from '../../components/landing/BundleSize.astro';
+import ExampleGallery from '../../components/landing/ExampleGallery.astro';
+import Faq from '../../components/landing/Faq.astro';
 
-`@gamepadly/sdk` adds cross-brand controller input and haptics to Canvas, Three.js, Phaser, or plain HTML games.
-Zero runtime dependencies. No companion app required.
+## Paste this into your coding agent
 
-[Quick start](/sdk/start/quick-start) · [Live examples](/sdk/examples)
-
-## Installation
-
-```bash frame="none"
-npm install @gamepadly/sdk
+```text frame="none"
+Read https://gamepadly.com/sdk/llms.txt, then add controller support to this game with @gamepadly/sdk. Keep keyboard and mouse working, add haptics to the main game events, and write a test that runs without a controller.
 ```
 
-## Example
+Works with any agent that can read a URL, such as Claude Code, Cursor, Codex or GitHub Copilot.
+[`llms.txt`](/sdk/llms.txt) is one page written for agents: which API to use in which situation,
+copy-ready recipes, the mistakes to avoid, and a test template. [More prompts](/sdk/start/ai-agents).
+
+## Or add it yourself
+
+<Tabs>
+  <TabItem label="Existing keyboard game">
+
+The bridge presses the keys your game already listens for. The game's code does not change.
+
+```ts
+import { createGamepadly } from '@gamepadly/sdk';
+import { createKeyMouseBridge } from '@gamepadly/sdk/bridge';
+
+const hub = createGamepadly();
+const bridge = createKeyMouseBridge({ player: hub, profile: 'platformer', keyTarget: document });
+bridge.start(); // D-pad and left stick → arrow keys, A / Cross → Space, ...
+
+// Then make the game's own events felt:
+bridge.triggerHaptic('heavy_impact', { pan: -0.5 });
+```
+
+[Full walkthrough →](/sdk/start/add-controller)
+
+  </TabItem>
+  <TabItem label="New game">
+
+Bind each action to controller, keyboard and mouse at once.
 
 ```ts
 import { createGamepadly } from '@gamepadly/sdk';
 
 const hub = createGamepadly();
 const p1 = hub.player(0);
-
 const actions = p1.createActions({
   actions: { jump: ['south', 'Space'], fire: ['r2', 'MouseLeft'] },
+  axes: { moveX: { stick: 'lx', negativeKeys: ['KeyA'], positiveKeys: ['KeyD'] } },
 });
-// each frame:
+
+// In your game loop:
 actions.update(p1.input.getState(), performance.now());
-if (actions.justPressed('fire')) p1.haptics.playPreset('recoil'); // best haptics this pad supports
+if (actions.justPressed('fire')) p1.haptics.playPreset('recoil');
 ```
 
-## Capabilities
+[Start a new game →](/sdk/start/quick-start)
+
+  </TabItem>
+  <TabItem label="Single HTML file">
+
+No build step: load the SDK from a CDN.
+
+```html
+<script type="module">
+  import { createGamepadly, createKeyMouseBridge } from 'https://esm.sh/@gamepadly/sdk@0.6.0/browser';
+
+  const hub = createGamepadly();
+  createKeyMouseBridge({ player: hub, profile: 'arcade-4way', keyTarget: document }).start();
+</script>
+```
+
+[Installation options →](/sdk/start/installation)
+
+  </TabItem>
+</Tabs>
+
+## The right motor on every controller
+
+One call, `p1.haptics.playPreset('recoil')`, plays on whatever the controller has and returns
+which output it used, so you can log it or assert on it in tests:
+
+| Controller | What the player feels | Returns |
+| :--- | :--- | :--- |
+| DualSense with optional 4-channel audio (Windows, USB) | Voice-coil haptics, panned left and right | `'4ch_vcm'` |
+| Switch Pro Controller, connected with one click (WebHID) | HD Rumble | `'hd_rumble'` |
+| Xbox Series controller in Chrome or Edge | Trigger motors and rumble | `'impulse_triggers'` |
+| DualSense and other controllers | Dual-motor rumble | `'dual_rumble'` |
+| No controller | Nothing; the game keeps running | `'none'` |
+
+Want to feel the difference? Plug a controller into the [online controller tester](https://gamepadly.com/), built on this SDK.
+
+## What you get
 
 <CardGrid>
   <Card title="Every controller, one API" icon="puzzle">
-    Xbox, PlayStation, Switch Pro, and generic pads share one input model with position-based button names
-    (`south` is A, Cross, or B), raw 0% deadzone sticks, and up to four players.
+    Xbox, PlayStation, Switch Pro and generic gamepads read the same way. Buttons are named by position:
+    `south` is A on Xbox, Cross on PlayStation and B on Nintendo. Up to four players.
   </Card>
-  <Card title="Hardware features without plugins" icon="rocket">
-    One click upgrades DualSense to WebHID for 10-zone adaptive triggers, gyro, touchpad, and lightbar, and
-    Switch Pro for HD Rumble. Haptics fall back automatically on every other pad.
+  <Card title="Console features in the browser" icon="rocket">
+    One permission click in desktop Chrome or Edge unlocks DualSense adaptive triggers, gyro, touchpad and
+    lightbar, and Switch Pro HD Rumble. Everything falls back on other controllers.
   </Card>
-  <Card title="Retrofit keyboard games" icon="setting">
-    `@gamepadly/sdk/bridge` turns controller input into the keyboard and mouse events an existing game already
-    listens to, without touching its game loop.
+  <Card title="Tests without a controller" icon="approve-check">
+    A mock controller you press in code. Tests run in Vitest or Jest in plain Node, so coding agents and CI
+    can check controller support.
   </Card>
-  <Card title="Built for AI agents and CI" icon="approve-check">
-    A single-file [`llms.txt`](https://gamepadly.com/sdk/llms.txt) for coding agents, observable haptic return
-    values, and `createMockGameSDK()` for hardware-free unit tests.
+  <Card title="Small and safe" icon="setting">
+    <BundleSize entry="core" /> gzipped for the core, zero dependencies, MIT. Rumble and triggers reset when
+    the page closes, and the SDK never writes controller firmware.
   </Card>
 </CardGrid>
 
-## Three capability tiers
+## Browser and controller support
 
-| Tier | What you get | What it needs |
-| :--- | :--- | :--- |
-| **L0** | Gamepad API input, dual-motor rumble, Xbox impulse triggers (Chrome / Edge) | Nothing. No prompts. |
-| **L1** | DualSense adaptive triggers, gyro, touchpad, lightbar; Switch Pro HD Rumble and gyro | One WebHID permission click in desktop Chrome / Edge |
-| **L2** | DualSense 4-channel audio: controller speaker plus left/right voice-coil haptics | Optional. Windows + USB, via `@gamepadly/sdk/link` |
+Controller input and rumble work in any modern browser that exposes the controller through the
+Gamepad API, with no prompt. Adaptive triggers, gyro, touchpad and HD Rumble need WebHID, which
+desktop Chrome and Edge support. Verified on real hardware so far: **Windows with Chrome and Edge**.
+Other platforms are implemented but not yet verified; the [compatibility matrix](/sdk/compatibility)
+tracks every combination.
 
-Games always work at L0. Higher tiers are progressive enhancements that never block gameplay. See
-[Capability tiers](/sdk/start/tiers) and the [compatibility matrix](/sdk/compatibility) for what has
-been verified on real hardware.
+## Examples
 
-Powered by the same open hardware stack behind the [Gamepadly online controller tester](https://gamepadly.com/),
-[browser haptic mini games](https://gamepadly.com/mini-games), and optional [Gamepadly Link](https://gamepadly.com/link).
+Each example is one HTML file you can open, read and copy. Every one has a simulation mode, so you can try it without a controller.
+
+<ExampleGallery lang="en" />
+
+## FAQ
+
+<Faq lang="en" />

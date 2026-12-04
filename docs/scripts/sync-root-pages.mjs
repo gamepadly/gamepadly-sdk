@@ -1,4 +1,5 @@
-// Turns the repo-root COMPATIBILITY.md and CHANGELOG.md into docs pages, so each fact has one source.
+// Prepares generated docs inputs: turns the repo-root COMPATIBILITY.md and CHANGELOG.md into docs pages
+// (so each fact has one source) and measures bundle sizes (measure-bundle-size.mjs).
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,3 +28,4 @@ await syncRootDoc(
   'Which browsers, operating systems, and controllers @gamepadly/sdk supports, and what has been verified on real hardware.'
 );
 await syncRootDoc('CHANGELOG.md', 'changelog', 'Changelog', 'Release notes and migration notes for @gamepadly/sdk.');
+await import('./measure-bundle-size.mjs');

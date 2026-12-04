@@ -61,6 +61,8 @@ Browsers only guarantee button and axis positions when a controller reports `gam
 - When `mapping === 'nonstandard'`, the SDK still reads the standard indices and `getCapabilities()` explains the risk in `standard_input.reason`. Show a hint, offer WebHID for DualSense / Switch Pro, or supply your own layout:
 
 ```ts
+import { createGamepadly } from '@gamepadly/sdk';
+
 const hub = createGamepadly({
   gamepadMappings: [
     {

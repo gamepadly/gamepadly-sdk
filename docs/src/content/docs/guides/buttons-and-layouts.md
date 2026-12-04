@@ -59,6 +59,8 @@ Button positions are only reliable when the browser reports the W3C **standard**
 3. Pass your own layout:
 
 ```ts
+import { createGamepadly } from '@gamepadly/sdk';
+
 const hub = createGamepadly({
   gamepadMappings: [
     {

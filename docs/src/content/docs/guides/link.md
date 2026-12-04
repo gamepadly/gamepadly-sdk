@@ -33,6 +33,8 @@ There are two ways to reach the device. Both must start from a click.
 ## Through the browser
 
 ```ts
+import { connectDualSenseViaBrowser } from '@gamepadly/sdk/link';
+
 browserButton.onclick = async () => {
   const res = await connectDualSenseViaBrowser(audio);
   if (res.ok) hub.syncCapabilities();
@@ -50,6 +52,8 @@ read audio device names.
 in the tray first.
 
 ```ts
+import { LINK_RELEASES_URL, connectDualSenseViaCompanion } from '@gamepadly/sdk/link';
+
 linkButton.onclick = async () => {
   const res = await connectDualSenseViaCompanion(audio, { minProtocolVersion: 1.1 });
   if (!res.ok) {

@@ -1,95 +1,68 @@
-# @gamepadly/sdk — AI Coding Agent Integration Guide (llms.txt)
+# @gamepadly/sdk
 
-> Add cross-brand controller input, adaptive triggers, HD rumble, and haptics to any web game (Three.js, Canvas, Phaser, PixiJS, React, Vue, or plain HTML); an existing keyboard game needs about 10 lines of glue. Zero runtime dependencies. Pure browser L0/L1 by default — does NOT require Gamepadly Link unless you want optional Windows USB DualSense 4-channel speaker/voice-coil audio (L2).
+> @gamepadly/sdk adds controller support to web games: Xbox, PlayStation, Switch Pro and generic gamepads through one API, with haptics that pick the best motor each controller has, DualSense adaptive triggers, and a bridge that makes an existing keyboard game playable on a controller without changing its code. MIT, zero runtime dependencies, ESM + TypeScript types, runs in the browser with no install, no account and no companion app.
 
-## Install & Entrypoints
+This file is written for coding agents. Follow it top to bottom: pick a recipe, apply it, run the test, check the "Done when" list. Every code block here type-checks against the current release.
+
+- Package: `@gamepadly/sdk` (current version 0.6.0)
+- Docs: https://gamepadly.com/sdk · Source: https://github.com/gamepadly/gamepadly-sdk
+- Each docs page is also available as Markdown: append `.md` to its URL (for example https://gamepadly.com/sdk/start/add-controller.md).
+
+## 1. Pick a recipe
+
+| The user's situation | Use |
+| :--- | :--- |
+| A game already works with keyboard (and maybe mouse), and you should not rewrite its input code | **Recipe A: bridge** (`@gamepadly/sdk/bridge`) |
+| You are writing the game's input code (new game, or a game you are refactoring) | **Recipe B: action map** (`p1.createActions()`) |
+| The user wants DualSense adaptive triggers, Switch Pro HD Rumble, gyro or touchpad | Add **Recipe C: WebHID upgrade** on top of A or B |
+| Any of the above | Always add **Recipe D: test without a controller** |
+| A single HTML file with no build step | Import from the CDN (section 2), then use A or B |
+
+Do not add `@gamepadly/sdk/link` (DualSense speaker and 4-channel audio) unless the user explicitly asks for it. See section 9.
+
+## 2. Install
 
 ```bash
 npm install @gamepadly/sdk
 ```
 
-Zero-bundler HTML:
+No bundler (single HTML file): load the browser build inside `<script type="module">` and pin the version.
+
 ```js
 import { createGamepadly, createKeyMouseBridge } from 'https://esm.sh/@gamepadly/sdk@0.6.0/browser';
 ```
 
-Tree-shakable subpaths (import only what you need):
-- `@gamepadly/sdk` — `createGamepadly()`, P1–P4 players, `createActions()`, `getButtonLabel()`, `createMotionTracker()`, `createTouchpadGestures()`, cross-brand `haptics` (`pulse` / `sweep` / `playPreset` -> returns `HapticRouteTier`), `triggers`, `lightbar`
-- `@gamepadly/sdk/bridge` — `createKeyMouseBridge()` + presets (`platformer`, `arcade-4way`, `racing`, `twin-stick`) to retrofit existing keyboard/mouse H5 games
-- `@gamepadly/sdk/loop` — `createCanvasStage()`, `createGameLoop({ fixedStep })`, `createDisposables()`
-- `@gamepadly/sdk/game` — portable `defineGame()`, `createGameHost()`, and `createMockGameSDK()` for hardware-free unit tests
-- `@gamepadly/sdk/diagnostics` — `createControllerTelemetry()`, `buildSectorPath()`, stick drift & button bounce diagnostics
-- `@gamepadly/sdk/audio` — `createSampleBank()`, `createPcAudioRouting()` (sample playback on any `AudioContext`, no Link needed)
-- `@gamepadly/sdk/mic` — `createMicBlowSensor()`, `createMicLevelMeter()`
-- `@gamepadly/sdk/link` — OPTIONAL L2 DualSense 4-channel voice-coil + speaker audio (`createLinkAudio()`, `connectDualSenseViaCompanion()`, `connectDualSenseViaBrowser()`)
+Subpath imports (bundlers only include what you import):
 
-## Hardware Capability Tiers (Zero-Friction Progressive Enhancement)
+| Import | Contains |
+| :--- | :--- |
+| `@gamepadly/sdk` | `createGamepadly()`, players, `createActions()`, haptics, triggers, lightbar, `getButtonLabel()`, `createMotionTracker()`, `createTouchpadGestures()` |
+| `@gamepadly/sdk/bridge` | `createKeyMouseBridge()` and built-in profiles |
+| `@gamepadly/sdk/game` | `createMockPlayerHandle()`, `createMockGameSDK()`, `defineGame()`, `createGameHost()` |
+| `@gamepadly/sdk/loop` | `createGameLoop()`, `createCanvasStage()`, `createDisposables()` |
+| `@gamepadly/sdk/diagnostics` | Controller tester core: stick circularity, drift, button bounce |
+| `@gamepadly/sdk/audio`, `/mic`, `/link` | Samples, microphone blow detection, optional DualSense 4-channel audio |
+| `@gamepadly/sdk/browser` | Everything above in one ESM file for CDN use |
 
-- **L0 (Default, zero prompts, any browser with the Gamepad API; verified on Windows Chrome/Edge)**: Gamepad API (0% hidden deadzone) + dual-motor rumble + native Xbox Series Impulse Triggers (`trigger-rumble` in Chrome/Edge).
-- **L1 (One-click `hub.connectWebHID()` in desktop Chrome/Edge, USB & Bluetooth, zero install)**: PS5 DualSense / Edge (10-zone Adaptive Triggers, 6-axis Gyro/Accel, dual-finger Touchpad, RGB Lightbar) + Nintendo Switch Pro (dual-band LRA HD Rumble, 6-axis Gyro/Accel).
-- **L2 (Optional `@gamepadly/sdk/link`, Windows + USB DualSense only)**: 4-channel 48 kHz audio (Ch0/1 controller speaker + Ch2/3 L/R voice coils) via browser `setSinkId()` OR the open-source MIT companion `Gamepadly Link v0.4.0+` (`protocol/v1.1` tray consent) OR your own forked companion via `createLinkAudio({ httpBase, wsBase })`.
+## 3. Recipe A: make a keyboard game playable on a controller
 
-## Button Names & Layouts
+The bridge reads the controller and dispatches the `KeyboardEvent`s the game already listens for. The game's code does not change.
 
-- Prefer position-based names in action maps and bridge profiles: `south` / `east` / `west` / `north` (bottom / right / left / top face button), `select`, `start`, `home`. `south` is Xbox A, PlayStation Cross, Nintendo B. Legacy names (`cross`, `circle`, `square`, `triangle`, `create`, `options`, `ps`) still work.
-- For on-screen prompts use `getButtonLabel('south', p1.getCapabilities().identity.brand)` (returns `'A'`, `'Cross'`, or `'B'`). Never hard-code one brand's labels.
-- `p1.input.getState().mapping` is `'standard' | 'nonstandard' | 'custom' | 'hid' | 'none'`. On `'nonstandard'` (common in Firefox/Safari) button positions may be wrong: show a hint, offer `hub.connectWebHID()` for DualSense / Switch Pro, or pass `createGamepadly({ gamepadMappings: [{ match, buttons, axes, triggers }] })`.
+### A1. Inspect the game first
 
-## Recipe 1: New Web Game (Canvas / Three.js / Phaser)
+Search the game's source for `keydown`, `keyup`, `addEventListener`, `event.code`, `event.key` and `keyCode`, and write down:
 
-```ts
-import { createGamepadly } from '@gamepadly/sdk';
-import { createGameLoop } from '@gamepadly/sdk/loop';
+1. **Which keys** it reads (for example arrows + Space, or WASD + J/K).
+2. **Where it listens**: `window`, `document`, or an element such as a canvas. This decides `keyTarget`:
+   - listens on `window` only: the default target (`window`) works;
+   - listens on `document`: pass `keyTarget: document` (events dispatched on `document` also reach `window` listeners);
+   - listens on an element: pass that element (events bubble up to `document` and `window`).
+   The default dispatches on `window`, which listeners on `document` or on elements never see. A mismatch here is the most common reason "the controller does nothing".
+3. **Mouse use**: if the game aims or clicks with the mouse, use the `pointer` option (A3).
 
-const hub = createGamepadly();
-const p1 = hub.player(0);
+Synthetic events carry `code`, `key` and `keyCode` (inferred from `code`), so games that read any of the three work.
 
-// WebHID MUST be called inside a user click gesture (optional L1 upgrade)
-connectBtn.addEventListener('click', () => hub.connectWebHID());
-
-// Fuse gamepad + keyboard + mouse into semantic actions
-const actions = p1.createActions({
-  actions: {
-    fire: ['r2', 'Space', 'MouseLeft'],
-    jump: ['south', 'KeyW', 'ArrowUp'],
-  },
-  axes: {
-    moveX: { stick: 'lx', negativeKeys: ['KeyA', 'ArrowLeft'], positiveKeys: ['KeyD', 'ArrowRight'] },
-    moveY: { stick: 'ly', negativeKeys: ['KeyW', 'ArrowUp'], positiveKeys: ['KeyS', 'ArrowDown'] },
-  },
-});
-
-// Re-apply DualSense adaptive triggers whenever WebHID connects
-const syncTriggers = () => p1.triggers.applyPreset('weapon', 'right');
-syncTriggers();
-hub.onCapabilitiesChange(syncTriggers);
-
-const loop = createGameLoop({
-  fixedStep: 1 / 60,
-  onUpdate(dt, now) {
-    actions.update(p1.input.getState(), now);
-    const dx = actions.axis('moveX');
-    if (actions.justPressed('fire')) {
-      // Automatically routes: 4ch_vcm -> hd_rumble -> impulse_triggers -> dual_rumble -> none
-      const routedTier = p1.haptics.playPreset('recoil', { pan: dx });
-    }
-  },
-  onRender() { /* draw frame */ },
-});
-loop.start();
-
-// Always clean up when unmounting
-function cleanup() {
-  loop.dispose();
-  actions.dispose();
-  hub.dispose(); // resets triggers & rumble across all controllers
-}
-```
-
-Available tactile presets (`playPreset`): `'click' | 'ratchet' | 'wall_hit' | 'marble_click' | 'recoil' | 'heavy_impact' | 'lock_unlock' | 'splash' | 'boost' | 'error_buzz'`.
-Available trigger presets (`applyPreset`): `'off' | 'weapon' | 'heavy_weapon' | 'bow' | 'abs' | 'soft_wall' | 'rapid_pulse' | 'precision_damp'`.
-
-## Recipe 2: Retrofit an Existing Keyboard H5 Game (~10 Lines)
+### A2. Code
 
 ```ts
 import { createGamepadly } from '@gamepadly/sdk';
@@ -98,85 +71,256 @@ import { createKeyMouseBridge } from '@gamepadly/sdk/bridge';
 const hub = createGamepadly();
 const bridge = createKeyMouseBridge({
   player: hub,
-  profile: 'platformer', // built-in: 'platformer' | 'arcade-4way' | 'racing' | 'twin-stick' | custom BridgeProfile
+  keyTarget: document, // where the game listens, see A1
+  profile: {
+    name: 'My game',
+    keys: {
+      // controller input -> KeyboardEvent.code (string, rule object, or array of either)
+      up: 'KeyW',
+      down: 'KeyS',
+      left: 'KeyA',
+      right: 'KeyD',
+      'ly-': 'KeyW',
+      'ly+': 'KeyS',
+      'lx-': 'KeyA',
+      'lx+': 'KeyD',
+      south: { code: 'Space', hapticOnPress: 'click' }, // A / Cross / B
+      west: 'KeyJ', // X / Square / Y
+      r2: { code: 'KeyK', threshold: 0.3 },
+      start: 'Escape',
+    },
+  },
 });
 bridge.start();
 
-// Optional: fire cross-brand haptics on real game events (returns HapticRouteTier)
-onPlayerHit = (pan) => bridge.triggerHaptic('heavy_impact', { pan, intensity: 0.9 });
+// Haptics from game events, not from key presses: hook the game's own hit / explosion / pickup code.
+function onPlayerHit(fromX: number, playerX: number) {
+  bridge.triggerHaptic('heavy_impact', { pan: Math.sign(fromX - playerX) * 0.6 });
+}
+
+// When the game is torn down (SPA route change, React unmount, restart):
+function teardown() {
+  bridge.dispose(); // releases held keys and resets triggers
+  hub.dispose(); // stops rumble and resets every controller
+}
 ```
 
-## Recipe 3: Hardware-Free Automated Tests (Vitest / Jest)
+Controller inputs you can map in `keys`: button names (section 8), `l2` / `r2` (analog, pressed above `threshold`, default 0.45), and stick directions `lx-`, `lx+`, `ly-` (up), `ly+` (down), `rx-`, `rx+`, `ry-`, `ry+`.
+Rule fields: `code`, optional `key` / `keyCode` overrides, `threshold`, `repeatMs` + `repeatDelayMs` (auto-repeat while held, for grid and puzzle games), `hapticOnPress`, `hapticPan`.
+
+### A3. Built-in profiles
+
+Use one only if the game reads exactly these keys; otherwise write a custom profile as in A2.
+
+| `profile` | Mapping |
+| :--- | :--- |
+| `'platformer'` | D-pad and left stick → arrow keys; south → `Space`; west → `KeyZ`; east → `KeyX`; R2 → `ShiftLeft`; start → `Escape`; right trigger `soft_wall` |
+| `'arcade-4way'` | D-pad and left stick → arrow keys with auto-repeat; south → `Space`; east → `Escape`; start → `Enter` |
+| `'racing'` | D-pad and left stick → `ArrowLeft` / `ArrowRight`; R2 → `ArrowUp`; L2 → `ArrowDown`; south → `Space`; west → `ShiftLeft`; start → `Escape`; triggers `abs` (left) and `bow` (right) |
+| `'twin-stick'` | D-pad and left stick → WASD; south → `Space`; west → `KeyR`; start → `Escape`; right stick moves a virtual mouse cursor, R2 / L2 left / right click; triggers `precision_damp` (left) and `weapon` (right) |
+
+Mouse-aimed games: add `pointer: { stick: 'right', clickButton: 'r2', secondaryClickButton: 'l2' }` to a custom profile. The cursor dispatches pointer and mouse events on `pointerTarget` (default `document.body`); pass the game's canvas instead if it listens there, and use `onCursorUpdate` to draw a cursor.
+
+Other bridge methods: `bridge.setProfile(profile)` (for example menu versus gameplay), `bridge.stop()`, `bridge.tick(dtSec, nowMs)` with `autoRaf: false` to drive it from your own loop.
+
+## 4. Recipe B: action map for game code you control
+
+```ts
+import { createGamepadly } from '@gamepadly/sdk';
+import { createGameLoop } from '@gamepadly/sdk/loop';
+
+const hub = createGamepadly();
+const p1 = hub.player(0); // P1. hub.player(1) is P2, up to four players
+
+const actions = p1.createActions({
+  actions: {
+    jump: ['south', 'Space', 'ArrowUp'],
+    fire: ['r2', 'KeyJ', 'MouseLeft'],
+    pause: ['start', 'Escape'],
+  },
+  axes: {
+    moveX: { stick: 'lx', negativeKeys: ['KeyA', 'ArrowLeft'], positiveKeys: ['KeyD', 'ArrowRight'] },
+    moveY: { stick: 'ly', negativeKeys: ['KeyW'], positiveKeys: ['KeyS'] },
+  },
+});
+
+const loop = createGameLoop({
+  fixedStep: 1 / 60,
+  onUpdate(dt, now) {
+    actions.update(p1.input.getState(), now); // once per update, before reading actions
+    const vx = actions.axis('moveX'); // -1..1 from stick or keys, 0.08 deadzone applied
+    if (actions.justPressed('jump')) {
+      /* jump */
+    }
+    if (actions.justPressed('fire')) {
+      p1.haptics.playPreset('recoil', { pan: vx * 0.5 });
+    }
+  },
+  onRender() {
+    /* draw */
+  },
+});
+loop.start();
+
+function teardown() {
+  loop.dispose();
+  actions.dispose();
+  hub.dispose();
+}
+```
+
+Bindings are button names (section 8), `l2` / `r2`, stick directions (`lx+`, `ly-`, ...), any `KeyboardEvent.code`, and `MouseLeft` / `MouseRight` / `MouseMiddle`. Readers: `justPressed`, `isPressed`, `justReleased`, `action(name)` (`{ pressed, justPressed, justReleased, heldMs, value }`), `axis(name)`. `createGameLoop` is optional: call `actions.update()` from any existing loop. Space, arrows and Tab are `preventDefault()`-ed outside form fields so the page does not scroll.
+
+Controllers are hidden from web pages until the player presses a button. Until `p1.input.getState().connected` is true, show a hint such as "Press any button on your controller". For prompts, use the label printed on the player's controller:
+
+```ts
+import { getButtonLabel } from '@gamepadly/sdk';
+
+const brand = p1.getCapabilities().identity.brand; // 'sony' | 'xbox' | 'nintendo' | 'generic' | 'none'
+const hint = `Press ${getButtonLabel('south', brand)} to jump`; // "A", "Cross" or "B"
+hub.onCapabilitiesChange(() => {
+  /* re-render prompts: the player may switch controllers */
+});
+```
+
+## 5. Recipe C: WebHID upgrade (DualSense triggers, Switch Pro HD Rumble, gyro)
+
+Optional and progressive. Desktop Chrome and Edge only; the game must keep working without it.
+
+```ts
+const canUseWebHID = typeof navigator !== 'undefined' && 'hid' in navigator;
+connectButton.hidden = !canUseWebHID;
+
+// The browser requires a user gesture: call connectWebHID() only from a click handler.
+connectButton.addEventListener('click', () => {
+  void hub.connectWebHID(); // opens the browser's device picker
+});
+void hub.reconnectAuthorized(); // reattaches previously approved controllers, no prompt
+
+// Trigger effects only reach the controller after WebHID connects: re-apply on every change.
+const applyTriggers = () => p1.triggers.applyPreset('weapon', 'right');
+applyTriggers();
+hub.onCapabilitiesChange(applyTriggers);
+```
+
+Trigger calls are no-ops on controllers without adaptive triggers, so call them unconditionally. Bridge profiles apply their `triggers` automatically. Custom effects: `p1.triggers.setRight({ type: 'weapon', startZone: 2, endZone: 5, strength: 7 })` (zones 0–9, strengths 1–8; types `feedback`, `slope`, `weapon`, `vibration`, `off`). Reset with `p1.triggers.reset()`. Motion: `createMotionTracker()`; touchpad: `createTouchpadGestures()`; lightbar: `p1.lightbar.setColor(r, g, b)`.
+
+## 6. Recipe D: test without a controller
+
+Runs in Vitest or Jest, in a plain Node environment (no jsdom needed). `createMockPlayerHandle()` is a fake controller whose `state` you edit.
 
 ```ts
 import { describe, expect, it } from 'vitest';
-import { createMockGameSDK } from '@gamepadly/sdk/game';
-import myGame from './my-game';
+import { createKeyMouseBridge } from '@gamepadly/sdk/bridge';
+import { createMockPlayerHandle } from '@gamepadly/sdk/game';
 
-describe('myGame', () => {
-  it('handles controller input and haptics without physical hardware', async () => {
-    const sdk = createMockGameSDK({ gameId: 'my-game', locale: 'en', players: [{ brand: 'sony' }] });
-    const container = document.createElement('div');
-    const instance = await myGame.mount(container, sdk);
+describe('controller support', () => {
+  it('maps the south button to Space', () => {
+    const pad = createMockPlayerHandle({ brand: 'xbox' });
+    const target = new EventTarget();
+    const pressed: string[] = [];
+    target.addEventListener('keydown', (e) => pressed.push((e as KeyboardEvent).code));
 
-    sdk.mockPlayers[0].state.r2 = 1;
-    expect(sdk.haptics.playPreset('recoil')).toBe('4ch_vcm');
+    const bridge = createKeyMouseBridge({
+      player: pad,
+      profile: 'platformer',
+      keyTarget: target,
+      pointerTarget: null,
+      autoRaf: false,
+    });
+    bridge.start();
 
-    instance.unmount();
+    pad.state.buttons.cross = true; // state uses base names: south = cross
+    bridge.tick(1 / 60, 16);
+    expect(pressed).toEqual(['Space']);
+
+    pad.state.lx = -1; // full left on the left stick
+    bridge.tick(1 / 60, 32);
+    expect(pressed).toContain('ArrowLeft');
+    bridge.dispose();
+  });
+
+  it('reads actions and reports which haptic output played', () => {
+    const pad = createMockPlayerHandle({ brand: 'sony' });
+    const actions = pad.createActions({ actions: { jump: ['south', 'Space'] } });
+
+    pad.state.buttons.cross = true;
+    actions.update(pad.input.getState(), 16);
+    expect(actions.justPressed('jump')).toBe(true);
+    expect(pad.haptics.playPreset('recoil')).toBe('4ch_vcm');
   });
 });
 ```
 
-## Recipe 4: Optional L2 DualSense 4-Channel Audio & Speaker
+Mock state fields: `buttons.<baseName>` (booleans), `lx` / `ly` / `rx` / `ry` (-1..1), `l2` / `r2` (0..1). Mock brands route haptics as: `'sony'` → `'4ch_vcm'`, `'nintendo'` → `'hd_rumble'`, `'xbox'` → `'impulse_triggers'`, `'generic'` → `'dual_rumble'`. Pass `tier: 'dualsense_hid_only'` for a DualSense without 4-channel audio. Games written against the portable `GameModule` contract can use `createMockGameSDK()` instead (see https://gamepadly.com/sdk/guides/games-and-testing.md).
 
-Only add this if your game explicitly wants Windows USB DualSense speaker + 4ch voice-coil audio:
+## 7. Haptics
 
-```ts
-import { createGamepadly } from '@gamepadly/sdk';
-import {
-  LINK_RELEASES_URL,
-  connectDualSenseViaBrowser,
-  connectDualSenseViaCompanion,
-  createLinkAudio,
-} from '@gamepadly/sdk/link';
+Every haptic call picks the richest output the controller has and returns which one played (`HapticRouteTier`):
 
-const audio = createLinkAudio(); // pass { workletUrl } only if CSP blocks blob: worklets
-const hub = createGamepadly({ audio, teardownAudioOnExit: true });
+| Return value | Output |
+| :--- | :--- |
+| `'4ch_vcm'` | DualSense voice coils through optional 4-channel audio (section 9) |
+| `'hd_rumble'` | Switch Pro HD Rumble (WebHID) |
+| `'impulse_triggers'` | Xbox trigger motors (Chrome / Edge) |
+| `'dual_rumble'` | Standard dual-motor rumble |
+| `'none'` | No controller or no rumble support |
 
-// MUST be called inside a user click (Chrome Local Network Access compliance)
-linkBtn.addEventListener('click', async () => {
-  const res = await connectDualSenseViaCompanion(audio, { minProtocolVersion: 1.1 });
-  if (!res.ok) {
-    // res.error: 'link_not_running' | 'link_outdated' | 'user_denied' | 'consent_timeout'
-    //          | 'consent_busy' | 'origin_not_allowed' | 'dualsense_audio_not_found' | 'failed'
-    console.warn(res.error, res.retryAfterSec, LINK_RELEASES_URL);
-    return;
-  }
-  hub.syncCapabilities();
-});
+- Presets: `p1.haptics.playPreset(id, { pan, intensity })` with `'click' | 'ratchet' | 'wall_hit' | 'marble_click' | 'recoil' | 'heavy_impact' | 'lock_unlock' | 'splash' | 'boost' | 'error_buzz'`. `pan` is -1 (left) to 1 (right).
+- Custom: `p1.haptics.pulse({ freqHz, durationMs, intensity, pan })`, `p1.haptics.sweep({ fromPan, toPan, fromHz, toHz, durationMs, intensity })`.
+- Continuous: `const h = p1.haptics.createContinuous('engine')` then `h.update({ intensity, speed })` each frame and `h.stop()`. Textures: `'ice' | 'metal' | 'gravel' | 'grass' | 'water' | 'engine' | 'tension'`.
+- Plain rumble: `p1.haptics.rumble({ weak, strong, durationMs })`. Stop everything: `p1.haptics.stop()`.
+- Trigger presets (`p1.triggers.applyPreset(id, side)`): `'off' | 'weapon' | 'heavy_weapon' | 'bow' | 'abs' | 'soft_wall' | 'rapid_pulse' | 'precision_damp'`; `side` is `'left' | 'right' | 'both'` (default).
 
-// Zero-install Chrome/Edge fallback (requires Windows Quadraphonic + one-time audio label permission)
-browserAudioBtn.addEventListener('click', async () => {
-  const res = await connectDualSenseViaBrowser(audio);
-  if (res.ok) hub.syncCapabilities();
-});
-```
+Good defaults: `click` for UI, `recoil` for shots, `heavy_impact` for taking damage, `wall_hit` for collisions, `boost` for dashes, `error_buzz` for invalid actions. Keep haptics short and tied to game events; never vibrate continuously in menus.
 
-## Non-Negotiable Rules for Agents
+## 8. Button names
 
-1. **Never probe `127.0.0.1:5178` or call `connectWebHID()` / `connectDualSenseViaCompanion()` on page load** — always trigger inside a user click gesture (browser WebHID & Chrome LNA requirement).
-2. **Never write controller firmware/NVRAM** — all WebHID calls are strictly volatile runtime commands (triggers, rumble, lightbar) or read-only inspection.
-3. **Always dispose** — call `hub.dispose()` (and `bridge.dispose()` / `loop.dispose()`) on unmount so triggers and rumble reset cleanly.
-4. **Never require Link for gameplay** — always let L0/L1 work out of the box and treat L2 (`@gamepadly/sdk/link`) as an optional enhancement.
-5. **Use position-based button names and `getButtonLabel()`** — never assume the player holds a PlayStation (or Xbox) controller.
+Use position names so code works on every brand. `state.buttons` and mock state use the base names.
+
+| Position name | Base name | Xbox | PlayStation | Nintendo |
+| :--- | :--- | :--- | :--- | :--- |
+| `south` | `cross` | A | Cross | B |
+| `east` | `circle` | B | Circle | A |
+| `west` | `square` | X | Square | Y |
+| `north` | `triangle` | Y | Triangle | X |
+| `select` | `create` | View | Create | Minus |
+| `start` | `options` | Menu | Options | Plus |
+| `home` | `ps` | Guide | Home | Home |
+
+Also: `l1`, `r1`, `l2Btn`, `r2Btn` (digital), `l3`, `r3`, D-pad `up` / `down` / `left` / `right`. Analog triggers are `l2` / `r2`. Sticks are raw with no deadzone in `getState()`; use `p1.input.applyDeadzone(value, 0.12)` when reading them directly.
+
+If `p1.input.getState().mapping` is `'nonstandard'` (more common in Firefox, Safari and some third-party pads), button positions may be wrong. Show a hint, offer WebHID for DualSense / Switch Pro, or pass `createGamepadly({ gamepadMappings: [...] })` (see https://gamepadly.com/sdk/guides/buttons-and-layouts.md).
+
+## 9. Optional: DualSense speaker and 4-channel audio
+
+Only when the user asks for it. Windows + USB DualSense only; everything else falls back automatically. Import from `@gamepadly/sdk/link`, connect only from a click, and never make gameplay depend on it. Guide: https://gamepadly.com/sdk/guides/link.md
+
+## 10. Rules
+
+1. Call `hub.connectWebHID()` and any `@gamepadly/sdk/link` connect function only from a user click, never on page load.
+2. Keep keyboard and mouse working. The controller is added, not substituted.
+3. Dispose on teardown: `bridge.dispose()`, `actions.dispose()`, `loop.dispose()`, `hub.dispose()`. In React, create in `useEffect` and dispose in its cleanup (StrictMode mounts twice).
+4. Create one hub per page and share it. Do not create a hub per component or per frame.
+5. Use position names (`south`, `east`, ...) and `getButtonLabel()`. Never assume the player holds one brand.
+6. Never require WebHID or the optional audio for the game to be playable.
+7. The SDK never writes controller firmware or settings; do not try to.
+
+## 11. Done when
+
+- Keyboard (and mouse) still work exactly as before.
+- With a controller: movement, the main actions and pause work; prompts show the right button labels.
+- A "Press any button" hint shows until a controller is detected.
+- Two or three game events (hit, shot, pickup) trigger haptics.
+- If the game benefits from triggers or HD Rumble, a "Connect controller (WebHID)" button exists and is hidden where unsupported.
+- Teardown disposes everything.
+- A Recipe D test passes.
 
 ## Links
 
-- Docs (guides + API reference): https://gamepadly.com/sdk
-- Docs as plain text for agents: https://gamepadly.com/sdk/llms-small.txt (condensed guides), https://gamepadly.com/sdk/llms-full.txt (everything)
-- Live examples (zero-bundler HTML): https://gamepadly.com/sdk/examples
-- Same examples as plain static files on GitHub Pages (single HTML, no build): https://gamepadly.github.io/gamepadly-sdk/examples/
-- AI agent guide (canonical): https://gamepadly.com/sdk/llms.txt
-- Compatibility matrix: https://github.com/gamepadly/gamepadly-sdk/blob/main/COMPATIBILITY.md
-- Optional open-source companion (MIT, forkable): https://github.com/gamepadly/gamepadly-link
-- Third-party origin L2 consent test sandbox: https://gamepadly.github.io/gamepadly-sdk/examples/playground.html
+- Docs: https://gamepadly.com/sdk
+- Add a controller in 5 minutes: https://gamepadly.com/sdk/start/add-controller.md
+- Examples (single HTML files you can copy): https://gamepadly.com/sdk/examples
+- All docs as one text file: https://gamepadly.com/sdk/llms-full.txt (guides only: https://gamepadly.com/sdk/llms-small.txt)
+- Compatibility (which browsers and controllers are verified): https://gamepadly.com/sdk/compatibility.md
+- Test a controller in the browser: https://gamepadly.com/

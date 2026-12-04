@@ -2,7 +2,7 @@
 title: Capability tiers
 description: How @gamepadly/sdk progressively enhances from the Gamepad API to WebHID and optional 4-channel audio.
 sidebar:
-  order: 3
+  order: 5
 ---
 
 The SDK reads every controller through the best channel available and reports what it found. Your game always

@@ -25,6 +25,11 @@ export default defineConfig({
   trailingSlash: 'never',
   server: { host: '127.0.0.1' },
   build: { format: 'directory' },
+  // Pages that moved; the main site's _redirects also answers these with a 301.
+  redirects: {
+    '/start/retrofit-keyboard-game': '/sdk/start/add-controller',
+    '/zh/start/retrofit-keyboard-game': '/sdk/zh/start/add-controller',
+  },
   markdown: { processor: satteri({ hastPlugins: [externalLinksPlugin()] }) },
   integrations: [
     // Added explicitly (Starlight skips its own) to drop untranslated /zh/ fallbacks
@@ -87,8 +92,8 @@ export default defineConfig({
       sidebar: [
         { label: 'Overview', translations: { 'zh-CN': '概览' }, link: '/' },
         {
-          label: 'Start here',
-          translations: { 'zh-CN': '开始' },
+          label: 'Get started',
+          translations: { 'zh-CN': '开始使用' },
           items: [{ autogenerate: { directory: 'start' } }],
         },
         {

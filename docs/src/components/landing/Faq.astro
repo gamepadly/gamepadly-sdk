@@ -1,0 +1,44 @@
+---
+import { FAQ } from '../../data/faq';
+
+interface Props {
+  lang: 'en' | 'zh';
+}
+const items = FAQ[Astro.props.lang];
+---
+
+<div class="gp-faq">
+  {
+    items.map(({ q, a }) => (
+      <section>
+        <h3>{q}</h3>
+        <p set:html={a} />
+      </section>
+    ))
+  }
+</div>
+
+<style>
+  .gp-faq {
+    display: grid;
+    gap: 0;
+    border-top: 1px solid var(--gp-border);
+  }
+  .gp-faq section {
+    padding: 1.125rem 0;
+    border-bottom: 1px solid var(--gp-border);
+  }
+  .gp-faq h3 {
+    margin: 0;
+    font-size: 1.0625rem;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    color: var(--gp-ink);
+  }
+  .gp-faq p {
+    margin: 0.375rem 0 0;
+    color: var(--sl-color-gray-2);
+    font-size: 0.9375rem;
+    line-height: 1.65;
+  }
+</style>

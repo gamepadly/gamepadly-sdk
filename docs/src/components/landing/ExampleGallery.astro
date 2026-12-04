@@ -1,0 +1,91 @@
+---
+import { Image } from 'astro:assets';
+import playground from '../../assets/example-playground.png';
+import bridgeArcade from '../../assets/example-bridge-arcade.png';
+import diagnostics from '../../assets/example-diagnostics.png';
+
+interface Props {
+  lang: 'en' | 'zh';
+}
+const zh = Astro.props.lang === 'zh';
+const examples = [
+  {
+    href: '/sdk/examples/bridge-arcade',
+    image: bridgeArcade,
+    title: zh ? '键盘游戏接入手柄' : 'Keyboard game → controller',
+    text: zh ? '一个纯键盘射击游戏，用桥接模块加上摇杆、扳机和震动。' : 'A keyboard-only shooter gets stick, trigger and haptics through the bridge.',
+    alt: zh ? '用桥接模块改造后的键盘街机射击游戏' : 'A keyboard arcade shooter running in controller mode',
+  },
+  {
+    href: '/sdk/examples/playground',
+    image: playground,
+    title: zh ? '触觉游乐场' : 'Haptics playground',
+    text: zh ? '试遍所有震动预设、扳机效果和灯条，看每只手柄走哪条输出。' : 'Every haptic preset, trigger effect and lightbar color, and which output each controller uses.',
+    alt: zh ? '触觉游乐场：震动预设按钮、声像滑块与扳机预设' : 'The haptics playground: preset buttons, pan slider and trigger presets',
+  },
+  {
+    href: '/sdk/examples/diagnostics',
+    image: diagnostics,
+    title: zh ? '自定义手柄检测' : 'Custom controller tester',
+    text: zh ? '用诊断模块做的检测页：圆度、漂移、按键回弹。' : 'A tester built on the diagnostics module: circularity, drift and button bounce.',
+    alt: zh ? '诊断示例：摇杆圆度环与漂移读数' : 'The diagnostics example: stick circularity rings and drift readings',
+  },
+];
+---
+
+<div class="gp-gallery not-content">
+  {
+    examples.map((ex) => (
+      <a class="gp-gallery-card" href={ex.href}>
+        <Image src={ex.image} alt={ex.alt} widths={[360, 720]} sizes="(min-width: 50rem) 240px, 100vw" />
+        <span class="gp-gallery-title">{ex.title}</span>
+        <span class="gp-gallery-text">{ex.text}</span>
+      </a>
+    ))
+  }
+</div>
+
+<style>
+  .gp-gallery {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+    gap: 1rem;
+    margin-top: 1rem;
+  }
+  .gp-gallery-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.5rem 0.5rem 0.875rem;
+    border: 1px solid var(--gp-border);
+    border-radius: 16px;
+    color: var(--gp-ink);
+    text-decoration: none;
+    transition: border-color 150ms ease, background-color 150ms ease;
+  }
+  .gp-gallery-card:hover {
+    border-color: var(--sl-color-gray-5);
+    background: var(--gp-subtle);
+  }
+  .gp-gallery-card img {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 10;
+    object-fit: cover;
+    border-radius: 10px;
+    margin-bottom: 0.5rem;
+    background: var(--gp-subtle);
+  }
+  .gp-gallery-title {
+    padding-inline: 0.375rem;
+    font-weight: 600;
+    font-size: 0.9375rem;
+    letter-spacing: -0.01em;
+  }
+  .gp-gallery-text {
+    padding-inline: 0.375rem;
+    color: var(--gp-muted);
+    font-size: 0.8125rem;
+    line-height: 1.5;
+  }
+</style>
