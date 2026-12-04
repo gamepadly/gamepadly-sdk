@@ -28,6 +28,8 @@
       .btn:hover { background: var(--subtle); }
       .btn.primary, .btn.active { background: var(--blue); border-color: var(--blue); color: #fff; }
       .btn.primary:hover, .btn.active:hover { background: #0066d6; }
+      #btnMockSim.active { background: var(--ink); border-color: var(--ink); }
+      #btnMockSim.active:hover { background: #3a3a3c; }
       .pill { display: inline-block; padding: 4px 9px; border-radius: 7px; background: var(--subtle); color: var(--muted); font-size: 11px; font-weight: 500; overflow-wrap: anywhere; }
       .pill.ok { background: var(--green-bg); color: var(--green); }
       .pill.warn { background: var(--amber-bg); color: var(--amber); }
@@ -66,7 +68,7 @@
         <div class="row"><button class="btn" id="btnMockSim" type="button" aria-pressed="false">Simulate</button><button class="btn primary" id="btnWebHid" type="button">Connect WebHID</button><button class="btn" id="btnReset" type="button">Reset</button></div>
       </header>
       <div class="toolbar"><span class="hint">Rotate both sticks, release to check drift, then press each button.</span><span class="hint">Any standard gamepad · WebHID optional</span></div>
-      <div class="status-bar" role="status"><span class="pill" id="deviceLabel">Waiting for controller</span><span class="pill" id="bounceBadge">No button bounce</span></div>
+      <div class="status-bar" role="status"><span class="pill" id="deviceLabel">Waiting for controller</span><span class="pill" id="bounceBadge">Bounce check · press buttons</span></div>
       <div class="grid">
         <section class="card">
           <h2><span>Left stick</span><span class="pill" id="driftL">waiting</span></h2>
@@ -107,7 +109,7 @@
         <h2><span>Buttons</span><span class="pill" id="testedCount">0 / 16 tested</span></h2>
         <div class="chips" id="btnGrid"></div>
       </section>
-      <footer><span>Single HTML · Public npm SDK · No build step</span><div class="row"><a href="https://github.com/gamepadly/gamepadly-sdk/blob/main/examples/diagnostics-demo.html">View source ↗</a><a href="https://gamepadly.com/sdk/llms.txt">Agent guide ↗</a></div></footer>
+      <footer><span>Single HTML · Public npm SDK · No build step</span><div class="row"><a href="https://gamepadly.com/">Controller tester ↗</a><a href="https://gamepadly.com/sdk/llms.txt">Agent guide ↗</a><a href="https://github.com/gamepadly/gamepadly-sdk/blob/main/examples/diagnostics-demo.html">View source ↗</a></div></footer>
     </main>
 
     <script type="module">
@@ -222,8 +224,8 @@
               'chip' + (BUTTONS[activeIdx] === name ? ' pressed' : simTested.has(name) ? ' tested' : '');
           }
           elTested.textContent = `${simTested.size} / ${BUTTONS.length} tested`;
-          elBounce.textContent = 'No button bounce';
-          elBounce.className = 'pill ok';
+          elBounce.textContent = simTested.size > 0 ? 'No button bounce' : 'Bounce check · press buttons';
+          elBounce.className = simTested.size > 0 ? 'pill ok' : 'pill';
         } else {
           const f = telemetry.update(now);
           const inp = f.input;
@@ -248,8 +250,12 @@
           }
           elTested.textContent = `${count} / ${BUTTONS.length} tested`;
           elBounce.textContent =
-            bounced.size > 0 ? `Suspected Bounce: ${[...bounced].join(', ')}` : 'No button bounce';
-          elBounce.className = bounced.size > 0 ? 'pill bad' : 'pill ok';
+            bounced.size > 0
+              ? `Suspected bounce: ${[...bounced].join(', ')}`
+              : count > 0
+                ? 'No button bounce'
+                : 'Bounce check · press buttons';
+          elBounce.className = bounced.size > 0 ? 'pill bad' : count > 0 ? 'pill ok' : 'pill';
         }
 
         requestAnimationFrame(frame);
