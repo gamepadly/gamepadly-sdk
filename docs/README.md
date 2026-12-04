@@ -16,7 +16,9 @@ pnpm docs:build         # static site in docs/dist
 - Internal links use the full path, e.g. `/sdk/guides/haptics`.
 - `pnpm docs:check` (repo root, run in CI) type-checks every TypeScript / JavaScript code block in these pages, the
   root `README.md` and `llms.txt` against `../src`, runs the blocks that import `vitest`, and checks that pinned CDN
-  versions match `package.json`. Mark a block that cannot compile on its own with `nocheck` after the language.
+  versions match `package.json`. `tsx` blocks compile with React's JSX runtime, and `three`, `phaser` and `react`
+  resolve to the real packages (devDependencies), so the recipes are checked against those libraries' types. Mark a
+  block that cannot compile on its own with `nocheck` after the language.
 
 ## Writing
 

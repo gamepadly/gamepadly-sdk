@@ -98,6 +98,11 @@ export default defineConfig({
           items: [{ autogenerate: { directory: 'start' } }],
         },
         {
+          label: 'Recipes',
+          translations: { 'zh-CN': '框架接入' },
+          items: [{ autogenerate: { directory: 'recipes' } }],
+        },
+        {
           label: 'Guides',
           translations: { 'zh-CN': '指南' },
           items: [{ autogenerate: { directory: 'guides' } }],
@@ -160,7 +165,7 @@ export default defineConfig({
           description:
             'Cross-brand controller input, adaptive triggers, HD rumble, and haptics for web games. Zero runtime dependencies; pure browser by default.',
           // llms-full.txt keeps every page including the API reference; llms-small.txt drops it.
-          promote: ['index', 'start/quick-start', 'start/**', 'guides/**', 'examples'],
+          promote: ['index', 'start/quick-start', 'start/**', 'recipes/**', 'guides/**', 'examples'],
           demote: ['api/**', 'changelog'],
           exclude: ['api/**', 'changelog'],
         }),

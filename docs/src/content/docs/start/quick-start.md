@@ -69,8 +69,9 @@ loop.start();
 ```
 
 `createGameLoop` is optional: call `actions.update()` from any loop you already have, such as a Three.js
-`renderer.setAnimationLoop` callback or a Phaser scene's `update`. `axis()` applies a small deadzone; raw stick
-values are in `p1.input.getState()`.
+`renderer.setAnimationLoop` callback or a Phaser scene's `update` (see the [Three.js](/sdk/recipes/three-js) and
+[Phaser](/sdk/recipes/phaser) recipes). `axis()` applies a small deadzone; raw stick values are in
+`p1.input.getState()`.
 
 ## 4. Show what to press
 
@@ -144,7 +145,8 @@ function destroy() {
 ```
 
 In React, create the hub in `useEffect` and call `destroy()` in its cleanup. StrictMode mounts effects twice in
-development, so anything created outside the effect leaks a second hub.
+development, so anything created outside the effect leaks a second hub. The [React](/sdk/recipes/react) recipe
+shares one hub through a provider.
 
 ## Next steps
 
