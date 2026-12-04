@@ -82,4 +82,58 @@ describe('@gamepadly/sdk/link connect helpers', () => {
     const audio = fakeEngine({ listBrowserOutputDevices: vi.fn(async () => []) });
     expect(await connectDualSenseViaBrowser(audio)).toEqual({ ok: false, error: 'dualsense_audio_not_found' });
   });
+
+  it('ThreeLayerAudioEngine uses balanced speaker gain, parses syncSystemVolume, and keeps mute across setGains()', async () => {
+    const engine = new ThreeLayerAudioEngine();
+    expect(engine.dsSpeakerGainValue).toBe(0.65);
+    expect(engine.dsHapticGainValue).toBe(0.95);
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({
+          ok: true,
+          version: '0.3.3',
+          protocolVersion: 1,
+          platform: 'win32',
+          syncSystemVolume: true,
+        }),
+      }))
+    );
+    const health = await engine.probeCompanion(200);
+    expect(health).toEqual({
+      online: true,
+      version: '0.3.3',
+      protocolVersion: 1,
+      platform: 'win32',
+      syncSystemVolume: true,
+    });
+
+    const mkGain = () => ({ gain: { value: 1, setTargetAtTime: vi.fn() } });
+    const spkL = mkGain();
+    const spkR = mkGain();
+    const vcmL = mkGain();
+    const vcmR = mkGain();
+    const pcMaster = mkGain();
+    const fakeCtx = { currentTime: 1.5 };
+    Object.assign(engine as unknown as Record<string, unknown>, {
+      pcCtx: fakeCtx,
+      pcMasterGain: pcMaster,
+      dsCtx: fakeCtx,
+      dsChGains: [spkL, spkR, vcmL, vcmR],
+    });
+
+    engine.setAudioMuted(true);
+    spkL.gain.setTargetAtTime.mockClear();
+    spkR.gain.setTargetAtTime.mockClear();
+    pcMaster.gain.setTargetAtTime.mockClear();
+
+    engine.setGains({ pc: 0.9, dsSpeaker: 0.8, dsHaptic: 0.9 });
+    expect(pcMaster.gain.setTargetAtTime).toHaveBeenCalledWith(0, 1.5, 0.02);
+    expect(spkL.gain.setTargetAtTime).toHaveBeenCalledWith(0, 1.5, 0.02);
+    expect(spkR.gain.setTargetAtTime).toHaveBeenCalledWith(0, 1.5, 0.02);
+    expect(vcmL.gain.setTargetAtTime).toHaveBeenCalledWith(0.9, 1.5, 0.02);
+    expect(vcmR.gain.setTargetAtTime).toHaveBeenCalledWith(0.9, 1.5, 0.02);
+  });
 });

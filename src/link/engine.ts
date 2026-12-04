@@ -43,6 +43,7 @@ export interface CompanionHealth {
   version?: string;
   protocolVersion?: number;
   platform?: string;
+  syncSystemVolume?: boolean;
 }
 
 export interface DualSenseBindResult {
@@ -148,7 +149,7 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
 
   // Master Gains
   public pcGainValue = 0.8;
-  public dsSpeakerGainValue = 0.95;
+  public dsSpeakerGainValue = 0.65;
   public dsHapticGainValue = 0.95;
   public audioMuted = false;
 
@@ -300,6 +301,7 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
         version: data.version,
         protocolVersion: typeof data.protocolVersion === 'number' ? data.protocolVersion : 1,
         platform: data.platform,
+        syncSystemVolume: typeof data.syncSystemVolume === 'boolean' ? data.syncSystemVolume : undefined,
       };
     } catch {
       return { online: false };
@@ -642,7 +644,7 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
 
     for (let ch = 0; ch < 4; ch++) {
       const gain = ctx.createGain();
-      gain.gain.value = ch < 2 ? this.dsSpeakerGainValue : this.dsHapticGainValue;
+      gain.gain.value = ch < 2 ? (this.audioMuted ? 0 : this.dsSpeakerGainValue) : this.dsHapticGainValue;
 
       // VCM Safety Stage (Ch2 & Ch3): 20Hz High-Pass DC Blocker protects voice coils from DC offset & thermal waste
       let chainHead: AudioNode = gain;
@@ -741,14 +743,16 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
     if (gains.pc !== undefined) {
       this.pcGainValue = Math.max(0, Math.min(1.4, gains.pc));
       if (this.pcMasterGain && this.pcCtx) {
-        this.pcMasterGain.gain.setTargetAtTime(this.pcGainValue, this.pcCtx.currentTime, 0.02);
+        const target = this.audioMuted ? 0 : this.pcGainValue;
+        this.pcMasterGain.gain.setTargetAtTime(target, this.pcCtx.currentTime, 0.02);
       }
     }
     if (gains.dsSpeaker !== undefined) {
       this.dsSpeakerGainValue = Math.max(0, Math.min(1.3, gains.dsSpeaker));
       if (this.dsChGains.length >= 2 && this.dsCtx) {
-        this.dsChGains[0].gain.setTargetAtTime(this.dsSpeakerGainValue, this.dsCtx.currentTime, 0.02);
-        this.dsChGains[1].gain.setTargetAtTime(this.dsSpeakerGainValue, this.dsCtx.currentTime, 0.02);
+        const target = this.audioMuted ? 0 : this.dsSpeakerGainValue;
+        this.dsChGains[0].gain.setTargetAtTime(target, this.dsCtx.currentTime, 0.02);
+        this.dsChGains[1].gain.setTargetAtTime(target, this.dsCtx.currentTime, 0.02);
       }
     }
     if (gains.dsHaptic !== undefined) {
@@ -917,7 +921,7 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
     env.gain.linearRampToValueAtTime(amp, start + Math.min(0.006, dur * 0.18));
     env.gain.exponentialRampToValueAtTime(0.0001, start + dur);
     osc.connect(env);
-    this.routeDsSpeakerMonoSafe(env, 0.95);
+    this.routeDsSpeakerMonoSafe(env, 0.85);
     osc.start(start);
     osc.stop(start + dur + 0.02);
   }
