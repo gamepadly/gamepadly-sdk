@@ -1,36 +1,19 @@
 // @ts-check
-import fs from 'node:fs';
-import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sitemap from '@astrojs/sitemap';
 import starlight from '@astrojs/starlight';
 import { defineConfig } from 'astro/config';
 import starlightLlmsTxt from 'starlight-llms-txt';
-import starlightTypeDoc, { typeDocSidebarGroup } from 'starlight-typedoc';
+import starlightTypeDoc from 'starlight-typedoc';
+import { getTranslatedZhSlugs } from './src/utils/zh-translations.mjs';
 
 /** The SDK package root (this site lives in its docs/ folder). */
 const SDK = fileURLToPath(new URL('..', import.meta.url)).replaceAll('\\', '/').replace(/\/$/, '');
 const SITE = 'https://gamepadly.com';
 const BASE = '/sdk';
 
-/** Chinese pages that exist as real translations; other /zh/ URLs are English fallbacks kept out of the sitemap. */
-function translatedZhPaths() {
-  const root = fileURLToPath(new URL('./src/content/docs/zh', import.meta.url));
-  const out = new Set();
-  const walk = (dir) => {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) walk(full);
-      else if (/\.mdx?$/.test(entry.name)) {
-        const slug = path.relative(root, full).replaceAll('\\', '/').replace(/\.mdx?$/, '').replace(/(^|\/)index$/, '');
-        out.add(`${SITE}${BASE}/zh${slug ? `/${slug}` : ''}`);
-      }
-    }
-  };
-  walk(root);
-  return out;
-}
-const zhPages = translatedZhPaths();
+const zhPages = new Set([...getTranslatedZhSlugs()].map((slug) => `${SITE}${BASE}/zh${slug ? `/${slug}` : ''}`));
+const stripTrailingSlash = (url) => (url.endsWith('/') ? url.slice(0, -1) : url);
 
 // Served at https://gamepadly.com/sdk: the gamepadly.com build copies dist/ under /sdk, where
 // Cloudflare's `drop-trailing-slash` html_handling serves `x/index.html` at `/x`.
@@ -41,13 +24,19 @@ export default defineConfig({
   server: { host: '127.0.0.1' },
   build: { format: 'directory' },
   integrations: [
-    // Added explicitly (Starlight skips its own) to drop untranslated /zh/ fallbacks.
+    // Added explicitly (Starlight skips its own) to drop untranslated /zh/ fallbacks
+    // and strip the trailing slash on the /sdk/ base root so sitemap URLs match canonicals.
     sitemap({
       i18n: { defaultLocale: 'root', locales: { root: 'en', zh: 'zh-CN' } },
       filter: (page) => {
-        const url = page.replace(/\/$/, '');
+        const url = stripTrailingSlash(page);
         return !url.startsWith(`${SITE}${BASE}/zh`) || zhPages.has(url);
       },
+      serialize: (item) => ({
+        ...item,
+        url: stripTrailingSlash(item.url),
+        ...(item.links ? { links: item.links.map((link) => ({ ...link, url: stripTrailingSlash(link.url) })) } : {}),
+      }),
     }),
     starlight({
       title: { en: 'Gamepadly SDK', 'zh-CN': 'Gamepadly SDK' },
@@ -106,7 +95,21 @@ export default defineConfig({
           items: [
             { label: 'Compatibility', translations: { 'zh-CN': '兼容性' }, link: '/compatibility' },
             { label: 'Changelog', translations: { 'zh-CN': '更新日志' }, link: '/changelog' },
-            typeDocSidebarGroup,
+            {
+              label: 'API',
+              collapsed: true,
+              items: [
+                { label: 'Overview', translations: { 'zh-CN': '总览' }, link: '/api' },
+                { label: '@gamepadly/sdk', link: '/api/sdk' },
+                { label: '@gamepadly/sdk/bridge', link: '/api/sdk/bridge' },
+                { label: '@gamepadly/sdk/loop', link: '/api/sdk/loop' },
+                { label: '@gamepadly/sdk/game', link: '/api/sdk/game' },
+                { label: '@gamepadly/sdk/diagnostics', link: '/api/sdk/diagnostics' },
+                { label: '@gamepadly/sdk/audio', link: '/api/sdk/audio' },
+                { label: '@gamepadly/sdk/mic', link: '/api/sdk/mic' },
+                { label: '@gamepadly/sdk/link', link: '/api/sdk/link' },
+              ],
+            },
           ],
         },
       ],
@@ -126,6 +129,10 @@ export default defineConfig({
           output: 'api',
           sidebar: { label: 'API', collapsed: true },
           typeDoc: {
+            name: 'API Reference',
+            router: 'module',
+            excludeScopesInPaths: true,
+            entryFileName: 'index',
             excludePrivate: true,
             excludeInternal: true,
             excludeExternals: true,
