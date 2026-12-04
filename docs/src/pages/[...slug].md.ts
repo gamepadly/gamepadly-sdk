@@ -5,6 +5,7 @@ import type { APIRoute, GetStaticPaths } from 'astro';
 import { getCollection, type CollectionEntry } from 'astro:content';
 import sizes from '../data/bundle-size.json';
 import { FAQ, faqMarkdown } from '../data/faq';
+import { HOME_ACTIONS } from '../data/home-actions';
 
 const SITE = 'https://gamepadly.com';
 
@@ -55,6 +56,9 @@ function prose(text: string): string {
         const size = (sizes as unknown as Record<string, Record<string, number>>)[entry]?.[kind];
         return `${size} KB`;
       })
+      .replace(/<HomeActions lang="(en|zh)" \/>/g, (_, lang: 'en' | 'zh') =>
+        HOME_ACTIONS[lang].map(({ text, href }) => `- [${text}](${href})`).join('\n')
+      )
       .replace(/<ExampleGallery lang="(en|zh)" \/>/g, (_, lang: 'en' | 'zh') =>
         EXAMPLES[lang].map(([title, file]) => `- [${title}](${SITE}/sdk/examples/${file})`).join('\n')
       )
@@ -70,11 +74,12 @@ function prose(text: string): string {
 
 export const GET: APIRoute<{ entry: CollectionEntry<'docs'> }> = ({ props }) => {
   const { entry } = props;
-  const { title, description, hero } = entry.data;
-  const heading = hero?.title ? hero.title.replace(/<[^>]+>/g, '') : title;
-  const intro = (hero?.tagline ?? description ?? '').replace(/<code>(.*?)<\/code>/g, '`$1`').replace(/<[^>]+>/g, '');
+  const { title, description } = entry.data;
+  const body = toMarkdown(entry.body ?? '');
+  // The home page opens with its description as the first paragraph; do not repeat it as a quote.
+  const intro = description && !body.replaceAll('`', '').includes(description) ? `> ${description}` : '';
   const url = `${SITE}/sdk${toSlug(entry.id) === 'index' ? '' : `/${toSlug(entry.id)}`}`;
-  const text = [`# ${heading}`, intro && `> ${intro}`, `Source: ${url}`, toMarkdown(entry.body ?? '')]
+  const text = [`# ${title}`, intro, `Source: ${url}`, body]
     .filter(Boolean)
     .join('\n\n');
   return new Response(`${text}\n`, { headers: { 'Content-Type': 'text/markdown; charset=utf-8' } });
