@@ -47,8 +47,7 @@
       [role='status'] { overflow-wrap: anywhere; }
       @media (max-width: 640px) { .wrap { padding: 0 16px 28px; } nav { min-height: 60px; } .top { padding: 28px 0 20px; } .grid { grid-template-columns: 1fr; gap: 16px; margin-top: 20px; } .card { padding: 20px; } .toolbar { padding: 16px; } .btn, select { min-height: 44px; } }
 
-      .status-bar { padding-top: 18px; }
-      #ctrlName { padding: 0; background: transparent; font-size: 13px; }
+      #ctrlName { padding: 6px 10px; margin-left: -10px; font-size: 13px; }
       #capBadges { margin-top: 8px; }
       .presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
       .presets .btn { padding-inline: 8px; }
@@ -80,7 +79,7 @@
         <button class="btn primary" id="btnWebHid" type="button">Connect WebHID</button>
       </header>
       <div class="toolbar">
-        <span class="hint">Press any controller button to begin, or try a simulation.</span>
+        <span class="pill" id="ctrlName" role="status">No controller · press any button or pick a simulation</span>
         <label class="row" for="mockSelect"><span class="hint">Device</span><select id="mockSelect">
           <option value="off">Real controller</option>
           <option value="dualsense_full_4ch">Simulate DualSense · 4ch</option>
@@ -90,7 +89,6 @@
           <option value="standard_gamepad">Simulate standard gamepad</option>
         </select></label>
       </div>
-      <div class="status-bar" role="status"><span class="pill" id="ctrlName">Waiting for controller</span></div>
       <div class="grid">
         <section class="card">
           <h2>Haptic presets</h2><p class="sub">One effect, adapted to your controller.</p>
@@ -146,7 +144,7 @@
           <p class="notice"><a href="https://gamepadly.github.io/gamepadly-sdk/playground.html" target="_blank" rel="noopener noreferrer">Third-party origin sandbox ↗</a></p>
         </div>
       </details>
-      <footer><span>Single HTML · Public npm SDK · No build step</span><div class="row"><a href="https://github.com/gamepadly/gamepadly-sdk/blob/main/examples/playground.html">View source ↗</a><a href="https://gamepadly.com/sdk/llms.txt">Agent guide ↗</a></div></footer>
+      <footer><span>Single HTML · Public npm SDK · No build step</span><div class="row"><a href="https://gamepadly.com/">Controller tester ↗</a><a href="https://gamepadly.com/sdk/llms.txt">Agent guide ↗</a><a href="https://github.com/gamepadly/gamepadly-sdk/blob/main/examples/playground.html">View source ↗</a></div></footer>
     </main>
 
     <script type="module">
@@ -207,7 +205,7 @@
           elName.textContent = `Simulated: ${caps.identity.displayName}`;
           elName.className = 'pill amber';
         } else if (caps.tier === 'keyboard_mouse') {
-          elName.textContent = 'No controller connected';
+          elName.textContent = 'No controller · press any button or pick a simulation';
           elName.className = 'pill';
         } else {
           elName.textContent = caps.identity.displayName;
