@@ -1,6 +1,6 @@
 {
   "name": "@gamepadly/sdk",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Zero-dependency Web controller & haptics SDK for web games and AI coding agents: PS5 Adaptive Triggers, Switch Pro HD Rumble, Xbox Impulse Triggers, Diagnostics, H5 Key/Mouse Bridge & optional 4ch DualSense audio.",
   "license": "MIT",
   "type": "module",

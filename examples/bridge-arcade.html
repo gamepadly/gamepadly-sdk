@@ -108,7 +108,7 @@ bridge.triggerHaptic('heavy_impact', { pan });</pre>
 
     <script type="module">
       const useLocal = new URLSearchParams(location.search).has('local');
-      const sdkUrl = useLocal ? '../dist/browser.js' : 'https://esm.sh/@gamepadly/sdk@0.6.0/browser';
+      const sdkUrl = useLocal ? '../dist/browser.js' : 'https://esm.sh/@gamepadly/sdk@0.7.0/browser';
       const { createGamepadly, createKeyMouseBridge } = await import(sdkUrl);
 
       // ------------------------------------------------------------------

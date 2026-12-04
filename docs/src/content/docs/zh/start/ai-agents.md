@@ -25,7 +25,7 @@ Read https://gamepadly.com/sdk/llms.txt, then add controller support to this gam
 
 | 目标 | 提示词 |
 | :--- | :--- |
-| 键盘游戏，改动最小 | `阅读 https://gamepadly.com/sdk/llms.txt。用 @gamepadly/sdk 的桥接模块（Recipe A）让这个键盘游戏可以用手柄玩，不要改游戏的输入代码。先确认它在哪个元素上监听 keydown，再决定 keyTarget。` |
+| 键盘游戏，改动最小 | `阅读 https://gamepadly.com/sdk/llms.txt。用 @gamepadly/sdk 的桥接模块（Recipe A）让这个键盘游戏可以用手柄玩，不要改游戏的输入代码。先确认它在哪里监听 keydown：如果是 canvas 之类的元素，把它作为 keyTarget 传入。` |
 | 新游戏 | `阅读 https://gamepadly.com/sdk/llms.txt。用 @gamepadly/sdk 的 createActions() 搭建这个游戏的输入层，让每个动作都能用手柄、键盘和鼠标触发。` |
 | 主机般的手感 | `阅读 https://gamepadly.com/sdk/llms.txt。给受击、射击和拾取加上触觉反馈，再加一个“连接手柄”按钮，通过 WebHID 启用 DualSense 自适应扳机。没有它游戏也必须能正常运行。` |
 | 赛车游戏 | `阅读 https://gamepadly.com/sdk/llms.txt。左摇杆控制转向，R2 / L2 作为模拟量控制油门和刹车，给刹车加上 'abs' 扳机效果，并用 createContinuous('engine') 加上引擎震动。` |
@@ -76,7 +76,7 @@ Read https://gamepadly.com/sdk/llms.txt, then add controller support to this gam
 
 | 现象 | 原因 | 解决办法 |
 | :--- | :--- | :--- |
-| 手柄没反应 | 游戏在 `document` 或某个元素上监听，桥接模块却在 `window` 上派发 | 传入 `keyTarget: document` 或那个元素（[详情](/sdk/zh/start/add-controller#2-找到游戏读取键盘的方式)） |
+| 手柄没反应 | 游戏在 canvas 之类的元素上监听，在 `document` 上派发的事件到不了那里 | 把那个元素作为 `keyTarget` 传入（[详情](/sdk/zh/start/add-controller#2-找到游戏读取键盘的方式)） |
 | 按下按键前什么都没有 | 玩家按键之前浏览器会隐藏手柄 | 显示“按任意键”提示 |
 | WebHID 选择框从不弹出 | 在页面加载时调用了 `connectWebHID()` | 在点击事件里调用 |
 | 扳机效果没生效 | 在 WebHID 连接之前就设置了 | 在 `hub.onCapabilitiesChange` 里重新应用 |

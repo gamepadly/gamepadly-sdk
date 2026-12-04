@@ -20,7 +20,7 @@ This works for most games. For a specific goal, use one of these instead:
 
 | Goal | Prompt |
 | :--- | :--- |
-| Keyboard game, minimal change | `Read https://gamepadly.com/sdk/llms.txt. Make this keyboard game playable on a controller with the @gamepadly/sdk bridge (Recipe A). Do not change the game's input code. Check which element it listens on for keydown before choosing keyTarget.` |
+| Keyboard game, minimal change | `Read https://gamepadly.com/sdk/llms.txt. Make this keyboard game playable on a controller with the @gamepadly/sdk bridge (Recipe A). Do not change the game's input code. Check where it listens for keydown: if it is an element such as a canvas, pass it as keyTarget.` |
 | New game | `Read https://gamepadly.com/sdk/llms.txt. Build the input layer of this game with createActions() from @gamepadly/sdk so every action works on controller, keyboard and mouse.` |
 | Console-style feel | `Read https://gamepadly.com/sdk/llms.txt. Add haptics to hits, shots and pickups, and a "Connect controller" button that enables DualSense adaptive triggers through WebHID. The game must still work without it.` |
 | Racing game | `Read https://gamepadly.com/sdk/llms.txt. Map steering to the left stick and gas / brake to R2 / L2 as analog values, add the 'abs' trigger effect to the brake, and an engine rumble with createContinuous('engine').` |
@@ -71,7 +71,7 @@ To try it by hand, open the game with a controller connected. To see what your c
 
 | Symptom | Cause | Fix |
 | :--- | :--- | :--- |
-| The controller does nothing | The game listens on `document` or an element, the bridge dispatches on `window` | Pass `keyTarget: document` or the element ([details](/sdk/start/add-controller#2-find-how-your-game-reads-the-keyboard)) |
+| The controller does nothing | The game listens on an element such as its canvas, and events dispatched on `document` never reach it | Pass the element as `keyTarget` ([details](/sdk/start/add-controller#2-find-how-your-game-reads-the-keyboard)) |
 | Nothing until a button is pressed | Browsers hide controllers until the player presses a button | Show a "Press any button" hint |
 | The WebHID picker never opens | `connectWebHID()` was called on page load | Call it from a click handler |
 | Trigger effects never apply | They were set before WebHID connected | Re-apply in `hub.onCapabilitiesChange` |
