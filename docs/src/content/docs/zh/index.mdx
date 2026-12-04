@@ -1,28 +1,22 @@
 ---
-title: 网页手柄与触觉开发套件
+title: 网页手柄与触觉 SDK
 description: 为任意网页游戏接入跨品牌手柄输入、自适应扳机、HD 震动与触觉反馈。零运行时依赖，默认纯浏览器运行。
-template: splash
-hero:
-  title: 约 10 行代码，让网页游戏支持手柄
-  tagline: '@gamepadly/sdk 为 Canvas、Three.js、Phaser 或纯 HTML 游戏接入跨品牌手柄输入、PS5 自适应扳机、Switch Pro HD 震动、Xbox 脉冲扳机与触觉反馈。零运行时依赖，不需要安装任何伴侣软件。'
-  actions:
-    - text: 快速开始
-      link: /sdk/zh/start/quick-start
-      icon: right-arrow
-    - text: 在线示例
-      link: /sdk/zh/examples
-      variant: minimal
-    - text: GitHub
-      link: https://github.com/gamepadly/gamepadly-sdk
-      icon: github
-      variant: minimal
 ---
 
 import { Card, CardGrid } from '@astrojs/starlight/components';
 
-```bash
+`@gamepadly/sdk` 为 Canvas、Three.js、Phaser 或纯 HTML 游戏接入跨品牌手柄输入与触觉反馈。
+零运行时依赖，不需要安装伴侣软件。
+
+[快速开始](/sdk/zh/start/quick-start) · [在线示例](/sdk/zh/examples)
+
+## 安装
+
+```bash frame="none"
 npm install @gamepadly/sdk
 ```
+
+## 示例
 
 ```ts
 import { createGamepadly } from '@gamepadly/sdk';
@@ -37,6 +31,8 @@ const actions = p1.createActions({
 actions.update(p1.input.getState(), performance.now());
 if (actions.justPressed('fire')) p1.haptics.playPreset('recoil'); // 自动选用当前手柄最好的触觉通道
 ```
+
+## 功能
 
 <CardGrid>
   <Card title="一套 API 支持所有手柄" icon="puzzle">

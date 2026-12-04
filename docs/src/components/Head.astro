@@ -38,7 +38,7 @@ const isZh = lang?.startsWith('zh') ?? false;
 const rel = pathname.replace(/^\/sdk\/?/, '');
 const baseSlug = isZh ? rel.replace(/^zh\/?/, '') : rel;
 const hasZhTranslation = !is404 && translatedZhSlugs.has(baseSlug);
-const isSplashHome = !is404 && !isFallback && entry.data.template === 'splash';
+const isHome = !is404 && !isFallback && baseSlug === '';
 const customDescription = !is404 ? API_DESCRIPTIONS[baseSlug] : undefined;
 
 const ogImageAlt = isZh
@@ -67,10 +67,10 @@ for (const item of head) {
   if (item.tag === 'meta' && nextAttrs.property === 'og:locale') {
     nextAttrs.content = isZh ? 'zh_CN' : 'en_US';
   }
-  if (isSplashHome && item.tag === 'meta' && nextAttrs.property === 'og:type') {
+  if (isHome && item.tag === 'meta' && nextAttrs.property === 'og:type') {
     nextAttrs.content = 'website';
   }
-  if (isSplashHome && item.tag === 'meta' && nextAttrs.property === 'og:title') {
+  if (isHome && item.tag === 'meta' && nextAttrs.property === 'og:title') {
     nextAttrs.content = isZh
       ? '@gamepadly/sdk — 网页手柄与触觉开发套件'
       : '@gamepadly/sdk — Web Controller & Haptics SDK';
@@ -109,7 +109,7 @@ if (!is404) {
   );
 }
 
-const softwareJsonLd = isSplashHome
+const softwareJsonLd = isHome
   ? {
       '@context': 'https://schema.org',
       '@type': 'SoftwareApplication',
