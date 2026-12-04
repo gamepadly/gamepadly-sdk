@@ -4,9 +4,9 @@ Add cross-brand controller input, adaptive triggers, HD rumble, and haptics to a
 
 Powered by the same open hardware & diagnostics stack behind [gamepadly.com](https://gamepadly.com) and built to run 100% independently on any HTTPS origin.
 
-- **Live Standalone Demos (GitHub Pages)**: [Cross-Brand Haptics Playground](https://gamepadly.github.io/gamepadly-sdk/playground.html) · [Keyboard H5 Game Adapter](https://gamepadly.github.io/gamepadly-sdk/bridge-arcade-demo.html) · [Custom Diagnostics UI](https://gamepadly.github.io/gamepadly-sdk/diagnostics-demo.html)
-- **For AI Coding Agents**: [`llms.txt`](https://gamepadly.github.io/gamepadly-sdk/llms.txt) (drop into Claude Code, Cursor, Codex, or Antigravity)
-- **Reference**: [Compatibility Matrix](./COMPATIBILITY.md) · [Changelog](./CHANGELOG.md) · [Security](./SECURITY.md)
+- **Live Standalone Demos**: [Cross-Brand Haptics Playground](https://gamepadly.com/sdk/demos/playground.html) · [Keyboard H5 Game Adapter](https://gamepadly.com/sdk/demos/bridge-arcade-demo.html) · [Custom Diagnostics UI](https://gamepadly.com/sdk/demos/diagnostics-demo.html)
+- **For AI Coding Agents**: [`llms.txt`](https://gamepadly.com/sdk/llms.txt) (drop into Claude Code, Cursor, Codex, or Antigravity)
+- **Docs & Reference**: [SDK Overview](https://gamepadly.com/sdk) · [Compatibility Matrix](./COMPATIBILITY.md) · [Changelog](./CHANGELOG.md) · [Security](./SECURITY.md)
 
 > **API status (`0.x`)**: Core interfaces used by the demos are kept stable; while in `0.x`, minor versions may evolve with migration notes in [`CHANGELOG.md`](./CHANGELOG.md).
 
@@ -109,7 +109,7 @@ bridge.start();
 bridge.triggerHaptic('heavy_impact', { pan: -0.6 });
 ```
 
-Try it live: [Keyboard H5 Game Adapter Demo](https://gamepadly.github.io/gamepadly-sdk/bridge-arcade-demo.html).
+Try it live: [Keyboard H5 Game Adapter Demo](https://gamepadly.com/sdk/demos/bridge-arcade-demo.html).
 
 ---
 
@@ -132,7 +132,7 @@ function frame(now: number) {
 requestAnimationFrame(frame);
 ```
 
-Try it live: [Custom Diagnostics UI Demo](https://gamepadly.github.io/gamepadly-sdk/diagnostics-demo.html).
+Try it live: [Custom Diagnostics UI Demo](https://gamepadly.com/sdk/demos/diagnostics-demo.html).
 
 ---
 
@@ -171,7 +171,7 @@ browserSinkBtn.addEventListener('click', async () => {
 });
 ```
 
-Developers who want a self-branded companion or custom Electron/Tauri integration can fork [`gamepadly/gamepadly-link`](https://github.com/gamepadly/gamepadly-link) (MIT, `~164 KB` zero-dependency C#) using its open [`protocol/v1.1.md`](https://github.com/gamepadly/gamepadly-link/blob/main/protocol/v1.1.md) specification.
+Developers who want a self-branded companion or custom Electron/Tauri integration can fork [`gamepadly/gamepadly-link`](https://github.com/gamepadly/gamepadly-link) (MIT, `~164 KB` zero-dependency C#) using its open [`protocol/v1.1.md`](https://github.com/gamepadly/gamepadly-link/blob/main/protocol/v1.1.md) specification. To test Link v0.4.0's third-party origin tray consent flow outside `gamepadly.com`, open the [independent GitHub Pages sandbox](https://gamepadly.github.io/gamepadly-sdk/playground.html).
 
 ---
 

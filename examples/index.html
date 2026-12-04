@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="canonical" href="https://gamepadly.com/sdk/demos/" />
     <title>@gamepadly/sdk — Standalone Browser Demos</title>
     <meta
       name="description"
@@ -203,12 +204,12 @@
   </head>
   <body>
     <div class="wrap">
-      <span class="eyebrow">MIT Open Source · @gamepadly/sdk v0.5.0 · Standalone Origin</span>
+      <span class="eyebrow">MIT Open Source · @gamepadly/sdk v0.5.0 · Zero Bundler</span>
       <h1>Controller &amp; Haptics Demos for Web Games</h1>
       <p class="lead">
-        Top-level pages powered strictly by the public <code>@gamepadly/sdk</code> npm package — zero bundler, zero
-        backend, and no companion install required for L0/L1 gameplay. Every demo includes a Mock Mode if you don't
-        have a controller plugged in right now.
+        Standalone top-level HTML pages powered strictly by the public <code>@gamepadly/sdk</code> npm package — zero
+        bundler, zero backend, and no companion install required for L0/L1 gameplay. Every demo includes a Mock Mode if
+        you don't have a controller plugged in right now.
       </p>
 
       <div class="actions">
@@ -217,11 +218,17 @@
           <button class="btn tiny" id="copyInstall" type="button">Copy</button>
         </div>
         <a class="btn primary" href="./playground.html">Open Haptics Playground →</a>
-        <a class="btn" href="./llms.txt">llms.txt (AI Agents)</a>
+        <a class="btn" href="https://gamepadly.com/sdk/llms.txt">llms.txt (AI Agents)</a>
+        <a class="btn" href="https://gamepadly.com/sdk">SDK Overview</a>
         <a class="btn" href="https://github.com/gamepadly/gamepadly-sdk" target="_blank" rel="noopener noreferrer">
           GitHub
         </a>
-        <a class="btn" href="https://www.npmjs.com/package/@gamepadly/sdk" target="_blank" rel="noopener noreferrer">
+        <a
+          class="btn"
+          href="https://www.npmjs.com/package/@gamepadly/sdk"
+          target="_blank"
+          rel="noopener noreferrer nofollow"
+        >
           npm
         </a>
       </div>
@@ -274,15 +281,15 @@
           Drop this prompt into your coding agent to add cross-brand controller input, triggers, haptics, and
           hardware-free unit tests in one shot:
         </p>
-        <pre id="agentPrompt">Read https://gamepadly.github.io/gamepadly-sdk/llms.txt and add cross-brand controller support + haptics to this web game using @gamepadly/sdk (L0/L1 browser-native, no Link dependency required). Keep keyboard/mouse working via createActions() or createKeyMouseBridge(), dispose cleanly on unmount, and add a Vitest smoke test using createMockGameSDK().</pre>
+        <pre id="agentPrompt">Read https://gamepadly.com/sdk/llms.txt and add cross-brand controller support + haptics to this web game using @gamepadly/sdk (L0/L1 browser-native, no Link dependency required). Keep keyboard/mouse working via createActions() or createKeyMouseBridge(), dispose cleanly on unmount, and add a Vitest smoke test using createMockGameSDK().</pre>
       </section>
 
       <footer>
-        <span>Hosted independently on GitHub Pages so top-level WebHID &amp; LNA permissions work natively.</span>
+        <span>Canonical demos at <a href="https://gamepadly.com/sdk">gamepadly.com/sdk</a> · also mirrored on GitHub Pages for third-party L2 origin consent testing.</span>
         <span style="display: flex; gap: 16px">
           <a href="https://github.com/gamepadly/gamepadly-sdk/blob/main/COMPATIBILITY.md" target="_blank" rel="noopener noreferrer">Compatibility</a>
-          <a href="https://github.com/gamepadly/gamepadly-link" target="_blank" rel="noopener noreferrer">Optional Companion (Link)</a>
-          <a href="https://gamepadly.com/sdk" target="_blank" rel="noopener noreferrer">gamepadly.com/sdk</a>
+          <a href="https://gamepadly.com/link">Optional Companion (Link)</a>
+          <a href="https://gamepadly.com/">Online Tester</a>
         </span>
       </footer>
     </div>
