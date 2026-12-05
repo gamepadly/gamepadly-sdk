@@ -40,9 +40,12 @@ const actions = p1.createActions({
 actions.justPressed('jump'); // 只在按下的第一帧为 true
 actions.isPressed('fire');
 actions.justReleased('fire');
-actions.action('fire'); // { pressed, justPressed, justReleased, heldMs, value }，value 为 0..1（扳机按下深度）
+actions.action('fire'); // { pressed, justPressed, justReleased, heldMs, repeated, value }，value 为 0..1（扳机按下深度）
+actions.repeated('jump'); // 按下时为 true，按住时会反复触发：用于菜单
 actions.axis('moveX'); // -1..1，取摇杆、按键和键盘中最强的那个
 ```
+
+`repeated()` 在按下 400 ms 后开始重复触发，之后每 100 ms 一次；可以在映射里用 `repeat: { delayMs, intervalMs }` 修改。`ignoreHeldOnStart: true` 让创建映射时已经按住的动作在放开之前不会触发。玩家可以在游戏运行时用 `getBindings()`、`setBindings()` 和 `lastPressed()` 改键。[手柄体验](/sdk/zh/guides/controller-ux)介绍了菜单和改键界面的写法。
 
 轴上的摇杆默认有 `0.08` 的死区，可以在轴上设置 `deadzone` 修改；`invert: true` 会反转符号。
 

@@ -8,6 +8,26 @@ version (`0.x.0`) can change behavior, always with migration notes here; a patch
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-05
+
+### Added
+- Menu navigation: `actions.repeated(name)` is true on the press, then again after a delay and at an interval while
+  the action is held. Set the timing with `repeat: { delayMs, intervalMs }` in the action map (default 400 ms and
+  100 ms). `ActionState` has a matching `repeated` field.
+- Remapping: `actions.getBindings()` returns the current bindings as JSON-safe data, `actions.setBindings()` replaces
+  the bindings of the listed actions and axes, and `actions.lastPressed()` returns the input that went down in the
+  latest update (a controller button by its position name, `'l2'` / `'r2'`, a stick direction, a key code or a mouse
+  button). A rebound action stays released until its inputs are let go. `setBindings()` ignores names the map does
+  not declare. New type `ActionBindings`.
+- `isControllerBinding(binding)` tells controller bindings from keyboard and mouse bindings.
+- `ignoreHeldOnStart` in the action map keeps actions that are held when the map is created released until they are
+  let go.
+
+### Changed
+- `getButtonLabel()` also labels `'l2'` and `'r2'` (LT / L2 / ZL and RT / R2 / ZR), and accepts any binding string,
+  returning names it does not know unchanged.
+- `createActionTracker()` copies the bindings it is given, so `setBindings()` never changes the spec object you passed.
+
 ## [0.8.0] - 2026-12-05
 
 ### Changed

@@ -2,7 +2,7 @@
 title: 音频与麦克风
 description: 播放音调和音频样本，输出到电脑扬声器或 DualSense，并检测对着麦克风吹气。
 sidebar:
-  order: 9
+  order: 10
 ---
 
 ## 音调和噪声

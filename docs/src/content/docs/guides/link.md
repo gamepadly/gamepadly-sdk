@@ -2,7 +2,7 @@
 title: Optional Link (L2)
 description: Drive the DualSense speaker and voice-coil haptics as 4-channel audio on Windows, through the browser or the open-source Gamepadly Link companion.
 sidebar:
-  order: 10
+  order: 11
 ---
 
 :::note

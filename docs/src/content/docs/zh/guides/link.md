@@ -2,7 +2,7 @@
 title: 可选的 Link（L2）
 description: 在 Windows 上把 DualSense 扬声器和音圈触觉当作四声道音频来驱动，通过浏览器或开源的 Gamepadly Link 伴侣软件。
 sidebar:
-  order: 10
+  order: 11
 ---
 
 :::note

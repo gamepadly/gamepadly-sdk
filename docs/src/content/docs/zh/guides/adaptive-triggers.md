@@ -2,7 +2,7 @@
 title: 自适应扳机
 description: 用预设或自定义区段，设置 DualSense 自适应扳机的阻力，以及 Xbox 扳机马达效果。
 sidebar:
-  order: 4
+  order: 5
 ---
 
 DualSense 的扳机可以在玩家扣动时产生阻力、段落感或振动。它们需要 [L1 WebHID 连接](/sdk/zh/start/tiers#l1webhid点一次授权桌面版-chrome--edge)。在其他手柄上这些调用什么都不做，所以可以不加判断直接调用。

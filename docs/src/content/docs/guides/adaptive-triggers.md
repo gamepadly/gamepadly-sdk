@@ -2,7 +2,7 @@
 title: Adaptive triggers
 description: Apply DualSense adaptive trigger resistance and Xbox impulse trigger effects with presets or custom zone specs.
 sidebar:
-  order: 4
+  order: 5
 ---
 
 DualSense triggers can resist, click, or vibrate as the player pulls them. They need the

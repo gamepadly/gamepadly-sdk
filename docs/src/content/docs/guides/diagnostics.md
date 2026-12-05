@@ -2,7 +2,7 @@
 title: Diagnostics
 description: Build your own controller tester with raw axes, 72-sector stick circularity, resting drift, and button bounce detection.
 sidebar:
-  order: 7
+  order: 8
 ---
 
 `@gamepadly/sdk/diagnostics` is the headless core of the [gamepadly.com](https://gamepadly.com) controller tester.

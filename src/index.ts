@@ -95,7 +95,9 @@ export {
 // Semantic Action Map, 6-Axis Motion Pose/Gesture Tracker & DualSense Touchpad Gestures
 export {
   createActionTracker,
+  isControllerBinding,
   type ActionBinding,
+  type ActionBindings,
   type ActionMapSpec,
   type ActionState,
   type ActionTracker,

@@ -2,7 +2,7 @@
 title: 体感与触控板
 description: 用 DualSense 和 Switch Pro 的陀螺仪与加速度计实现倾斜、甩动和摇晃，以及 DualSense 触控板手势。
 sidebar:
-  order: 5
+  order: 6
 ---
 
 体感和触控板数据通过 [WebHID](/sdk/zh/start/tiers#l1webhid点一次授权桌面版-chrome--edge) 获取：体感支持 DualSense 和 Switch Pro，触控板支持 DualSense。使用前先检查 `p1.getCapabilities().hasGyro` 和 `hasTouchpad`，并保留摇杆或键盘的替代操作。

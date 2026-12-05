@@ -2,7 +2,7 @@
 title: Games and testing
 description: Write portable games against the GameSDK contract, run them with createGameHost, and unit-test them without a controller.
 sidebar:
-  order: 8
+  order: 9
 ---
 
 `@gamepadly/sdk/game` defines a small contract between a game and the page that hosts it. Games written against
