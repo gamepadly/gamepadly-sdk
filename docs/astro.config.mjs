@@ -112,6 +112,7 @@ export default defineConfig({
           label: 'Reference',
           translations: { 'zh-CN': '参考' },
           items: [
+            { label: 'Why not the Gamepad API?', translations: { 'zh-CN': '为什么不直接用 Gamepad API？' }, link: '/why-not-gamepad-api' },
             { label: 'Troubleshooting', translations: { 'zh-CN': '问题排查' }, link: '/troubleshooting' },
             { label: 'Compatibility', translations: { 'zh-CN': '兼容性' }, link: '/compatibility' },
             { label: 'Changelog', translations: { 'zh-CN': '更新日志' }, link: '/changelog' },
@@ -166,7 +167,7 @@ export default defineConfig({
           description:
             'Cross-brand controller input, adaptive triggers, HD rumble, and haptics for web games. Zero runtime dependencies; pure browser by default.',
           // llms-full.txt keeps every page including the API reference; llms-small.txt drops it.
-          promote: ['index', 'start/quick-start', 'start/**', 'recipes/**', 'guides/**', 'examples', 'troubleshooting'],
+          promote: ['index', 'start/quick-start', 'start/**', 'recipes/**', 'guides/**', 'examples', 'troubleshooting', 'why-not-gamepad-api'],
           demote: ['api/**', 'changelog'],
           exclude: ['api/**', 'changelog'],
         }),
