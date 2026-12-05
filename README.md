@@ -178,12 +178,12 @@ Each one is a single HTML file you can open, read and copy, with a simulation mo
 
 | Example | Live | Source |
 | :--- | :--- | :--- |
-| Keyboard game → controller | [Open](https://gamepadly.com/sdk/examples/bridge-arcade) | [`bridge-arcade.html`](./examples/bridge-arcade.html) |
-| Haptics playground | [Open](https://gamepadly.com/sdk/examples/playground) | [`playground.html`](./examples/playground.html) |
-| Custom controller tester | [Open](https://gamepadly.com/sdk/examples/diagnostics) | [`diagnostics.html`](./examples/diagnostics.html) |
+| Keyboard game → controller | [Open](https://gamepadly.github.io/gamepadly-sdk/examples/bridge-arcade.html) | [`bridge-arcade.html`](./examples/bridge-arcade.html) |
+| Haptics playground | [Open](https://gamepadly.github.io/gamepadly-sdk/examples/playground.html) | [`playground.html`](./examples/playground.html) |
+| Custom controller tester | [Open](https://gamepadly.github.io/gamepadly-sdk/examples/diagnostics.html) | [`diagnostics.html`](./examples/diagnostics.html) |
 
-The same files are also served unchanged from
-[GitHub Pages](https://gamepadly.github.io/gamepadly-sdk/examples/playground.html).
+The live pages are served unchanged from this repository's `examples/` folder on GitHub Pages. Screenshots and
+descriptions are on the [Examples](https://gamepadly.com/sdk/examples) docs page.
 
 ## Development
 
