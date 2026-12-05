@@ -101,3 +101,5 @@ To try it by hand, open the game with a controller connected. To see what your c
 | Trigger effects never apply | They were set before WebHID connected | Re-apply in `hub.onCapabilitiesChange` |
 | Rumble keeps going or two hubs fight | A hub was created per component or twice in React StrictMode | One hub per page, disposed in the effect cleanup |
 | Test sets `state.buttons.south` and nothing happens | Mock state uses base names | Use `state.buttons.cross` (south), `circle` (east), `square` (west), `triangle` (north) |
+
+More symptoms and fixes are in [Troubleshooting](/sdk/troubleshooting).
