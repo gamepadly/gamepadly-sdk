@@ -324,5 +324,6 @@ Only when the user asks for it. Windows + USB DualSense only; everything else fa
 - Framework recipes: https://gamepadly.com/sdk/recipes/three-js.md, https://gamepadly.com/sdk/recipes/phaser.md, https://gamepadly.com/sdk/recipes/react.md
 - Examples (single HTML files you can copy): https://gamepadly.com/sdk/examples
 - All docs as one text file: https://gamepadly.com/sdk/llms-full.txt (guides only: https://gamepadly.com/sdk/llms-small.txt)
+- Troubleshooting (controller not detected, game ignores it, WebHID fails in an iframe, haptics return 'none'): https://gamepadly.com/sdk/troubleshooting.md
 - Compatibility (which browsers and controllers are verified): https://gamepadly.com/sdk/compatibility.md
 - Test a controller in the browser: https://gamepadly.com/
