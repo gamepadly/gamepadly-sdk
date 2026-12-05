@@ -25,9 +25,7 @@ Read https://gamepadly.com/sdk/llms.txt, then add controller support to this gam
 阅读 https://gamepadly.com/sdk/llms.txt，然后用 @gamepadly/sdk 给这个游戏加上手柄支持。保持键盘和鼠标照常可用，给主要的游戏事件加上触觉反馈，并写一个不接手柄也能运行的测试。
 ```
 
-Claude Code、Cursor、Codex、GitHub Copilot 等能读取网址的 Agent 都可以用。
-[`llms.txt`](/sdk/llms.txt) 是专门写给 Agent 的一页说明：什么情况用哪个 API、可以直接复制的代码、
-要避开的坑，以及测试模板。[更多提示词](/sdk/zh/start/ai-agents)。
+Claude Code、Cursor、Codex、GitHub Copilot 等能读取网址的 Agent 都可以用。 [`llms.txt`](/sdk/llms.txt) 是专门写给 Agent 的一页说明：什么情况用哪个 API、可以直接复制的代码、要避开的坑，以及测试模板。[更多提示词](/sdk/zh/start/ai-agents)。
 
 ## 或者自己动手
 
@@ -91,12 +89,11 @@ if (actions.justPressed('fire')) p1.haptics.playPreset('recoil');
   </TabItem>
 </Tabs>
 
-用框架开发？看 [Three.js](/sdk/zh/recipes/three-js)、[Phaser](/sdk/zh/recipes/phaser) 和 [React](/sdk/zh/recipes/react) 的接入方式。
+用框架开发？看 [Three.js](/sdk/zh/recipes/three-js)、 [Phaser](/sdk/zh/recipes/phaser) 和 [React](/sdk/zh/recipes/react) 的接入方式。
 
 ## 每只手柄都用上最合适的马达
 
-调用一次 `p1.haptics.playPreset('recoil')`，SDK 会用这只手柄最好的输出来播放，并返回实际用了哪一路，
-方便你记日志或在测试里断言：
+调用一次 `p1.haptics.playPreset('recoil')`，SDK 会用这只手柄最好的输出来播放，并返回实际用了哪一路，方便你记日志或在测试里断言：
 
 | 手柄 | 玩家感受到的 | 返回值 |
 | :--- | :--- | :--- |
@@ -112,12 +109,10 @@ if (actions.justPressed('fire')) p1.haptics.playPreset('recoil');
 
 <CardGrid>
   <Card title="所有手柄，一套 API" icon="puzzle">
-    Xbox、PlayStation、Switch Pro 和通用手柄用同一种方式读取。按键按位置命名：`south` 在 Xbox 上是
-    A，在 PlayStation 上是叉键，在 Nintendo 上是 B。最多四名玩家。
+    Xbox、PlayStation、Switch Pro 和通用手柄用同一种方式读取。按键按位置命名：`south` 在 Xbox 上是 A，在 PlayStation 上是叉键，在 Nintendo 上是 B。最多四名玩家。
   </Card>
   <Card title="浏览器里的主机特性" icon="rocket">
-    在桌面版 Chrome 或 Edge 里授权一次，就能用上 DualSense 自适应扳机、陀螺仪、触摸板和灯条，以及
-    Switch Pro 的 HD 震动。其他手柄会自动降级。
+    在桌面版 Chrome 或 Edge 里授权一次，就能用上 DualSense 自适应扳机、陀螺仪、触摸板和灯条，以及 Switch Pro 的 HD 震动。其他手柄会自动降级。
   </Card>
   <Card title="不接手柄也能测试" icon="approve-check">
     一个用代码按键的模拟手柄。测试在纯 Node 下用 Vitest 或 Jest 运行，编程 Agent 和 CI 都能检查手柄支持。
@@ -129,9 +124,7 @@ if (actions.justPressed('fire')) p1.haptics.playPreset('recoil');
 
 ## 浏览器和手柄支持
 
-手柄输入和震动适用于所有通过 Gamepad API 暴露手柄的现代浏览器，无需授权。自适应扳机、陀螺仪、触摸板和
-HD 震动需要 WebHID，桌面版 Chrome 和 Edge 支持。目前已在真机上验证：**Windows 上的 Chrome 和 Edge**。
-其他平台已实现、尚未验证，[兼容性矩阵](/sdk/compatibility)记录了每种组合。
+手柄输入和震动适用于所有通过 Gamepad API 暴露手柄的现代浏览器，无需授权。自适应扳机、陀螺仪、触摸板和 HD 震动需要 WebHID，桌面版 Chrome 和 Edge 支持。目前已在真机上验证：**Windows 上的 Chrome 和 Edge**。其他平台已实现、尚未验证，[兼容性矩阵](/sdk/zh/compatibility)记录了每种组合。
 
 ## 示例
 

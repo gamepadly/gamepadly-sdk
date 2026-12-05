@@ -1,0 +1,103 @@
+---
+title: 为什么不直接用 Gamepad API？
+description: 浏览器的 Gamepad API 能给网页游戏提供什么、你最终要在它之上写哪些代码、它够不到什么（DualSense 自适应扳机、Switch Pro HD 震动）、什么时候不需要 @gamepadly/sdk，以及其他可以考虑的手柄库。
+---
+
+import BundleSize from '../../../components/landing/BundleSize.astro';
+
+浏览器的 Gamepad API 能读取任何手柄的按键和摇杆，并播放简单的震动。如果游戏只在一个手柄上读几个按键，这就够了，你可能不需要这个 SDK。`@gamepadly/sdk` 负责之后的部分：大多数游戏最终要在 Gamepad API 之上写的代码，以及 Gamepad API 完全够不到的手柄特性。
+
+## 同一个功能，两种写法
+
+用下方的面键跳跃，玩家落地时震动。用 Gamepad API：
+
+```ts
+let wasDown = false;
+
+function update() {
+  // getGamepads() 返回一个定长数组，空位是 null。在玩家按下按键之前，它一直是空的。
+  const pad = navigator.getGamepads().find((p) => p !== null);
+  if (!pad) return;
+
+  // 只有 pad.mapping 是 'standard' 时，索引 0 才是下方的面键。
+  const down = pad.buttons[0]?.pressed ?? false;
+  if (down && !wasDown) jump();
+  wasDown = down;
+}
+
+function onLand() {
+  const pad = navigator.getGamepads().find((p) => p !== null);
+  // 有些浏览器和手柄没有 vibrationActuator。
+  void pad?.vibrationActuator?.playEffect('dual-rumble', { duration: 150, strongMagnitude: 0.8, weakMagnitude: 0.4 });
+}
+```
+
+用 SDK：
+
+```ts
+import { createGamepadly } from '@gamepadly/sdk';
+
+const hub = createGamepadly();
+const p1 = hub.player(0);
+const actions = p1.createActions({ actions: { jump: ['south', 'Space'] } }); // 键盘照常可用
+
+function update(now: number) {
+  actions.update(p1.input.getState(), now);
+  if (actions.justPressed('jump')) jump();
+}
+
+function onLand() {
+  p1.haptics.playPreset('heavy_impact'); // 在这个手柄最好的马达上播放
+}
+```
+
+两段都很短。区别在于游戏变大之后，各自留给你多少事情要做。
+
+## 你要在 Gamepad API 之上写什么
+
+| 需求 | Gamepad API | `@gamepadly/sdk` |
+| :--- | :--- | :--- |
+| 按下和松开 | 每帧和上一帧比较 | `justPressed()`、`justReleased()`、按住时长 |
+| 键盘和手柄同时可用 | 两套输入路径 | 一个动作同时绑定按键和键盘 |
+| 摇杆死区 | 自己写 | 默认 0.08，可按轴设置 |
+| 按键名称 | 索引，只在 `mapping` 是 `'standard'` 时有效 | 按位置命名（`south`、`east`……），以及非标准布局的映射规则 |
+| 按玩家的手柄显示提示 | 解析 `pad.id`，它在 Chrome 和 Firefox 里格式不同 | `getButtonLabel('south', brand)` 返回 A、Cross 或 B |
+| 多名玩家、热插拔 | 数组里有空位，重连时位置会被复用 | `hub.player(n)` 句柄在重连后继续可用 |
+| 触觉 | `'dual-rumble'`，Chrome 和 Edge 里 Xbox 另有 `'trigger-rumble'` | 带左右声像的预设，在最好的马达上播放；每次调用返回实际用的是哪一路 |
+| 已有的键盘游戏 | 重写输入代码 | 桥接模块替它按键 |
+| 不接手柄测试 | 模拟 `navigator.getGamepads()` | `createMockPlayerHandle()` |
+| 清理 | 自己停止震动 | `dispose()`，页面关闭时自动复位 |
+
+这些单独拿出来都不难。合在一起就是一个游戏的输入层，而 SDK 就是这一层，经过测试，也有类型。
+
+## Gamepad API 够不到的部分
+
+这些特性不在 Gamepad API 里：
+
+- DualSense 的自适应扳机、灯条、陀螺仪和触控板
+- Switch Pro 的 HD 震动和陀螺仪
+- DualSense 扬声器和它的两个音圈触觉执行器
+
+前两组通过 WebHID 实现，页面用手柄自己的二进制协议与它通信。对蓝牙连接的 DualSense，这意味着要构造带 CRC32 校验的输出报告；对 Switch Pro，则要编码 HD 震动的频率，并从手柄内存里读取摇杆校准数据。SDK 实现了这些报告。它只读取手柄内存，从不写入固件或设置。WebHID 需要在桌面版 Chrome 或 Edge 里点一次授权，用不了时每个特性都会回退。第三组需要 Windows、一根 USB 线和[可选的音频通路](/sdk/zh/guides/link)。[能力层级](/sdk/zh/start/tiers)列出了每项特性的要求。
+
+## 什么时候不需要这个 SDK
+
+- **一个手柄、几个按键，最多加个震动。** Gamepad API 就够了，而且不会增加打包体积。SDK 核心压缩后是
+  <BundleSize entry="core" />。
+- **你的引擎已经能读取手柄。** 引擎也是通过同一个 Gamepad API 读取手柄的。比如 Phaser 的手柄插件，就是把浏览器的 `vibrationActuator` 原样暴露出来。保留引擎的输入，只在触觉、自适应扳机和按键名称上使用 SDK。 [Phaser 配方](/sdk/zh/recipes/phaser)展示了两种做法。
+- **游戏是从 Unity 或 Godot 导出的。** 用引擎自己的输入系统。SDK 是给运行在页面里的代码用的 JavaScript 库。
+- **你只面向 DualSense，并且想要它的全部功能**，包括玩家指示灯和 Node.js 支持。dualsense-ts 这样的 DualSense 专用库对这一款手柄覆盖得更全。
+
+## 其他库
+
+这些库各自把一部分做得很好。以下信息来自它们截至 2026 年 12 月的 npm 页面和 README。
+
+| 库 | 覆盖范围 | 许可证 |
+| :--- | :--- | :--- |
+| [dualsense-ts](https://github.com/nsfm/dualsense-ts) | DualSense 和 DualSense Access，浏览器里通过 WebHID，Node.js 里通过 node-hid：输入、震动、扳机效果、灯条和玩家指示灯、触控板、体感 | LGPL-3.0 |
+| [jsDualsense](https://github.com/amerca9664/jsDualsense) | 通过 WebHID 支持 DualSense 和 DualSense Edge：输入、LED、震动、自适应扳机、音频 | MIT |
+| [joy-con-webhid](https://github.com/tomayac/joy-con-webhid) | 通过 WebHID 支持 Joy-Con：按键、摇杆、LED、陀螺仪、加速度计、震动 | Apache-2.0 |
+| [Joymap](https://github.com/diegodoumecq/joymap) | Gamepad API 的封装：按键和摇杆的映射与重映射，通过 `playEffect` 震动 | MIT |
+| [gamecontroller.js](https://github.com/alvaromontoro/gamecontrol) | 为每个按键和摇杆提供 Gamepad API 事件。最后一次发布在 2020 年 | MIT |
+
+`@gamepadly/sdk` 使用 MIT 许可证，没有运行时依赖，只在浏览器里运行。它用同一套 API 读取 Xbox、PlayStation、Switch Pro 和其他手柄，并为 DualSense 和 Switch Pro 增加 WebHID 特性。它不支持通过 WebHID 连接 Joy-Con，DualShock 4 只能通过 Gamepad API 使用。目前只在 Windows 和 Chrome 或 Edge 上做过实机验证；见[兼容性](/sdk/zh/compatibility)。

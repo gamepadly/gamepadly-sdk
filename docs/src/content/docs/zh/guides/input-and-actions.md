@@ -1,0 +1,74 @@
+---
+title: 输入与动作
+description: 读取手柄的原始状态，或者把手柄、键盘和鼠标输入映射成有名字的动作和轴。
+sidebar:
+  order: 1
+---
+
+## 动作映射
+
+`createActions()` 把手柄、键盘和鼠标合并成有名字的动作。游戏代码只需要问“玩家跳了吗？”，不用分别检查三种输入设备。
+
+```ts
+const actions = p1.createActions({
+  actions: {
+    jump: ['south', 'Space'],
+    fire: ['r2', 'MouseLeft'],
+    pause: ['start', 'Escape'],
+    aimUp: ['ry-'],
+  },
+  axes: {
+    moveX: { stick: 'lx', negativeKeys: ['KeyA'], positiveKeys: ['KeyD'] },
+    moveY: { stick: 'ly', negativeButtons: ['up'], positiveButtons: ['down'], negativeKeys: ['KeyW'], positiveKeys: ['KeyS'] },
+  },
+});
+```
+
+可以绑定的输入：
+
+| 类型 | 示例 |
+| :--- | :--- |
+| 按键名 | `'south'`、`'east'`、`'l1'`、`'r3'`、`'up'`、`'start'`（见[按键与布局](/sdk/zh/guides/buttons-and-layouts)） |
+| 模拟扳机 | `'l2'`、`'r2'`（超过 `analogThreshold` 算按下，默认 `0.45`） |
+| 摇杆方向 | `'lx+'`、`'lx-'`、`'ly+'`、`'ly-'`、`'rx+'`、`'rx-'`、`'ry+'`、`'ry-'` |
+| 键盘 | 任意 `KeyboardEvent.code`：`'Space'`、`'KeyW'`、`'ArrowLeft'` |
+| 鼠标 | `'MouseLeft'`、`'MouseRight'`、`'MouseMiddle'` |
+
+每帧调用一次 `actions.update(p1.input.getState(), now)`，然后读取：
+
+```ts
+actions.justPressed('jump'); // 只在按下的第一帧为 true
+actions.isPressed('fire');
+actions.justReleased('fire');
+actions.action('fire'); // { pressed, justPressed, justReleased, heldMs, value }，value 为 0..1（扳机按下深度）
+actions.axis('moveX'); // -1..1，取摇杆、按键和键盘中最强的那个
+```
+
+轴上的摇杆默认有 `0.08` 的死区，可以在轴上设置 `deadzone` 修改；`invert: true` 会反转符号。
+
+默认情况下，动作映射在 `window` 上监听键盘和鼠标事件，并对空格、方向键和 Tab 调用 `preventDefault()`（焦点在表单里时除外），这样页面不会滚动。传 `attachWindowListeners: false`、`mouseTarget` 或 `preventDefaultKeys: false` 可以改变这些行为。
+
+## 原始状态
+
+`p1.input.getState()` 返回一个 `UnifiedInputState` 快照，所有手柄的结构都一样：
+
+```ts
+const s = p1.input.getState();
+s.connected; // 玩家在页面上按下按键之前为 false
+s.source; // 'webhid' | 'gamepad' | 'keyboard_mouse' | 'none'
+s.lx; s.ly; s.rx; s.ry; // -1..1，原始值，没有死区
+s.l2; s.r2; // 0..1
+s.buttons.cross; // SDK 按键名，见“按键与布局”
+s.gyro; s.accel; s.touch; s.touch2; s.battery; // 通过 WebHID 连接时才有
+s.mapping; // 'standard' | 'nonstandard' | 'custom' | 'hid' | 'none'
+```
+
+摇杆是原始值，没有任何软件死区。检测工具需要这样，但游戏通常不需要。自己处理一下：
+
+```ts
+const x = p1.input.applyDeadzone(s.lx, 0.12);
+```
+
+## 多名玩家
+
+`hub.player(1)` 是 P2，`hub.player(2)` 是 P3，依此类推。每个句柄都有自己的 `input`、`haptics`、`triggers` 和 `createActions()`。见[多名玩家](/sdk/zh/guides/multiplayer)。

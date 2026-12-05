@@ -14,8 +14,7 @@ npm install @gamepadly/sdk
 # 或：pnpm add @gamepadly/sdk / yarn add @gamepadly/sdk / bun add @gamepadly/sdk
 ```
 
-这个包只提供 ESM，自带 TypeScript 类型，**零运行时依赖**。每个功能是一个独立入口，打包结果只包含你导入的部分。
-下表是每个导入给压缩并 gzip 后的包增加的体积，每次构建文档时从源码实测：
+这个包只提供 ESM，自带 TypeScript 类型，**零运行时依赖**。每个功能是一个独立入口，打包结果只包含你导入的部分。下表是每个导入给压缩并 gzip 后的包增加的体积，每次构建文档时从源码实测：
 
 | 导入 | 用途 | 体积（gzip） |
 | :--- | :--- | ---: |
@@ -46,15 +45,12 @@ npm install @gamepadly/sdk
 
 ## 服务端渲染
 
-在服务端（Next.js、Nuxt、Astro、SvelteKit）导入 SDK 并调用 `createGamepadly()` 是安全的：它会报告没有手柄，什么也不做。
-手柄只会出现在浏览器里，所以要在客户端代码里创建 hub，比如 React 的 `useEffect`。
+在服务端（Next.js、Nuxt、Astro、SvelteKit）导入 SDK 并调用 `createGamepadly()` 是安全的：它会报告没有手柄，什么也不做。手柄只会出现在浏览器里，所以要在客户端代码里创建 hub，比如 React 的 `useEffect`。
 
 ## 浏览器要求
 
 - **安全上下文。** Gamepad API 和 WebHID 只能在 HTTPS 或 `localhost` 下使用。
-- **先按一下按键。** 玩家在页面上按下手柄按键之前，浏览器会隐藏已连接的手柄。在
-  `p1.input.getState().connected` 变为 true 之前，显示“按任意键”之类的提示。
-- **WebHID 需要点击。** `hub.connectWebHID()` 会打开浏览器的设备选择框，所以要在点击事件里调用，不能在页面加载时调用。
-  WebHID 在桌面版 Chrome 和 Edge 中可用。
+- **先按一下按键。** 玩家在页面上按下手柄按键之前，浏览器会隐藏已连接的手柄。在 `p1.input.getState().connected` 变为 true 之前，显示“按任意键”之类的提示。
+- **WebHID 需要点击。** `hub.connectWebHID()` 会打开浏览器的设备选择框，所以要在点击事件里调用，不能在页面加载时调用。WebHID 在桌面版 Chrome 和 Edge 中可用。
 
-哪些浏览器、系统和手柄已经验证过，见[兼容性](/sdk/compatibility)。
+哪些浏览器、系统和手柄已经验证过，见[兼容性](/sdk/zh/compatibility)。
