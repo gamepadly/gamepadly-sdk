@@ -232,10 +232,16 @@ header.header .social-icons::after {
   border-radius: 12px !important;
   box-shadow: none;
 }
+/* Icon tiles match the main site's feature icons: 36px, light gray, 12px corners, 20px glyph. */
 .card .icon {
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  padding: 8px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--gp-subtle);
   color: var(--gp-ink);
-  border-radius: 8px;
-  padding: 0.3em;
 }
 .card .title {
   font-size: 1rem;
@@ -257,4 +263,14 @@ header.header .social-icons::after {
   font-size: var(--sl-text-lg);
   line-height: 1.6;
   color: var(--sl-color-gray-2);
+}
+
+/* Screenshots in content (the Examples page) sit in the main site's screenshot frame: 16px corners, hairline
+   border, a soft shadow. */
+.sl-markdown-content img:not(:where(.not-content *)) {
+  display: block;
+  border: 1px solid var(--gp-border);
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 8px 24px -12px rgba(28, 28, 30, 0.1), 0 1px 2px rgba(28, 28, 30, 0.04);
 }

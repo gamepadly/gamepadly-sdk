@@ -34,12 +34,9 @@
       @media (max-width: 640px) { body { padding: 0 16px 28px; } button, select { min-height: 44px; } }
 
       /* This page */
-      canvas { display: block; width: 100%; border-radius: 18px; background: var(--ink); }
-      .grid { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
-      @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
-      .card .row { justify-content: space-between; margin-bottom: 16px; }
-      .card.dark { border: 0; background: var(--soft); }
-      .card.dark pre { background: var(--ink); color: #f5f5f7; white-space: pre-wrap; }
+      /* The canvas keeps 16:9 and shrinks with the window, so the page fits one screen. */
+      canvas { display: block; width: min(100%, (100dvh - 352px) * 16 / 9); min-width: min(100%, 320px); margin: auto; border-radius: 18px; background: var(--ink); }
+      .hints { justify-content: space-between; margin-top: 12px; }
     </style>
   </head>
   <body>
@@ -50,27 +47,16 @@
     <header>
       <div>
         <h1>Keyboard game → controller in ~20 lines</h1>
-        <p class="muted">The game below only reads the keyboard. The bridge presses its keys from a controller and adds haptics.</p>
+        <p class="muted">The game below only reads the keyboard. About 20 lines of bridge code press its keys from a controller and add haptics.</p>
       </div>
       <button class="primary" id="connectHid">Connect WebHID</button>
     </header>
 
     <canvas id="game" width="960" height="540" aria-label="Arcade shooter. Move with the left and right arrows, fire with Space."></canvas>
-    <p class="row muted" style="justify-content: space-between; margin-top: 12px">
+    <p class="row muted hints">
       <span>← → or left stick: move · Space, R2 or the bottom face button: fire</span>
       <span id="status" role="status">No controller · press any button on one</span>
     </p>
-
-    <div class="grid">
-      <section class="card">
-        <div class="row"><h2>The whole integration</h2><button data-copy="code">Copy</button></div>
-        <pre id="code"></pre>
-      </section>
-      <section class="card dark">
-        <div class="row"><h2>Or ask your coding agent</h2><button data-copy="prompt">Copy</button></div>
-        <pre id="prompt">Read https://gamepadly.com/sdk/llms.txt and add controller support to this keyboard game with @gamepadly/sdk/bridge, without changing its game loop. Map the left stick and D-pad to the arrow keys and R2 and the bottom face button to Space, and play haptics when the player shoots and when a bullet hits.</pre>
-      </section>
-    </div>
 
     <footer>
       <span>One HTML file · SDK from npm · No build step</span>
@@ -137,10 +123,9 @@
       requestAnimationFrame(frame);
     </script>
 
-    <!-- 2. The integration. The page shows this script's code up to the "page only" line. -->
-    <script type="module" id="integration">
-      import { createGamepadly, createKeyMouseBridge } from
-        'https://esm.sh/@gamepadly/sdk@0.7.0/browser';
+    <!-- 2. The integration: everything the game needs to work on a controller. -->
+    <script type="module">
+      import { createGamepadly, createKeyMouseBridge } from 'https://esm.sh/@gamepadly/sdk@0.7.0/browser';
 
       const hub = createGamepadly();
       const bridge = createKeyMouseBridge({
@@ -163,10 +148,7 @@
       addEventListener('game:hit', (e) =>
         bridge.triggerHaptic('heavy_impact', { pan: e.detail.pan }));
 
-      // ---- page only ----
-      const source = document.getElementById('integration').textContent;
-      document.getElementById('code').textContent = source.slice(0, source.indexOf('// ---- page only')).replace(/^ {6}/gm, '').trim();
-
+      // The rest is for this page: the status line and the WebHID button.
       const status = document.getElementById('status');
       const renderStatus = () => {
         const caps = hub.active.getCapabilities();
@@ -175,13 +157,6 @@
       hub.onCapabilitiesChange(renderStatus);
       renderStatus();
       document.getElementById('connectHid').onclick = () => hub.connectWebHID().catch((err) => alert(err.message));
-      for (const button of document.querySelectorAll('[data-copy]')) {
-        button.onclick = async () => {
-          await navigator.clipboard.writeText(document.getElementById(button.dataset.copy).textContent);
-          button.textContent = 'Copied';
-          setTimeout(() => (button.textContent = 'Copy'), 1400);
-        };
-      }
     </script>
   </body>
 </html>

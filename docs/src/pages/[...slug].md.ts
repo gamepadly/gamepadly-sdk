@@ -60,7 +60,7 @@ function prose(text: string): string {
         HOME_ACTIONS[lang].map(({ text, href }) => `- [${text}](${href})`).join('\n')
       )
       .replace(/<ExampleGallery lang="(en|zh)" \/>/g, (_, lang: 'en' | 'zh') =>
-        EXAMPLES[lang].map(([title, file]) => `- [${title}](${SITE}/sdk/examples/${file})`).join('\n')
+        EXAMPLES[lang].map(([title, file]) => `- [${title}](https://gamepadly.github.io/gamepadly-sdk/examples/${file}.html)`).join('\n')
       )
       .replace(/^\s*<TabItem label="([^"]+)">\s*$/gm, '### $1')
       .replace(/^\s*<Card title="([^"]+)"[^>]*>\s*$/gm, '### $1')

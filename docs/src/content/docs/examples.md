@@ -24,9 +24,8 @@ haptic route each controller takes. A collapsed panel adds the optional L2 4-cha
 ![A small keyboard arcade shooter running in controller mode with the bridge](../../assets/example-bridge-arcade.png)
 
 A plain keyboard Canvas shooter. The bridge adds stick movement, a DualSense trigger wall, and haptics panned to
-where each shot and hit happens, in about 20 lines, without touching the game loop. The page shows the integration
-code it runs.
-See [Add a controller in 5 minutes](/sdk/start/add-controller).
+where each shot and hit happens, in about 20 lines, without touching the game loop. Those lines are one marked
+`<script>` block in the source. See [Add a controller in 5 minutes](/sdk/start/add-controller).
 
 - Live: [gamepadly.com/sdk/examples/bridge-arcade](https://gamepadly.com/sdk/examples/bridge-arcade)
 - GitHub Pages: [gamepadly.github.io/gamepadly-sdk/examples/bridge-arcade.html](https://gamepadly.github.io/gamepadly-sdk/examples/bridge-arcade.html)

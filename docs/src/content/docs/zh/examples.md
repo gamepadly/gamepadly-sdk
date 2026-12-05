@@ -21,7 +21,7 @@ description: 三个完整的 @gamepadly/sdk 单文件 HTML 示例，内置模拟
 
 ![以手柄模式运行的键盘街机射击小游戏](../../../assets/example-bridge-arcade.png)
 
-一个只支持键盘的 Canvas 射击小游戏。bridge 用约 20 行代码加上了摇杆移动、DualSense 扳机阻力，以及按射击和命中位置左右声像的触觉，没有改动游戏主循环。页面上展示的就是它实际运行的接入代码。
+一个只支持键盘的 Canvas 射击小游戏。bridge 用约 20 行代码加上了摇杆移动、DualSense 扳机阻力，以及按射击和命中位置左右声像的触觉，没有改动游戏主循环。这些代码就是源码里单独标注出来的一个 `<script>` 块。
 
 - 在线：[gamepadly.com/sdk/examples/bridge-arcade](https://gamepadly.com/sdk/examples/bridge-arcade)
 - GitHub Pages：[gamepadly.github.io/gamepadly-sdk/examples/bridge-arcade.html](https://gamepadly.github.io/gamepadly-sdk/examples/bridge-arcade.html)
