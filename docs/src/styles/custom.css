@@ -131,10 +131,23 @@ h1#_top {
   color: var(--gp-ink);
 }
 
-/* Buttons and cards follow the main site's rounded pill/card language. */
+/* Buttons match the main site's pills: 40px tall, 14px medium text, blue primary, white bordered secondary. */
 .sl-link-button {
+  gap: 0.375rem;
+  min-height: 40px;
+  padding: 0 1.25rem;
+  border: 1px solid var(--gp-border);
   border-radius: 999px;
+  background: #fff;
+  color: var(--gp-ink);
+  font-size: 14px;
   font-weight: 500;
+  line-height: 1;
+  transition: background-color 0.15s;
+}
+.sl-link-button:hover {
+  background: var(--gp-subtle);
+  color: var(--gp-ink);
 }
 .sl-link-button.primary {
   background: var(--gp-blue);
@@ -143,6 +156,11 @@ h1#_top {
 }
 .sl-link-button.primary:hover {
   background: var(--gp-blue-press);
+  color: #fff;
+}
+.sl-link-button svg {
+  width: 16px;
+  height: 16px;
 }
 .card,
 .sl-link-card {
