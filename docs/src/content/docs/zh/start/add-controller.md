@@ -6,14 +6,10 @@ sidebar:
   order: 1
 ---
 
-你的游戏已经能用键盘玩。读完这一页，它还能用 Xbox、PlayStation 和 Switch 手柄玩，游戏里发生事情时手柄会震动，
-并且有一个不接手柄也能通过的测试来证明这一切。游戏本身的代码不用改：`@gamepadly/sdk/bridge` 读取手柄，
-然后按下游戏本来就在监听的按键。
+你的游戏已经能用键盘玩。读完这一页，它还能用 Xbox、PlayStation 和 Switch 手柄玩，游戏里发生事情时手柄会震动，并且有一个不接手柄也能通过的测试来证明这一切。游戏本身的代码不用改：`@gamepadly/sdk/bridge` 读取手柄，然后按下游戏本来就在监听的按键。
 
 :::tip[在用编程 Agent？]
-把这句提示词交给它，它会按同样的步骤来做：
-`Read https://gamepadly.com/sdk/llms.txt, then add controller support to this game with @gamepadly/sdk.`
-详见[配合 AI Agent 使用](/sdk/zh/start/ai-agents)。
+把这句提示词交给它，它会按同样的步骤来做：`Read https://gamepadly.com/sdk/llms.txt, then add controller support to this game with @gamepadly/sdk.` 详见[配合 AI Agent 使用](/sdk/zh/start/ai-agents)。
 :::
 
 ## 1. 安装
@@ -22,8 +18,7 @@ sidebar:
 npm install @gamepadly/sdk
 ```
 
-不用打包工具？在 `<script type="module">` 里从 `https://esm.sh/@gamepadly/sdk@0.7.0/browser` 导入即可。
-详见[安装](/sdk/zh/start/installation)。
+不用打包工具？在 `<script type="module">` 里从 `https://esm.sh/@gamepadly/sdk@0.7.0/browser` 导入即可。详见[安装](/sdk/zh/start/installation)。
 
 ## 2. 找到游戏读取键盘的方式
 
@@ -38,8 +33,7 @@ npm install @gamepadly/sdk
 | `document.addEventListener('keydown', …)` | 不用传 |
 | `canvas.addEventListener('keydown', …)` | `keyTarget: canvas` |
 
-桥接模块在 `keyTarget` 上派发事件，默认是 `document`，事件从那里向上冒泡到 `window`。事件不会向下传到某个元素，
-所以在 canvas 上监听按键的游戏需要传 `keyTarget: canvas`。（0.7.0 之前默认是 `window`，旧版本请传 `keyTarget: document`。）
+桥接模块在 `keyTarget` 上派发事件，默认是 `document`，事件从那里向上冒泡到 `window`。事件不会向下传到某个元素，所以在 canvas 上监听按键的游戏需要传 `keyTarget: canvas`。（0.7.0 之前默认是 `window`，旧版本请传 `keyTarget: document`。）
 
 事件同时带有 `code`、`key` 和 `keyCode`，游戏检查哪一个都没关系。
 
@@ -73,11 +67,7 @@ const bridge = createKeyMouseBridge({
 bridge.start();
 ```
 
-每一项把一个手柄输入映射到一个 [`KeyboardEvent.code`](https://developer.mozilla.org/zh-CN/docs/Web/API/KeyboardEvent/code)。
-输入可以是按位置命名的按键（`south`、`east`、`west`、`north`、`l1`、`r1`、`start`、`select`，十字键
-`up` / `down` / `left` / `right`；见[按键与布局](/sdk/guides/buttons-and-layouts)），模拟扳机 `l2` / `r2`，
-以及摇杆方向 `lx-`、`lx+`、`ly-`（上）、`ly+`（下），右摇杆同理。值也可以是一条规则
-`{ code, threshold, repeatMs, hapticOnPress }`，或者一个数组，一次按下多个键。
+每一项把一个手柄输入映射到一个 [`KeyboardEvent.code`](https://developer.mozilla.org/zh-CN/docs/Web/API/KeyboardEvent/code)。输入可以是按位置命名的按键（`south`、`east`、`west`、`north`、`l1`、`r1`、`start`、`select`，十字键 `up` / `down` / `left` / `right`；见[按键与布局](/sdk/zh/guides/buttons-and-layouts)），模拟扳机 `l2` / `r2`，以及摇杆方向 `lx-`、`lx+`、`ly-`（上）、`ly+`（下），右摇杆同理。值也可以是一条规则 `{ code, threshold, repeatMs, hapticOnPress }`，或者一个数组，一次按下多个键。
 
 如果游戏刚好用的是下面某种布局，可以直接用内置配置：
 
@@ -111,8 +101,7 @@ const bridge = createKeyMouseBridge({
 
 ## 4. 让游戏里的事件可以被感觉到
 
-按键只告诉桥接模块玩家做了什么。要让玩家感受到游戏里发生了什么，在游戏自己处理受击、射击、拾取的地方调用
-`triggerHaptic`：
+按键只告诉桥接模块玩家做了什么。要让玩家感受到游戏里发生了什么，在游戏自己处理受击、射击、拾取的地方调用 `triggerHaptic`：
 
 ```ts
 function onPlayerHit(fromLeft: boolean) {
@@ -134,7 +123,7 @@ function onCoin() {
 | 冲刺或加速 | `'boost'` |
 | 无效操作 | `'error_buzz'` |
 
-每次调用都会选用手柄最好的输出，并返回实际播放的是哪一路。详见[触觉反馈](/sdk/guides/haptics)。
+每次调用都会选用手柄最好的输出，并返回实际播放的是哪一路。详见[触觉反馈](/sdk/zh/guides/haptics)。
 
 ## 5. 告诉玩家该按什么
 
@@ -156,8 +145,7 @@ hub.onCapabilitiesChange(renderControllerHint);
 
 ## 6. 可选：DualSense 扳机和 Switch Pro HD 震动
 
-通过标准 Gamepad API，所有手柄都能用，也都有震动。DualSense 的自适应扳机、陀螺仪和触摸板，以及 Switch Pro
-手柄的 HD 震动，需要在桌面版 Chrome 或 Edge 里授权一次 WebHID。浏览器只会在点击后弹出设备选择框，所以要提供一个按钮：
+通过标准 Gamepad API，所有手柄都能用，也都有震动。DualSense 的自适应扳机、陀螺仪和触摸板，以及 Switch Pro 手柄的 HD 震动，需要在桌面版 Chrome 或 Edge 里授权一次 WebHID。浏览器只会在点击后弹出设备选择框，所以要提供一个按钮：
 
 ```ts
 connectButton.hidden = !('hid' in navigator);
@@ -175,7 +163,7 @@ bridge.setProfile({
 });
 ```
 
-所有效果见[自适应扳机](/sdk/guides/adaptive-triggers)。
+所有效果见[自适应扳机](/sdk/zh/guides/adaptive-triggers)。
 
 ## 7. 不用手柄测试
 
@@ -214,8 +202,7 @@ describe('controller support', () => {
 });
 ```
 
-模拟状态里的基础名：`cross`（south）、`circle`（east）、`square`（west）、`triangle`（north）、`options`（start）、
-`create`（select）。摇杆是 `lx`、`ly`、`rx`、`ry`，范围 `-1` 到 `1`；扳机是 `l2`、`r2`，范围 `0` 到 `1`。
+模拟状态里的基础名：`cross`（south）、`circle`（east）、`square`（west）、`triangle`（north）、`options`（start）、`create`（select）。摇杆是 `lx`、`ly`、`rx`、`ry`，范围 `-1` 到 `1`；扳机是 `l2`、`r2`，范围 `0` 到 `1`。
 
 ## 8. 清理
 

@@ -6,8 +6,7 @@ sidebar:
   order: 2
 ---
 
-编程 Agent 几分钟就能做出一个能玩的网页游戏，但几乎从不加手柄支持。让它先读 [`llms.txt`](/sdk/llms.txt)，
-一页专门写给 Agent 的说明，它就能一次加好：什么情况用哪个 API、可以直接复制的代码、要避开的坑，以及一个不接手柄也能运行的测试。
+编程 Agent 几分钟就能做出一个能玩的网页游戏，但几乎从不加手柄支持。让它先读 [`llms.txt`](/sdk/llms.txt)，一页专门写给 Agent 的说明，它就能一次加好：什么情况用哪个 API、可以直接复制的代码、要避开的坑，以及一个不接手柄也能运行的测试。
 
 ## 提示词
 
@@ -70,8 +69,7 @@ Read https://gamepadly.com/sdk/llms.txt, then add controller support to this gam
 
 ## 把规则留在项目里
 
-如果之后还会让 Agent 继续改这个游戏，把下面这段加到 `AGENTS.md`、`CLAUDE.md`、`.cursor/rules` 或你的 Agent
-对应的文件里，它就会保持手柄支持完好：
+如果之后还会让 Agent 继续改这个游戏，把下面这段加到 `AGENTS.md`、`CLAUDE.md`、`.cursor/rules` 或你的 Agent 对应的文件里，它就会保持手柄支持完好：
 
 ```markdown
 ## Controller support (@gamepadly/sdk)
