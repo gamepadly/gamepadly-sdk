@@ -13,6 +13,23 @@ ten lines. It has no runtime dependencies and runs in the player's browser: no i
 [Docs](https://gamepadly.com/sdk) · [llms.txt](https://gamepadly.com/sdk/llms.txt) ·
 [Examples](https://gamepadly.com/sdk/examples) · [Compatibility](./COMPATIBILITY.md) · [Changelog](./CHANGELOG.md)
 
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <a href="https://gamepadly.github.io/gamepadly-sdk/examples/bridge-arcade.html"><img src="https://raw.githubusercontent.com/gamepadly/gamepadly-sdk/main/docs/src/assets/example-bridge-arcade.png" width="250" alt="A keyboard arcade shooter played with a controller through the bridge" /></a><br />
+      <a href="https://gamepadly.github.io/gamepadly-sdk/examples/bridge-arcade.html"><b>Keyboard game → controller</b></a>
+    </td>
+    <td width="33%" valign="top">
+      <a href="https://gamepadly.github.io/gamepadly-sdk/examples/playground.html"><img src="https://raw.githubusercontent.com/gamepadly/gamepadly-sdk/main/docs/src/assets/example-playground.png" width="250" alt="The haptics playground: presets, trigger effects, lightbar and the output each call used" /></a><br />
+      <a href="https://gamepadly.github.io/gamepadly-sdk/examples/playground.html"><b>Haptics playground</b></a>
+    </td>
+    <td width="33%" valign="top">
+      <a href="https://gamepadly.github.io/gamepadly-sdk/examples/diagnostics.html"><img src="https://raw.githubusercontent.com/gamepadly/gamepadly-sdk/main/docs/src/assets/example-diagnostics.png" width="250" alt="The diagnostics example: stick circularity, drift verdicts and a button checklist" /></a><br />
+      <a href="https://gamepadly.github.io/gamepadly-sdk/examples/diagnostics.html"><b>Custom controller tester</b></a>
+    </td>
+  </tr>
+</table>
+
 ## Use it with a coding agent
 
 Paste this into Claude Code, Cursor, Codex, GitHub Copilot or any agent that can read a URL:
