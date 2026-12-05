@@ -97,7 +97,7 @@ No build step: load the browser build from a CDN.
 
 ```html
 <script type="module">
-  import { createGamepadly, createKeyMouseBridge } from 'https://esm.sh/@gamepadly/sdk@0.7.0/browser';
+  import { createGamepadly, createKeyMouseBridge } from 'https://esm.sh/@gamepadly/sdk@0.8.0/browser';
 
   const hub = createGamepadly();
   createKeyMouseBridge({ player: hub, profile: 'arcade-4way' }).start();

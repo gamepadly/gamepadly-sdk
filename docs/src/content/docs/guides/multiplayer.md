@@ -12,13 +12,33 @@ const p1 = hub.player(0);
 const p2 = hub.player(1);
 ```
 
-`hub.player(n)` returns a handle for the n-th connected controller (0-based, up to four). A handle keeps working
-while controllers come and go: if nothing is connected at that position, it reads an idle, disconnected state and
-its outputs do nothing. You can also pass a slot ID (`'hid-1'`, `'gp-0'`) to bind to one specific controller.
+`hub.player(n)` returns the handle for player n + 1 (0-based, up to four). The first controllers to connect become
+P1, P2 and so on, and each player keeps its controller after that: when P1's controller disconnects, `hub.player(1)`
+still reads P2's controller. A player without a controller reads an idle state and its outputs do nothing. The next
+controller that connects takes the lowest free player number. You can also pass a slot ID (`'hid-1'`, `'gp-0'`) to
+bind to one specific controller.
 
-`hub.active` is the active controller: the first one connected, or the one just connected over WebHID. Change it
-with `hub.hid.setActiveSlot(slotId)`. For testers that should follow whichever controller the player touches, see
-`createControllerTelemetry()` in [Diagnostics](/sdk/guides/diagnostics), which switches automatically.
+`hub.active` is the active controller: the first one connected, or the one just connected over WebHID. When it
+disconnects, another connected controller becomes active. Change it with `hub.hid.setActiveSlot(slotId)`. For
+testers that should follow whichever controller the player touches, see `createControllerTelemetry()` in
+[Diagnostics](/sdk/guides/diagnostics), which switches automatically.
+
+## When a controller disconnects
+
+`getSlotId()` returns `null` while a player has no controller. Check it to pause the game and ask the player to
+reconnect:
+
+```ts
+const players = [hub.player(0), hub.player(1)];
+
+hub.onCapabilitiesChange(() => {
+  const missing = players.findIndex((p) => p.getSlotId() === null);
+  if (missing === -1) resumeGame();
+  else pauseGame(`Reconnect the controller for P${missing + 1}`);
+});
+```
+
+Connecting a DualSense or Switch Pro over WebHID gives it a new slot ID, but it stays the same player.
 
 ## Connected controllers
 
@@ -44,7 +64,33 @@ await hub.disconnectWebHID(); // the active controller; pass a slot ID for anoth
 await hub.disconnectWebHID('hid-1', { forget: true }); // also revoke the browser permission
 ```
 
-## Seats for local multiplayer games
+## Let players choose their seats
 
-The [game contract](/sdk/guides/games-and-testing) in `@gamepadly/sdk/game` adds seat management on top of
-this: a host decides which controller sits in which seat, and the game reads `sdk.players.get(seat)`.
+The order in which controllers connect is not always the order players want. `@gamepadly/sdk/game` has the seat
+logic `hub.player(n)` uses, for a lobby where each player picks a seat. Give the [game host](/sdk/guides/games-and-testing)
+a seat list, and `sdk.players.get(n)` reads the controller in seat n:
+
+```ts
+import { createGameHost, reconcileSeats, toggleSeatAssignment, type SeatSlotCandidate } from '@gamepadly/sdk/game';
+
+let seats: Array<string | null> = [null, null]; // slot ID per seat: P1, P2
+const host = createGameHost({ gameId: 'duel', locale: 'en', getPlayerSeats: () => seats });
+const candidates = (): SeatSlotCandidate[] => host.hub.getSlots().map((s) => ({ id: s.id, brand: s.identity.brand }));
+let known = candidates(); // the controllers seats were last reconciled against
+
+// A player clicks their controller in the lobby to take the lowest free seat, or to leave their seat.
+function onControllerClicked(slotId: string) {
+  seats = toggleSeatAssignment(seats, slotId, 2);
+  host.notifyPlayerSeatsChanged();
+}
+
+// Keep seats across disconnects and WebHID upgrades; a newly connected controller fills a free seat.
+host.hub.onCapabilitiesChange(() => {
+  const next = candidates();
+  seats = reconcileSeats(seats, known, next, 2);
+  known = next;
+  host.notifyPlayerSeatsChanged();
+});
+```
+
+`createInitialSeats(slots, maxPlayers)` gives the default order, the first controllers in the first seats.

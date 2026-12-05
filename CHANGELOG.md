@@ -8,6 +8,23 @@ version (`0.x.0`) can change behavior, always with migration notes here; a patch
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-05
+
+### Changed
+- `hub.player(n)` keeps its controller. Before, it read whichever controller was n-th in the connected list at that
+  moment, so when P1 unplugged, `hub.player(0)` switched to P2's controller and `hub.player(1)` went idle. Connecting a
+  DualSense or Switch Pro over WebHID also reordered the list, because WebHID controllers are listed first. Now each
+  numbered player stays on its controller while others connect, disconnect or upgrade to WebHID. A player whose
+  controller disconnects reads an idle state and `getSlotId()` returns `null`, and the next controller that connects
+  takes the lowest free player number.
+- `createGameHost()` without `getPlayerSeats` gets the same behavior for `sdk.players.get(n)`.
+
+### Migration notes
+- To detect that a player's controller is gone, check `hub.player(n).getSlotId() === null`, for example to pause the
+  game.
+- Code that relied on players moving up after a disconnect, such as always reading `hub.player(0)` for "whoever is
+  still connected", should read `hub.active` instead, or pick from `hub.getSlots()`.
+
 ## [0.7.0] - 2026-12-04
 
 ### Changed

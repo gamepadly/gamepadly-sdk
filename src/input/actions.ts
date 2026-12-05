@@ -72,7 +72,7 @@ export interface ActionTracker<
   justReleased(name: TActions): boolean;
   /** Combined -1..+1 axis value fusing gamepad stick, buttons, and keyboard keys. */
   axis(name: TAxes): number;
-  /** Snapshot of currently pressed keyboard codes (useful for custom inspection/tests). */
+  /** Marks a keyboard code as held or released, as a `keydown` / `keyup` would (useful in tests). */
   setKeyDown(code: string, down: boolean): void;
   setMouseButton(button: MouseButtonBinding, down: boolean): void;
   /** Clears all held states and detaches any window/DOM listeners. */
