@@ -1,6 +1,6 @@
 {
   "name": "@gamepadly/sdk",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Controller support for web games: Xbox, PlayStation and Switch controllers in one API, with haptics, DualSense adaptive triggers and a bridge for keyboard games. Zero dependencies.",
   "license": "MIT",
   "type": "module",

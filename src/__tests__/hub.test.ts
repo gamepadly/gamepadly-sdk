@@ -345,3 +345,66 @@ describe('createGamepadly (multi-player P1/P2, haptics routing, capabilities cha
     hub.dispose();
   });
 });
+
+describe('createGamepadly numbered players keep their controller', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const XBOX = 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)';
+
+  it('keeps P2 on its controller when P1 unplugs, and refills P1 with the next controller', () => {
+    let pads: Array<ReturnType<typeof makeMockGamepad> | null> = [
+      makeMockGamepad(0, XBOX),
+      makeMockGamepad(1, XBOX, { cross: true }),
+    ];
+    vi.stubGlobal('navigator', { getGamepads: () => pads });
+    const hub = createGamepadly({ capabilityPollMs: 0, autoHotplug: false, autoEmergencyReset: false });
+    const p1 = hub.player(0);
+    const p2 = hub.player(1);
+    expect([p1.getSlotId(), p2.getSlotId()]).toEqual(['gp-0', 'gp-1']);
+
+    pads = [null, pads[1]];
+    expect(p1.getSlotId()).toBeNull();
+    expect(p1.input.getState().connected).toBe(false);
+    expect(p1.input.getState().buttons.cross).toBe(false);
+    expect(p2.getSlotId()).toBe('gp-1');
+    expect(p2.input.getState().buttons.cross).toBe(true);
+
+    // A controller that connects next takes the free P1 seat; P2 does not move.
+    pads = [null, pads[1], makeMockGamepad(2, XBOX)];
+    expect(p1.getSlotId()).toBe('gp-2');
+    expect(p2.getSlotId()).toBe('gp-1');
+    hub.dispose();
+  });
+
+  it('follows a controller across a WebHID upgrade that reorders the controller list', () => {
+    const hid = new DualSenseControllerManager();
+    const slot = (id: string, brand: 'sony' | 'xbox', source: 'webhid' | 'gamepad') =>
+      ({ id, source, identity: { brand } }) as unknown as ReturnType<DualSenseControllerManager['getConnectedControllers']>[number];
+    // P1: Xbox, P2: DualSense, both through the Gamepad API.
+    let slots = [slot('gp-0', 'xbox', 'gamepad'), slot('gp-1', 'sony', 'gamepad')];
+    vi.spyOn(hid, 'getConnectedControllers').mockImplementation(() => slots);
+    const hub = createGamepadly({ hid, capabilityPollMs: 0, autoHotplug: false, autoEmergencyReset: false });
+    expect([hub.player(0).getSlotId(), hub.player(1).getSlotId()]).toEqual(['gp-0', 'gp-1']);
+
+    // P2 connects over WebHID: WebHID controllers are listed first, and the DualSense's Gamepad API entry is hidden.
+    slots = [slot('hid-1', 'sony', 'webhid'), slot('gp-0', 'xbox', 'gamepad')];
+    expect([hub.player(0).getSlotId(), hub.player(1).getSlotId()]).toEqual(['gp-0', 'hid-1']);
+    hub.dispose();
+  });
+
+  it('tracks seats from capability changes even when no handle is read in between', () => {
+    let pads: Array<ReturnType<typeof makeMockGamepad> | null> = [makeMockGamepad(0, XBOX), makeMockGamepad(1, XBOX)];
+    vi.stubGlobal('navigator', { getGamepads: () => pads });
+    const hub = createGamepadly({ capabilityPollMs: 0, autoHotplug: false, autoEmergencyReset: false });
+    const p2 = hub.player(1);
+
+    pads = [null, pads[1]];
+    hub.syncCapabilities();
+    pads = [makeMockGamepad(0, XBOX), pads[1]]; // P1 plugs back in, reusing index 0
+    expect(hub.player(0).getSlotId()).toBe('gp-0');
+    expect(p2.getSlotId()).toBe('gp-1');
+    hub.dispose();
+  });
+});

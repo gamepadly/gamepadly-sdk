@@ -4,7 +4,7 @@
 
 This file is written for coding agents. Follow it top to bottom: pick a recipe, apply it, run the test, check the "Done when" list. Every code block here type-checks against the current release.
 
-- Package: `@gamepadly/sdk` (current version 0.7.0)
+- Package: `@gamepadly/sdk` (current version 0.8.0)
 - This file: https://gamepadly.com/sdk/llms.txt (fetch it again for a newer release)
 - Docs: https://gamepadly.com/sdk · Source: https://github.com/gamepadly/gamepadly-sdk
 - Each docs page is also available as Markdown: append `.md` to its URL (for example https://gamepadly.com/sdk/start/add-controller.md).
@@ -31,7 +31,7 @@ npm install @gamepadly/sdk
 No bundler (single HTML file): load the browser build inside `<script type="module">` and pin the version.
 
 ```js
-import { createGamepadly, createKeyMouseBridge } from 'https://esm.sh/@gamepadly/sdk@0.7.0/browser';
+import { createGamepadly, createKeyMouseBridge } from 'https://esm.sh/@gamepadly/sdk@0.8.0/browser';
 ```
 
 Subpath imports (bundlers only include what you import):
@@ -183,6 +183,8 @@ hub.onCapabilitiesChange(() => {
   /* re-render prompts: the player may switch controllers */
 });
 ```
+
+Local multiplayer: give each player its own handle and action map (`hub.player(1).createActions(...)` for P2). A numbered player keeps its controller when another one disconnects or upgrades to WebHID (since 0.8.0). While a player's controller is gone, `hub.player(n).getSlotId()` is `null`: pause the game and ask that player to reconnect. For a lobby where players pick seats, see https://gamepadly.com/sdk/guides/multiplayer.md
 
 ## 5. Recipe C: WebHID upgrade (DualSense triggers, Switch Pro HD Rumble, gyro)
 

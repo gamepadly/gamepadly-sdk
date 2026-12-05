@@ -1,4 +1,5 @@
 import { attachControllerLifecycle } from './lifecycle.js';
+import { reconcileSeats, type SeatSlotCandidate } from './game/seats.js';
 import {
   DualSenseControllerManager,
   applyDeadzone,
@@ -175,8 +176,13 @@ export interface GamepadlyHub {
   /** Gets the currently active player handle (single-player convenience). */
   get active(): PlayerHandle;
   /**
-   * Returns a player handle by 0-based player index (`0` = P1, `1` = P2, ...) or explicit `slotId`.
+   * Returns a player handle by 0-based player index (`0` = P1, `1` = P2, ... up to `3`) or explicit `slotId`.
    * If `target` is omitted or `'active'`, follows the manager's active slot.
+   *
+   * A numbered player keeps its controller: when another controller disconnects, connects or is
+   * upgraded to WebHID, `player(1)` still reads P2's controller. When P2's controller disconnects,
+   * `player(1)` reads an idle state and `getSlotId()` returns `null` until a newly connected
+   * controller takes the free seat (the lowest free player number first).
    */
   player(target?: number | string): PlayerHandle;
   /** Subscribes to controller connect/disconnect, WebHID upgrade, slot switch, or 4ch audio changes. */
@@ -260,6 +266,9 @@ export function toPcBusSampleOptions(opts: PlaySampleOptions): PlaySampleOptions
   return { ...opts, route: 'pc', gain: (opts.gain ?? 0.85) * (route === 'speaker' ? 0.45 : 0.5) };
 }
 
+/** Numbered player handles (`hub.player(0)` .. `hub.player(3)`). */
+const MAX_PLAYERS = 4;
+
 export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub {
   const ownsHid = !options.hid;
   const hid = options.hid ?? new DualSenseControllerManager({ gamepadMappings: options.gamepadMappings });
@@ -278,10 +287,29 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
     hid.attachKeyboardFallback();
   }
 
+  // Numbered players keep their controller while others connect, disconnect or upgrade to WebHID:
+  // `player(1)` stays P2's controller when P1 unplugs, and P1's seat is refilled by the next
+  // controller that connects. Seats follow a controller across a Gamepad API -> WebHID upgrade.
+  let seats: Array<string | null> = [];
+  let seatSlots: SeatSlotCandidate[] = [];
+  let seatSig: string | null = null;
+  const syncSeats = (slots = hid.getConnectedControllers()): ReadonlyArray<string | null> => {
+    const sig = slots.map((s) => s.id).join('|');
+    if (sig !== seatSig) {
+      const next = slots.map((s) => ({ id: s.id, brand: s.identity.brand }));
+      seats = reconcileSeats(seats, seatSlots, next, MAX_PLAYERS);
+      seatSlots = next;
+      seatSig = sig;
+    }
+    return seats;
+  };
+  syncSeats();
+
   let lastCapSig = '';
   const syncCapabilities = () => {
     if (disposed) return;
     const slots = hid.getConnectedControllers();
+    syncSeats(slots);
     const active = computeCapabilities(hid, audio, undefined, true);
     const nextSig = buildCapabilitySignature(slots, active);
     if (nextSig === lastCapSig) return;
@@ -321,11 +349,10 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
         return { slotId: undefined, connected: true, isPrimary: true };
       }
       if (typeof target === 'number') {
-        const slots = hid.getConnectedControllers();
-        const slot = slots[target];
-        if (!slot) return { slotId: `__unassigned_${target}`, connected: false, isPrimary: target === 0 };
+        const slotId = syncSeats()[target] ?? null;
+        if (!slotId) return { slotId: `__unassigned_${target}`, connected: false, isPrimary: target === 0 };
         const activeId = hid.getActiveSlotId();
-        return { slotId: slot.id, connected: true, isPrimary: slot.id === activeId || target === 0 };
+        return { slotId, connected: true, isPrimary: slotId === activeId || target === 0 };
       }
       const activeId = hid.getActiveSlotId();
       return { slotId: target, connected: true, isPrimary: target === activeId };
