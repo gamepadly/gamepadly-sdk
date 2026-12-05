@@ -2,7 +2,7 @@
 title: 触觉反馈
 description: 播放跨品牌的触觉预设、脉冲、扫频和持续纹理，并自动适配每款手柄的硬件。
 sidebar:
-  order: 3
+  order: 4
 ---
 
 每次触觉调用都会选用手柄最好的输出（DualSense 音圈、Switch Pro HD 震动、Xbox 扳机马达或双马达震动），并返回实际用的是哪一路。见[触觉路由](/sdk/zh/start/tiers#触觉路由)。

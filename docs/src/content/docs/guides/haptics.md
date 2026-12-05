@@ -2,7 +2,7 @@
 title: Haptics
 description: Play cross-brand haptic presets, pulses, sweeps, and continuous textures that adapt to each controller's hardware.
 sidebar:
-  order: 3
+  order: 4
 ---
 
 Every haptic call picks the best output the controller has (DualSense voice coils, Switch Pro HD Rumble, Xbox

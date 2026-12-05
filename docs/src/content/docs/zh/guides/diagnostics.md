@@ -2,7 +2,7 @@
 title: 诊断
 description: 做一个自己的手柄测试工具：原始轴值、72 扇区摇杆圆度、静止漂移和按键回弹检测。
 sidebar:
-  order: 7
+  order: 8
 ---
 
 `@gamepadly/sdk/diagnostics` 是 [gamepadly.com](https://gamepadly.com) 手柄测试工具的无界面核心。它负责测量，你负责绘制。

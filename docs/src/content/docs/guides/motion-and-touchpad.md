@@ -2,7 +2,7 @@
 title: Motion and touchpad
 description: Use DualSense and Switch Pro gyro and accelerometer for tilt, flick, and shake, and DualSense touchpad gestures.
 sidebar:
-  order: 5
+  order: 6
 ---
 
 Motion and touchpad data arrive over [WebHID](/sdk/start/tiers#l1-webhid-one-click-desktop-chrome--edge):

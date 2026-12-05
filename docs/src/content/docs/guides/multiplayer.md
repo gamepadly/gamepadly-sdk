@@ -2,7 +2,7 @@
 title: Multiple players
 description: Handle up to four local controllers, hotplugging, the active controller, and WebHID connections.
 sidebar:
-  order: 6
+  order: 7
 ---
 
 ## Player handles

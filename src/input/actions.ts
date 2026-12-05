@@ -1,5 +1,5 @@
 import { applyDeadzone, type ButtonName, type UnifiedInputState } from '../hid/index.js';
-import { resolveButtonName, type ButtonInput } from './buttons.js';
+import { BUTTON_ALIASES, resolveButtonName, type ButtonInput } from './buttons.js';
 
 export type StickDirectionBinding = 'lx+' | 'lx-' | 'ly+' | 'ly-' | 'rx+' | 'rx-' | 'ry+' | 'ry-';
 export type TriggerBinding = 'l2' | 'r2';
@@ -47,6 +47,23 @@ export interface ActionMapSpec<
    * is not inside a form field. Default `true`.
    */
   preventDefaultKeys?: boolean;
+  /**
+   * Timing for `repeated()`, for menus that keep moving while a direction is held: the first repeat
+   * comes `delayMs` after the press, then one every `intervalMs`. Default `{ delayMs: 400, intervalMs: 100 }`.
+   */
+  repeat?: { delayMs?: number; intervalMs?: number };
+  /**
+   * Keep actions whose inputs are already held when the map is created released until they are let
+   * go, so the button that closed a menu or started the game does not also fire a game action.
+   * Default `false`.
+   */
+  ignoreHeldOnStart?: boolean;
+}
+
+/** The bindings of an action map, as plain JSON-safe data (for saving and restoring player remaps). */
+export interface ActionBindings<TActions extends string = string, TAxes extends string = string> {
+  actions: Record<TActions, ActionBinding[]>;
+  axes: Record<TAxes, AxisActionSpec>;
 }
 
 export interface ActionState {
@@ -54,6 +71,8 @@ export interface ActionState {
   justPressed: boolean;
   justReleased: boolean;
   heldMs: number;
+  /** True on the press, then once per repeat interval while held (see `ActionMapSpec.repeat`). */
+  repeated: boolean;
   /** Analog intensity 0..1 (e.g. R2 pull depth, stick tilt magnitude, or 1 when digital key pressed). */
   value: number;
 }
@@ -70,8 +89,32 @@ export interface ActionTracker<
   isPressed(name: TActions): boolean;
   justPressed(name: TActions): boolean;
   justReleased(name: TActions): boolean;
+  /**
+   * True on the update the action is pressed, then again every repeat interval while it stays held.
+   * Use it to move through menus with a held direction.
+   */
+  repeated(name: TActions): boolean;
   /** Combined -1..+1 axis value fusing gamepad stick, buttons, and keyboard keys. */
   axis(name: TAxes): number;
+  /** A copy of the current bindings, safe to `JSON.stringify()` and pass back to `setBindings()`. */
+  getBindings(): ActionBindings<TActions, TAxes>;
+  /**
+   * Replaces the bindings of the listed actions and axes; the others keep theirs. Names the map does
+   * not declare are ignored, so bindings saved by an older version of the game load safely. A rebound
+   * action stays released until its inputs are released, so the press used to pick a binding does not
+   * also trigger the action.
+   */
+  setBindings(bindings: {
+    actions?: Partial<Record<TActions, ActionBinding[]>>;
+    axes?: Partial<Record<TAxes, AxisActionSpec>>;
+  }): void;
+  /**
+   * The input that went down during the latest `update()`, as a binding: a controller button
+   * (position names such as `'south'` for face buttons), `'l2'` / `'r2'`, a stick direction, a
+   * `KeyboardEvent.code` or a mouse button. `null` when nothing new was pressed. For "press a button
+   * for Jump" screens.
+   */
+  lastPressed(): ActionBinding | null;
   /** Marks a keyboard code as held or released, as a `keydown` / `keyup` would (useful in tests). */
   setKeyDown(code: string, down: boolean): void;
   setMouseButton(button: MouseButtonBinding, down: boolean): void;
@@ -99,6 +142,42 @@ const BUTTON_NAMES = new Set<string>([
   'ps',
   'touchpadClick',
 ]);
+
+/** Controller buttons in the order `lastPressed()` checks them, with the name it reports. */
+const CAPTURE_BUTTONS: ReadonlyArray<[ButtonName, ActionBinding]> = [
+  ['cross', 'south'],
+  ['circle', 'east'],
+  ['square', 'west'],
+  ['triangle', 'north'],
+  ['l1', 'l1'],
+  ['r1', 'r1'],
+  ['l3', 'l3'],
+  ['r3', 'r3'],
+  ['up', 'up'],
+  ['down', 'down'],
+  ['left', 'left'],
+  ['right', 'right'],
+  ['create', 'select'],
+  ['options', 'start'],
+  ['ps', 'home'],
+  ['touchpadClick', 'touchpadClick'],
+];
+const CAPTURE_ANALOG = ['l2', 'r2', 'lx-', 'lx+', 'ly-', 'ly+', 'rx-', 'rx+', 'ry-', 'ry+'] as const;
+
+const CONTROLLER_BINDINGS = new Set<string>([
+  ...BUTTON_NAMES,
+  ...Object.keys(BUTTON_ALIASES),
+  ...CAPTURE_ANALOG,
+]);
+
+/**
+ * Whether a binding is a controller input (a button, `'l2'` / `'r2'` or a stick direction) rather than
+ * a keyboard key or mouse button. Use it to replace only the controller side of an action when a
+ * player remaps it, so keyboard bindings keep working.
+ */
+export function isControllerBinding(binding: string): boolean {
+  return CONTROLLER_BINDINGS.has(binding);
+}
 
 const SCROLL_NAV_KEYS = new Set<string>([
   'Space',
@@ -155,25 +234,52 @@ export function createActionTracker<
   TAxes extends string = string,
 >(spec: ActionMapSpec<TActions, TAxes>): ActionTracker<TActions, TAxes> {
   const threshold = spec.analogThreshold ?? 0.45;
-  const actionsDef = (spec.actions ?? {}) as Record<string, ActionBinding[]>;
-  const axesDef = (spec.axes ?? {}) as Record<string, AxisActionSpec>;
+  const repeatDelayMs = spec.repeat?.delayMs ?? 400;
+  const repeatIntervalMs = Math.max(1, spec.repeat?.intervalMs ?? 100);
+  const copyAxis = (def: AxisActionSpec): AxisActionSpec => ({
+    ...def,
+    ...(def.negativeButtons ? { negativeButtons: [...def.negativeButtons] } : {}),
+    ...(def.positiveButtons ? { positiveButtons: [...def.positiveButtons] } : {}),
+    ...(def.negativeKeys ? { negativeKeys: [...def.negativeKeys] } : {}),
+    ...(def.positiveKeys ? { positiveKeys: [...def.positiveKeys] } : {}),
+  });
+  // Own copies, so setBindings() never mutates the caller's spec.
+  const actionsDef: Record<string, ActionBinding[]> = {};
+  for (const [name, bindings] of Object.entries((spec.actions ?? {}) as Record<string, ActionBinding[]>)) {
+    actionsDef[name] = [...bindings];
+  }
+  const axesDef: Record<string, AxisActionSpec> = {};
+  for (const [name, def] of Object.entries((spec.axes ?? {}) as Record<string, AxisActionSpec>)) {
+    axesDef[name] = copyAxis(def);
+  }
   const preventDefaultKeys = spec.preventDefaultKeys !== false;
 
   // Collect bound scroll/navigation keys so only keys this tracker actually uses are prevented.
   const boundPreventKeys = new Set<string>();
-  for (const bindings of Object.values(actionsDef)) {
-    for (const b of bindings) {
-      if (SCROLL_NAV_KEYS.has(b)) boundPreventKeys.add(b);
+  const collectPreventKeys = () => {
+    boundPreventKeys.clear();
+    for (const bindings of Object.values(actionsDef)) {
+      for (const b of bindings) {
+        if (SCROLL_NAV_KEYS.has(b)) boundPreventKeys.add(b);
+      }
     }
-  }
-  for (const def of Object.values(axesDef)) {
-    for (const k of def.negativeKeys ?? []) {
-      if (SCROLL_NAV_KEYS.has(k)) boundPreventKeys.add(k);
+    for (const def of Object.values(axesDef)) {
+      for (const k of def.negativeKeys ?? []) {
+        if (SCROLL_NAV_KEYS.has(k)) boundPreventKeys.add(k);
+      }
+      for (const k of def.positiveKeys ?? []) {
+        if (SCROLL_NAV_KEYS.has(k)) boundPreventKeys.add(k);
+      }
     }
-    for (const k of def.positiveKeys ?? []) {
-      if (SCROLL_NAV_KEYS.has(k)) boundPreventKeys.add(k);
-    }
-  }
+  };
+  collectPreventKeys();
+
+  // Actions rebound by setBindings() stay released until their inputs are released.
+  const heldSinceRebind = new Set<string>(spec.ignoreHeldOnStart ? Object.keys(actionsDef) : []);
+  const nextRepeatAt = new Map<string, number>();
+  // For lastPressed(): controller bindings held at the previous update, and the latest new press.
+  let prevControllerDown = new Set<ActionBinding>();
+  let lastPressedBinding: ActionBinding | null = null;
 
   const keysDown = new Set<string>();
   const latchedKeysDown = new Set<string>();
@@ -185,7 +291,7 @@ export function createActionTracker<
   const axisValues = new Map<string, number>();
 
   for (const name of Object.keys(actionsDef)) {
-    states.set(name, { pressed: false, justPressed: false, justReleased: false, heldMs: 0, value: 0 });
+    states.set(name, { pressed: false, justPressed: false, justReleased: false, heldMs: 0, repeated: false, value: 0 });
   }
   for (const name of Object.keys(axesDef)) {
     axisValues.set(name, 0);
@@ -257,6 +363,7 @@ export function createActionTracker<
     justPressed: false,
     justReleased: false,
     heldMs: 0,
+    repeated: false,
     value: 0,
   };
 
@@ -266,8 +373,30 @@ export function createActionTracker<
         latchedKeysDown.size > 0 ? new Set([...keysDown, ...latchedKeysDown]) : keysDown;
       const effectiveMouse =
         latchedMouseDown.size > 0 ? new Set([...mouseDown, ...latchedMouseDown]) : mouseDown;
+      const newKeys = [...latchedKeysDown];
+      const newMouse = [...latchedMouseDown];
       latchedKeysDown.clear();
       latchedMouseDown.clear();
+
+      const useControllerInput = input.source !== 'keyboard_mouse';
+      const controllerDown = new Set<ActionBinding>();
+      if (useControllerInput) {
+        for (const [button, binding] of CAPTURE_BUTTONS) {
+          if (input.buttons[button]) controllerDown.add(binding);
+        }
+        for (const binding of CAPTURE_ANALOG) {
+          if (evalBindingValue(binding, input, keysDown, mouseDown, threshold) >= threshold) controllerDown.add(binding);
+        }
+      }
+      lastPressedBinding = null;
+      for (const binding of controllerDown) {
+        if (!prevControllerDown.has(binding)) {
+          lastPressedBinding = binding;
+          break;
+        }
+      }
+      lastPressedBinding ??= newKeys[0] ?? newMouse[0] ?? null;
+      prevControllerDown = controllerDown;
 
       for (const [name, bindings] of Object.entries(actionsDef)) {
         let maxVal = 0;
@@ -275,26 +404,40 @@ export function createActionTracker<
           const v = evalBindingValue(b, input, effectiveKeys, effectiveMouse, threshold);
           if (v > maxVal) maxVal = v;
         }
-        const pressed = maxVal >= threshold;
+        let pressed = maxVal >= threshold;
+        if (heldSinceRebind.has(name)) {
+          if (pressed) pressed = false;
+          else heldSinceRebind.delete(name);
+        }
         const prev = states.get(name)!;
         const justPressed = pressed && !prev.pressed;
         const justReleased = !pressed && prev.pressed;
 
+        let repeated = false;
         if (justPressed) {
           pressedAt.set(name, nowMs);
-        } else if (!pressed) {
+          nextRepeatAt.set(name, nowMs + repeatDelayMs);
+          repeated = true;
+        } else if (pressed) {
+          const due = nextRepeatAt.get(name);
+          if (due !== undefined && nowMs >= due) {
+            repeated = true;
+            nextRepeatAt.set(name, nowMs + repeatIntervalMs);
+          }
+        } else {
           pressedAt.delete(name);
+          nextRepeatAt.delete(name);
         }
 
         const startAt = pressedAt.get(name);
         prev.pressed = pressed;
         prev.justPressed = justPressed;
         prev.justReleased = justReleased;
+        prev.repeated = repeated;
         prev.heldMs = pressed && startAt !== undefined ? Math.max(0, nowMs - startAt) : 0;
         prev.value = Math.max(0, Math.min(1, maxVal));
       }
 
-      const useControllerInput = input.source !== 'keyboard_mouse';
       for (const [name, def] of Object.entries(axesDef)) {
         let value = 0;
         if (def.stick && useControllerInput) {
@@ -330,8 +473,37 @@ export function createActionTracker<
       return states.get(name)?.justReleased ?? false;
     },
 
+    repeated(name) {
+      return states.get(name)?.repeated ?? false;
+    },
+
     axis(name) {
       return axisValues.get(name) ?? 0;
+    },
+
+    getBindings() {
+      const actions: Record<string, ActionBinding[]> = {};
+      for (const [name, bindings] of Object.entries(actionsDef)) actions[name] = [...bindings];
+      const axes: Record<string, AxisActionSpec> = {};
+      for (const [name, def] of Object.entries(axesDef)) axes[name] = copyAxis(def);
+      return { actions, axes } as ActionBindings<TActions, TAxes>;
+    },
+
+    setBindings(bindings) {
+      for (const [name, list] of Object.entries(bindings.actions ?? {}) as Array<[string, ActionBinding[] | undefined]>) {
+        if (!Object.prototype.hasOwnProperty.call(actionsDef, name) || !Array.isArray(list)) continue;
+        actionsDef[name] = list.filter((b): b is ActionBinding => typeof b === 'string');
+        heldSinceRebind.add(name);
+      }
+      for (const [name, def] of Object.entries(bindings.axes ?? {}) as Array<[string, AxisActionSpec | undefined]>) {
+        if (!Object.prototype.hasOwnProperty.call(axesDef, name) || !def || typeof def !== 'object') continue;
+        axesDef[name] = copyAxis(def);
+      }
+      collectPreventKeys();
+    },
+
+    lastPressed() {
+      return lastPressedBinding;
     },
 
     setKeyDown(code, down) {
@@ -365,6 +537,8 @@ export function createActionTracker<
       mouseDown.clear();
       latchedMouseDown.clear();
       pressedAt.clear();
+      nextRepeatAt.clear();
+      heldSinceRebind.clear();
     },
   };
 }

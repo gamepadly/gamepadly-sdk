@@ -41,9 +41,16 @@ Call `actions.update(p1.input.getState(), now)` once per frame, then read:
 actions.justPressed('jump'); // true on the first frame only
 actions.isPressed('fire');
 actions.justReleased('fire');
-actions.action('fire'); // { pressed, justPressed, justReleased, heldMs, value }, value is 0..1 (trigger depth)
+actions.action('fire'); // { pressed, justPressed, justReleased, heldMs, repeated, value }, value is 0..1 (trigger depth)
+actions.repeated('jump'); // true on the press, then repeatedly while held: for menus
 actions.axis('moveX'); // -1..1, from the stick, buttons, or keys, whichever is strongest
 ```
+
+`repeated()` fires 400 ms after the press and then every 100 ms; change it with
+`repeat: { delayMs, intervalMs }` in the map. `ignoreHeldOnStart: true` keeps an action that is already held when the
+map is created from firing until it is let go. Players can remap actions at runtime with `getBindings()`,
+`setBindings()` and `lastPressed()`. [Controller UX](/sdk/guides/controller-ux) shows menus and a remapping
+screen.
 
 Axis sticks use a `0.08` deadzone unless you set `deadzone` on the axis, and `invert: true` flips the sign.
 

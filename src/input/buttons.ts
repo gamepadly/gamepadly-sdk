@@ -60,11 +60,16 @@ const LABELS: Record<ButtonName, Record<LabelFamily, string>> = {
 /**
  * Human-readable label for on-screen prompts, matching what is printed on the player's controller.
  * Generic and unknown controllers use the Xbox-style labels most PC pads print (A/B/X/Y).
- * Plain text only: render your own icons if you want glyphs.
+ * Plain text only: render your own icons if you want glyphs. Also accepts `'l2'` / `'r2'`; any other
+ * string, such as a stick direction or a key code, is returned unchanged.
  *
  * @example getButtonLabel('south', hub.active.getCapabilities().identity.brand) // 'A' | 'Cross' | 'B'
  */
-export function getButtonLabel(button: ButtonInput, brand: ControllerBrand): string {
+export function getButtonLabel(
+  button: ButtonInput | 'l2' | 'r2' | (string & {}),
+  brand: ControllerBrand
+): string {
   const family: LabelFamily = brand === 'sony' ? 'sony' : brand === 'nintendo' ? 'nintendo' : 'xbox';
-  return LABELS[resolveButtonName(button)]?.[family] ?? button;
+  const name = button === 'l2' ? 'l2Btn' : button === 'r2' ? 'r2Btn' : resolveButtonName(button);
+  return (LABELS as Record<string, Record<LabelFamily, string> | undefined>)[name]?.[family] ?? button;
 }

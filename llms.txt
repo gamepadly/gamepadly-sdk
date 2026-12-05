@@ -4,7 +4,7 @@
 
 This file is written for coding agents. Follow it top to bottom: pick a recipe, apply it, run the test, check the "Done when" list. Every code block here type-checks against the current release.
 
-- Package: `@gamepadly/sdk` (current version 0.8.0)
+- Package: `@gamepadly/sdk` (current version 0.9.0)
 - This file: https://gamepadly.com/sdk/llms.txt (fetch it again for a newer release)
 - Docs: https://gamepadly.com/sdk · Source: https://github.com/gamepadly/gamepadly-sdk
 - Each docs page is also available as Markdown: append `.md` to its URL (for example https://gamepadly.com/sdk/start/add-controller.md).
@@ -31,7 +31,7 @@ npm install @gamepadly/sdk
 No bundler (single HTML file): load the browser build inside `<script type="module">` and pin the version.
 
 ```js
-import { createGamepadly, createKeyMouseBridge } from 'https://esm.sh/@gamepadly/sdk@0.8.0/browser';
+import { createGamepadly, createKeyMouseBridge } from 'https://esm.sh/@gamepadly/sdk@0.9.0/browser';
 ```
 
 Subpath imports (bundlers only include what you import):
@@ -170,7 +170,7 @@ function teardown() {
 }
 ```
 
-Bindings are button names (section 8), `l2` / `r2`, stick directions (`lx+`, `ly-`, ...), any `KeyboardEvent.code`, and `MouseLeft` / `MouseRight` / `MouseMiddle`. Readers: `justPressed`, `isPressed`, `justReleased`, `action(name)` (`{ pressed, justPressed, justReleased, heldMs, value }`), `axis(name)`. `createGameLoop` is optional: call `actions.update()` from any existing loop. Space, arrows and Tab are `preventDefault()`-ed outside form fields so the page does not scroll.
+Bindings are button names (section 8), `l2` / `r2`, stick directions (`lx+`, `ly-`, ...), any `KeyboardEvent.code`, and `MouseLeft` / `MouseRight` / `MouseMiddle`. Readers: `justPressed`, `isPressed`, `justReleased`, `repeated` (true on the press, then every 100 ms after a 400 ms hold: use it for menu directions), `action(name)` (`{ pressed, justPressed, justReleased, heldMs, repeated, value }`), `axis(name)`. `createGameLoop` is optional: call `actions.update()` from any existing loop. Space, arrows and Tab are `preventDefault()`-ed outside form fields so the page does not scroll.
 
 Controllers are hidden from web pages until the player presses a button. Until `p1.input.getState().connected` is true, show a hint such as "Press any button on your controller". For prompts, use the label printed on the player's controller:
 
@@ -183,6 +183,8 @@ hub.onCapabilitiesChange(() => {
   /* re-render prompts: the player may switch controllers */
 });
 ```
+
+Menus and remapping: give the menu its own action map and call `update()` on every map every frame, reading only the one in use, so the button that closes a menu does not also fire a game action (or pass `ignoreHeldOnStart: true` to a map created when the game starts). Bind `confirm` to `south` only: Enter and Space already click a focused `<button>`. For a remap screen, use `actions.lastPressed()`, `actions.setBindings()` and `actions.getBindings()` (JSON-safe, store it in `localStorage`), and `isControllerBinding()` to replace only the controller or only the keyboard side. Full code: https://gamepadly.com/sdk/guides/controller-ux.md
 
 Local multiplayer: give each player its own handle and action map (`hub.player(1).createActions(...)` for P2). A numbered player keeps its controller when another one disconnects or upgrades to WebHID (since 0.8.0). While a player's controller is gone, `hub.player(n).getSlotId()` is `null`: pause the game and ask that player to reconnect. For a lobby where players pick seats, see https://gamepadly.com/sdk/guides/multiplayer.md
 
@@ -324,6 +326,7 @@ Only when the user asks for it. Windows + USB DualSense only; everything else fa
 - Docs: https://gamepadly.com/sdk
 - Add a controller in 5 minutes: https://gamepadly.com/sdk/start/add-controller.md
 - Framework recipes: https://gamepadly.com/sdk/recipes/three-js.md, https://gamepadly.com/sdk/recipes/phaser.md, https://gamepadly.com/sdk/recipes/react.md
+- Controller UX (button prompts, pause on disconnect, menus, remapping): https://gamepadly.com/sdk/guides/controller-ux.md
 - Examples (single HTML files you can copy): https://gamepadly.com/sdk/examples
 - All docs as one text file: https://gamepadly.com/sdk/llms-full.txt (guides only: https://gamepadly.com/sdk/llms-small.txt)
 - Troubleshooting (controller not detected, game ignores it, WebHID fails in an iframe, haptics return 'none'): https://gamepadly.com/sdk/troubleshooting.md

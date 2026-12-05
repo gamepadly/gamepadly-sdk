@@ -2,7 +2,7 @@
 title: 多名玩家
 description: 处理最多四个本地手柄、热插拔、当前活动手柄和 WebHID 连接。
 sidebar:
-  order: 6
+  order: 7
 ---
 
 ## 玩家句柄

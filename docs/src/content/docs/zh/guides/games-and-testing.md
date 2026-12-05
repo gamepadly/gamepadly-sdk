@@ -2,7 +2,7 @@
 title: 游戏与测试
 description: 按照 GameSDK 契约编写可移植的游戏，用 createGameHost 运行，并且不接手柄也能做单元测试。
 sidebar:
-  order: 8
+  order: 9
 ---
 
 `@gamepadly/sdk/game` 在游戏和承载它的页面之间定义了一个小契约。按照它编写的游戏可以在任何宿主里运行，测试时可以把宿主换成模拟手柄。
