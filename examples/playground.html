@@ -43,8 +43,12 @@
       details { margin-top: 20px; padding: 16px 20px; border: 1px solid var(--line); border-radius: 14px; }
       summary { cursor: pointer; font-weight: 500; }
       details[open] summary { margin-bottom: 16px; }
-      #live { margin: 8px 0 12px; }
-      #log { max-height: 180px; overflow-y: auto; white-space: pre-wrap; }
+      /* The log fills the rest of the output card and scrolls, so new lines never make the page taller. */
+      .output { display: flex; flex-direction: column; }
+      .output > p, .output > .row { margin: 10px 0 0; font-size: 12px; }
+      .logbox { position: relative; flex: 1; min-height: 96px; margin-top: 12px; }
+      #log { position: absolute; inset: 0; overflow-y: auto; white-space: pre-wrap; }
+      #log:empty::before { content: 'Press a preset to see where it plays.'; color: var(--muted); }
     </style>
   </head>
   <body>
@@ -57,19 +61,18 @@
         <h1>Haptics playground</h1>
         <p class="muted">Connect a controller, or simulate one. Each call plays on the best motor the controller has.</p>
       </div>
-      <button class="primary" id="connectHid">Connect WebHID</button>
+      <div class="row">
+        <select id="simulate" aria-label="Controller">
+          <option value="">Real controller</option>
+          <option value="sony:dualsense_full_4ch">Simulate DualSense · 4-channel</option>
+          <option value="sony:dualsense_hid_only">Simulate DualSense · WebHID</option>
+          <option value="nintendo:switch_pro_hid">Simulate Switch Pro</option>
+          <option value="xbox:xbox_impulse">Simulate Xbox</option>
+          <option value="generic:standard_gamepad">Simulate standard gamepad</option>
+        </select>
+        <button class="primary" id="connectHid">Connect WebHID</button>
+      </div>
     </header>
-    <p class="row" style="justify-content: space-between">
-      <span class="pill" id="device" role="status">No controller · press any button on one</span>
-      <select id="simulate" aria-label="Controller">
-        <option value="">Real controller</option>
-        <option value="sony:dualsense_full_4ch">Simulate DualSense · 4-channel</option>
-        <option value="sony:dualsense_hid_only">Simulate DualSense · WebHID</option>
-        <option value="nintendo:switch_pro_hid">Simulate Switch Pro</option>
-        <option value="xbox:xbox_impulse">Simulate Xbox</option>
-        <option value="generic:standard_gamepad">Simulate standard gamepad</option>
-      </select>
-    </p>
 
     <div class="grid">
       <section class="card">
@@ -94,8 +97,7 @@
           <button value="off" aria-pressed="true">Off</button><button value="weapon">Weapon</button><button value="bow">Bow</button><button value="machine_gun">Pulse</button>
           <button value="brake">Brake</button><button value="soft_resistance">Soft spring</button><button value="heavy_resistance">Heavy spring</button>
         </div>
-        <div class="row" id="lightbar">
-          <span class="muted">Lightbar</span>
+        <div class="row" id="lightbar" role="group" aria-label="Lightbar color">
           <button class="swatch" style="background: #007aff" value="0,122,255" aria-label="Blue"></button>
           <button class="swatch" style="background: #34c759" value="52,199,89" aria-label="Green"></button>
           <button class="swatch" style="background: #ff9500" value="255,149,0" aria-label="Amber"></button>
@@ -104,14 +106,14 @@
         </div>
         <button id="impulse">Test Xbox impulse triggers</button>
       </section>
+      <section class="card output">
+        <h2>Which output each call used</h2>
+        <p class="row"><span class="pill" id="device" role="status">No controller · press any button on one</span><span class="pill" id="tier"></span></p>
+        <p class="muted" id="caps"></p>
+        <p class="muted" id="live">Waiting for input</p>
+        <div class="logbox"><pre id="log" role="log" aria-label="Haptic routing log"></pre></div>
+      </section>
     </div>
-
-    <details open>
-      <summary>Which output each call used</summary>
-      <p class="row" id="caps"></p>
-      <p class="muted" id="live">Waiting for input</p>
-      <pre id="log" role="log" aria-label="Haptic routing log"></pre>
-    </details>
     <details>
       <summary>4-channel audio <span class="muted">· optional · Windows and a USB DualSense</span></summary>
       <p class="muted">The DualSense speaker and its left and right voice coils, through <a href="https://gamepadly.com/sdk/guides/link">Gamepadly Link</a> or the browser's audio output.</p>
@@ -157,14 +159,15 @@
         $('device').textContent = !real ? `Simulated ${caps.identity.displayName}` : caps.tier === 'keyboard_mouse' ? 'No controller · press any button on one' : caps.identity.displayName;
         $('device').className = `pill ${!real ? 'warn' : caps.tier === 'keyboard_mouse' ? '' : 'ok'}`;
         const features = { has4ChHaptics: '4ch voice coils', hasControllerSpeaker: 'Speaker', hasAdaptiveTriggers: 'Adaptive triggers', hasHdRumble: 'HD Rumble', hasImpulseTriggers: 'Impulse triggers', hasGyro: 'Gyro', hasTouchpad: 'Touchpad', hasDualRumble: 'Dual rumble' };
-        $('caps').innerHTML = [`<span class="pill">${caps.tier}</span>`, ...Object.keys(features).filter((k) => caps[k]).map((k) => `<span class="pill ok">${features[k]}</span>`)].join('');
+        $('tier').textContent = caps.tier;
+        $('caps').textContent = Object.keys(features).filter((k) => caps[k]).map((k) => features[k]).join(' · ') || 'No haptics';
       }
       hub.onCapabilitiesChange(renderDevice);
       renderDevice();
 
       // What each call returns is the output it played on: '4ch_vcm', 'hd_rumble', 'impulse_triggers', 'dual_rumble' or 'none'.
       function log(call, result = player.getCapabilities().tier) {
-        $('log').textContent = `${new Date().toLocaleTimeString([], { hour12: false })}  ${call} → ${result}\n` + $('log').textContent.split('\n').slice(0, 23).join('\n');
+        $('log').textContent = `${call} → ${result}\n` + $('log').textContent.split('\n').slice(0, 23).join('\n');
       }
 
       let meterL = 0, meterR = 0;

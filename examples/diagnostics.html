@@ -34,15 +34,16 @@
       @media (max-width: 640px) { body { padding: 0 16px 28px; } button, select { min-height: 44px; } }
       /* This page */
       h2 { display: flex; justify-content: space-between; margin-bottom: 16px; }
-      svg { display: block; width: min(100%, 220px); margin: 16px auto 24px; }
-      dl { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 0; }
+      svg { display: block; width: min(100%, 200px); margin: 8px auto 20px; }
+      dl { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 12px; margin: 0; }
       dt { margin-bottom: 3px; color: var(--muted); font-size: 11px; }
-      dd { margin: 0; font: 500 14px ui-monospace, monospace; }
-      #buttons { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; }
-      :where(#buttons) span { padding: 12px 4px; border: 1px solid var(--line); border-radius: 10px; color: var(--muted); text-align: center; font-size: 12px; }
+      dd { margin: 0; font: 500 13px ui-monospace, monospace; white-space: nowrap; }
+      /* The buttons card stretches to the sticks' height and its chips fill it in even rows. */
+      .card:has(#buttons) { display: flex; flex-direction: column; }
+      #buttons { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: minmax(44px, 1fr); gap: 8px; }
+      :where(#buttons) span { display: grid; place-content: center; padding: 4px; line-height: 1.3; border: 1px solid var(--line); border-radius: 10px; color: var(--muted); text-align: center; font-size: 12px; }
       #buttons :is(.ok, .bad, .pressed) { border-color: transparent; }
       #buttons .pressed { background: var(--blue); color: #fff; }
-      @media (max-width: 640px) { #buttons { grid-template-columns: repeat(4, 1fr); } }
     </style>
   </head>
   <body>
@@ -94,11 +95,11 @@
           <div><dt>RESTING OFFSET</dt><dd id="restR">—</dd></div>
         </dl>
       </section>
+      <section class="card">
+        <h2>Buttons <span class="pill" id="testedCount">0 / 16 tested</span></h2>
+        <div id="buttons"></div>
+      </section>
     </div>
-    <section class="card" style="margin-top: 20px">
-      <h2>Buttons <span class="pill" id="testedCount">0 / 16 tested</span></h2>
-      <div id="buttons"></div>
-    </section>
 
     <footer>
       <span>One HTML file · SDK from npm · No build step</span>

@@ -8,23 +8,25 @@ interface Props {
   lang: 'en' | 'zh';
 }
 const zh = Astro.props.lang === 'zh';
+// The live examples open on GitHub Pages, the SDK repo's own site, in a new tab.
+const PAGES = 'https://gamepadly.github.io/gamepadly-sdk/examples';
 const examples = [
   {
-    href: '/sdk/examples/bridge-arcade',
+    href: `${PAGES}/bridge-arcade.html`,
     image: bridgeArcade,
     title: zh ? '键盘游戏接入手柄' : 'Keyboard game → controller',
     text: zh ? '一个纯键盘射击游戏，用桥接模块加上摇杆、扳机和震动。' : 'A keyboard-only shooter gets stick, trigger and haptics through the bridge.',
     alt: zh ? '用桥接模块改造后的键盘街机射击游戏' : 'A keyboard arcade shooter running in controller mode',
   },
   {
-    href: '/sdk/examples/playground',
+    href: `${PAGES}/playground.html`,
     image: playground,
     title: zh ? '触觉游乐场' : 'Haptics playground',
     text: zh ? '试遍所有震动预设、扳机效果和灯条，看每只手柄走哪条输出。' : 'Every haptic preset, trigger effect and lightbar color, and which output each controller uses.',
     alt: zh ? '触觉游乐场：震动预设按钮、声像滑块与扳机预设' : 'The haptics playground: preset buttons, pan slider and trigger presets',
   },
   {
-    href: '/sdk/examples/diagnostics',
+    href: `${PAGES}/diagnostics.html`,
     image: diagnostics,
     title: zh ? '自定义手柄检测' : 'Custom controller tester',
     text: zh ? '用诊断模块做的检测页：圆度、漂移、按键回弹。' : 'A tester built on the diagnostics module: circularity, drift and button bounce.',
@@ -36,9 +38,9 @@ const examples = [
 <div class="gp-gallery not-content">
   {
     examples.map((ex) => (
-      <a class="gp-gallery-card" href={ex.href}>
+      <a class="gp-gallery-card" href={ex.href} target="_blank" rel="noopener">
         <Image src={ex.image} alt={ex.alt} widths={[360, 720]} sizes="(min-width: 50rem) 240px, 100vw" />
-        <span class="gp-gallery-title">{ex.title}</span>
+        <span class="gp-gallery-title">{ex.title} <span aria-hidden="true">↗</span></span>
         <span class="gp-gallery-text">{ex.text}</span>
       </a>
     ))
@@ -70,8 +72,7 @@ const examples = [
   .gp-gallery-card img {
     width: 100%;
     height: auto;
-    aspect-ratio: 16 / 10;
-    object-fit: cover;
+    border: 1px solid var(--gp-border);
     border-radius: 10px;
     margin-bottom: 0.5rem;
     background: var(--gp-subtle);
