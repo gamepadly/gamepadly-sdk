@@ -378,6 +378,7 @@ describe('@gamepadly/sdk/game', () => {
     // Background polling receives neutral sticks/buttons (still marked connected so HUD won't flicker)
     const bgState = host.sdk.input.getState();
     expect(bgState.connected).toBe(true);
+    expect(bgState.mapping).toBe('standard');
     expect(bgState.lx).toBe(0);
     expect(bgState.ly).toBe(0);
     expect(bgState.buttons.cross).toBe(false);
@@ -526,6 +527,8 @@ describe('@gamepadly/sdk/game', () => {
       players: [{ brand: 'sony', tier: 'dualsense_hid_only' }],
     });
     expect(dsHid.getCapabilities().tier).toBe('dualsense_hid_only');
+    expect(dsHid.input.getState().mapping).toBe('hid');
+    expect(dsHid.input.getState().isDualSense).toBe(true);
     expect(dsHid.getCapabilities().hasAdaptiveTriggers).toBe(true);
     expect(dsHid.getCapabilities().has4ChHaptics).toBe(false);
     expect(dsHid.haptics.playPreset('recoil')).toBe('dual_rumble');
@@ -536,6 +539,8 @@ describe('@gamepadly/sdk/game', () => {
       players: [{ tier: 'xbox_impulse' }],
     });
     expect(xbox.getCapabilities().tier).toBe('xbox_impulse');
+    expect(xbox.input.getState().mapping).toBe('standard');
+    expect(xbox.input.getState().isDualSense).toBe(false);
     expect(xbox.getCapabilities().hasImpulseTriggers).toBe(true);
     expect(xbox.haptics.playPreset('recoil')).toBe('impulse_triggers');
 

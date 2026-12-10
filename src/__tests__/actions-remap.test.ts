@@ -142,12 +142,35 @@ describe('ActionTracker ignoreHeldOnStart and helpers', () => {
   });
 
   it('tells controller bindings from keyboard and mouse bindings', () => {
-    for (const b of ['south', 'cross', 'l1', 'l2', 'r2', 'lx-', 'ry+', 'up', 'start', 'touchpadClick']) {
+    for (const b of ['south', 'cross', 'l1', 'l2', 'r2', 'lx-', 'ry+', 'up', 'start', 'touchpadClick', 'mute', 'fnL', 'fnR', 'paddleL', 'paddleR']) {
       expect(isControllerBinding(b)).toBe(true);
     }
     for (const b of ['Space', 'KeyW', 'ArrowUp', 'MouseLeft', 'Escape']) {
       expect(isControllerBinding(b)).toBe(false);
     }
+  });
+
+  it('supports DualSense Mute and DualSense Edge Fn/Paddle buttons in action maps and lastPressed()', () => {
+    const actions = createActionTracker({
+      actions: {
+        sprint: ['paddleL'],
+        crouch: ['paddleR'],
+        mute: ['mute'],
+      },
+      attachWindowListeners: false,
+    });
+    const s = pad();
+    actions.update(s, 0);
+
+    s.buttons.paddleL = true;
+    actions.update(s, 16);
+    expect(actions.justPressed('sprint')).toBe(true);
+    expect(actions.lastPressed()).toBe('paddleL');
+
+    s.buttons.paddleL = false;
+    s.buttons.fnR = true;
+    actions.update(s, 32);
+    expect(actions.lastPressed()).toBe('fnR');
   });
 
   it('labels analog trigger bindings', () => {

@@ -617,6 +617,8 @@ interface HidDeviceSession {
   input: UnifiedInputState;
   outState: HidOutState;
   legacyTimer: ReturnType<typeof setTimeout> | null;
+  legacyResolve: ((ok: boolean) => void) | null;
+  legacySeq: number;
   lastActivityAt: number;
   prevBtnMask: number;
   boundInputReport: (e: HIDInputReportEvent) => void;
@@ -664,6 +666,7 @@ export class DualSenseControllerManager {
   }
 
   private hidSessions = new Map<string, HidDeviceSession>();
+  private attachingDevices = new Map<HIDDevice, Promise<string>>();
   private nextHidSeq = 1;
   private activeSlotId: string | null = null;
   private hidDisconnectAttached = false;
@@ -878,11 +881,16 @@ export class DualSenseControllerManager {
       });
     }
 
-    // Prune stale gamepad activity entries
+    // Prune stale gamepad input & activity entries
     for (const idx of this.gamepadPrevBtnMask.keys()) {
       if (!activePadIndices.has(idx)) {
         this.gamepadPrevBtnMask.delete(idx);
         this.gamepadLastActivity.delete(idx);
+      }
+    }
+    for (const idx of this.gamepadInputs.keys()) {
+      if (!activePadIndices.has(idx)) {
+        this.gamepadInputs.delete(idx);
       }
     }
 
@@ -1056,14 +1064,27 @@ export class DualSenseControllerManager {
     }
   }
 
-  private async attachDevice(device: HIDDevice): Promise<string> {
+  private attachDevice(device: HIDDevice): Promise<string> {
     // If this exact physical HIDDevice is already attached, reuse its session
     for (const existing of this.hidSessions.values()) {
       if (existing.device === device && existing.device.opened) {
-        return existing.id;
+        return Promise.resolve(existing.id);
       }
     }
+    // Coalesce concurrent attach calls for the same device (e.g. reconnectAuthorized + hotplug connect)
+    const pending = this.attachingDevices.get(device);
+    if (pending) return pending;
 
+    const task = this.attachDeviceImpl(device).finally(() => {
+      if (this.attachingDevices.get(device) === task) {
+        this.attachingDevices.delete(device);
+      }
+    });
+    this.attachingDevices.set(device, task);
+    return task;
+  }
+
+  private async attachDeviceImpl(device: HIDDevice): Promise<string> {
     if (!device.opened) await device.open();
 
     const isSwitchPro = device.vendorId === NINTENDO_VENDOR_ID && SWITCH_PRO_PIDS.includes(device.productId);
@@ -1135,6 +1156,8 @@ export class DualSenseControllerManager {
       input,
       outState: createDefaultOutState(this.hidSessions.size),
       legacyTimer: null,
+      legacyResolve: null,
+      legacySeq: 0,
       lastActivityAt: performance.now(),
       prevBtnMask: 0,
       boundInputReport: (e: HIDInputReportEvent) => this.handleInputReport(session, e),
@@ -1231,6 +1254,8 @@ export class DualSenseControllerManager {
       input,
       outState: createDefaultOutState(playerIndex),
       legacyTimer: null,
+      legacyResolve: null,
+      legacySeq: 0,
       lastActivityAt: performance.now(),
       prevBtnMask: 0,
       boundInputReport: (e: HIDInputReportEvent) => this.handleSwitchProInputReport(session, e),
@@ -1301,6 +1326,19 @@ export class DualSenseControllerManager {
     payload.set(right4.subarray(0, 4), 5);
     await session.device.sendReport(0x10, payload);
     return true;
+  }
+
+  private clearLegacyRumbleTimer(session: HidDeviceSession, result = false): void {
+    session.legacySeq++;
+    if (session.legacyTimer) {
+      clearTimeout(session.legacyTimer);
+      session.legacyTimer = null;
+    }
+    if (session.legacyResolve) {
+      const resolve = session.legacyResolve;
+      session.legacyResolve = null;
+      resolve(result);
+    }
   }
 
   private clearSwitchRumbleTimers(session: HidDeviceSession): void {
@@ -1533,27 +1571,33 @@ export class DualSenseControllerManager {
    * is not silently re-attached by `reconnectAuthorized()` on the next visit.
    */
   public async disconnect(slotId?: string, options: { forget?: boolean } = {}): Promise<void> {
-    const targetId = slotId ?? this.activeSlotId ?? Array.from(this.hidSessions.keys())[0];
+    const targetId =
+      slotId ??
+      (this.activeSlotId && this.hidSessions.has(this.activeSlotId)
+        ? this.activeSlotId
+        : Array.from(this.hidSessions.keys())[0]);
     if (!targetId) return;
     const session = this.hidSessions.get(targetId);
     if (!session) return;
 
-    if (session.legacyTimer) {
-      clearTimeout(session.legacyTimer);
-      session.legacyTimer = null;
-    }
+    this.clearLegacyRumbleTimer(session, false);
     this.clearSwitchRumbleTimers(session);
 
     try {
       if (session.kind === 'switch_pro') {
         await this.sendSwitchRumbleBytes(session, SWITCH_NEUTRAL_RUMBLE, SWITCH_NEUTRAL_RUMBLE);
       } else {
+        const wasRumbling = session.outState.legacyRumbleActive;
         session.outState.leftTrigger = encodeTriggerEffect({ type: 'off' });
         session.outState.rightTrigger = encodeTriggerEffect({ type: 'off' });
-        session.outState.legacyRumbleActive = false;
         session.outState.legacyLeft = 0;
         session.outState.legacyRight = 0;
-        await this.flushSessionOutput(session, { includeTriggers: true });
+        session.outState.legacyRumbleActive = wasRumbling;
+        try {
+          await this.flushSessionOutput(session, { includeTriggers: true });
+        } finally {
+          session.outState.legacyRumbleActive = false;
+        }
       }
     } catch {
       // ignore teardown errors
@@ -1595,10 +1639,7 @@ export class DualSenseControllerManager {
   private handleDisconnect(e: HIDConnectionEvent): void {
     for (const [slotId, session] of this.hidSessions.entries()) {
       if (session.device === e.device) {
-        if (session.legacyTimer) {
-          clearTimeout(session.legacyTimer);
-          session.legacyTimer = null;
-        }
+        this.clearLegacyRumbleTimer(session, false);
         this.clearSwitchRumbleTimers(session);
         session.device.removeEventListener('inputreport', session.boundInputReport);
         this.hidSessions.delete(slotId);
@@ -1867,6 +1908,17 @@ export class DualSenseControllerManager {
     out.buttons.options = false;
     out.buttons.ps = false;
     out.buttons.touchpadClick = false;
+    out.buttons.mute = false;
+    out.buttons.fnL = false;
+    out.buttons.fnR = false;
+    out.buttons.paddleL = false;
+    out.buttons.paddleR = false;
+    out.gyro.x = 0;
+    out.gyro.y = 0;
+    out.gyro.z = 0;
+    out.accel.x = 0;
+    out.accel.y = 0;
+    out.accel.z = 0;
     out.touch.active = false;
     out.touch2.active = false;
     out.battery.known = false;
@@ -2254,8 +2306,37 @@ export class DualSenseControllerManager {
     }
   }
 
+  private stopDualSenseLegacyRumble(slotId?: string): void {
+    const stopOne = (session: HidDeviceSession) => {
+      if (session.kind !== 'dualsense') return;
+      this.clearLegacyRumbleTimer(session, false);
+      if (!session.device.opened || !session.outState.legacyRumbleActive) return;
+      session.outState.legacyLeft = 0;
+      session.outState.legacyRight = 0;
+      void this.flushSessionOutput(session, {})
+        .then(() => {
+          if (session.legacyTimer === null && session.outState.legacyLeft === 0 && session.outState.legacyRight === 0) {
+            session.outState.legacyRumbleActive = false;
+            return this.flushSessionOutput(session, { includeAudioConfig: true });
+          }
+        })
+        .catch(() => {
+          session.outState.legacyRumbleActive = false;
+        });
+    };
+    if (slotId !== undefined) {
+      const session = this.getHidSessionForSlot(slotId);
+      if (session) stopOne(session);
+      return;
+    }
+    for (const session of this.hidSessions.values()) {
+      stopOne(session);
+    }
+  }
+
   public stopGamepadRumble(slotId?: string): void {
     this.stopSwitchHdRumble(slotId);
+    this.stopDualSenseLegacyRumble(slotId);
     if (!DualSenseControllerManager.isGamepadSupported()) return;
     if (slotId !== undefined) {
       const pad = this.getGamepadForSlot(slotId);
@@ -2454,22 +2535,28 @@ export class DualSenseControllerManager {
    * used inside `pagehide` / `beforeunload` so no controller ever stays stuck with stiff triggers or rumble.
    */
   public emergencyReset(): void {
-    this.stopGamepadRumble();
-    for (const session of this.hidSessions.values()) {
-      if (!session.device.opened) continue;
-      if (session.kind === 'switch_pro') {
-        this.clearSwitchRumbleTimers(session);
-        void this.sendSwitchRumbleBytes(session, SWITCH_NEUTRAL_RUMBLE, SWITCH_NEUTRAL_RUMBLE).catch(() => {});
-        continue;
+    this.stopSwitchHdRumble();
+    if (DualSenseControllerManager.isGamepadSupported()) {
+      for (const pad of this.getAllRawGamepads()) {
+        const act = pad.vibrationActuator;
+        if (act?.reset) {
+          void act.reset().catch(() => {});
+        }
       }
+    }
+    for (const session of this.hidSessions.values()) {
+      if (!session.device.opened || session.kind !== 'dualsense') continue;
+      this.clearLegacyRumbleTimer(session, false);
+      const wasRumbling = session.outState.legacyRumbleActive;
       session.outState.leftTrigger = encodeTriggerEffect({ type: 'off' });
       session.outState.rightTrigger = encodeTriggerEffect({ type: 'off' });
-      session.outState.legacyRumbleActive = false;
       session.outState.legacyLeft = 0;
       session.outState.legacyRight = 0;
+      session.outState.legacyRumbleActive = wasRumbling;
       session.outState.lightbar = [23, 23, 23];
       session.outState.muteLed = 'off';
       void this.flushSessionOutput(session, { includeTriggers: true, includeLeds: true }).catch(() => {});
+      session.outState.legacyRumbleActive = false;
     }
   }
 
@@ -2514,27 +2601,40 @@ export class DualSenseControllerManager {
   ): Promise<boolean> {
     const session = this.getHidSessionForSlot(slotId);
     if (!session || session.kind !== 'dualsense' || !session.device.opened) return false;
-    if (session.legacyTimer) {
-      clearTimeout(session.legacyTimer);
-      session.legacyTimer = null;
-    }
+    this.clearLegacyRumbleTimer(session, false);
+    const seq = session.legacySeq;
     session.outState.legacyRumbleActive = true;
     session.outState.legacyLeft = left;
     session.outState.legacyRight = right;
-    await this.flushSessionOutput(session, {});
+    try {
+      await this.flushSessionOutput(session, {});
+    } catch (err) {
+      if (session.legacySeq === seq) session.outState.legacyRumbleActive = false;
+      throw err;
+    }
+    if (session.legacySeq !== seq || !session.device.opened) return false;
     return new Promise((resolve) => {
+      session.legacyResolve = resolve;
       session.legacyTimer = setTimeout(async () => {
         session.legacyTimer = null;
+        const done = session.legacyResolve;
+        session.legacyResolve = null;
+        if (session.legacySeq !== seq) {
+          done?.(false);
+          return;
+        }
         try {
           session.outState.legacyLeft = 0;
           session.outState.legacyRight = 0;
           await this.flushSessionOutput(session, {});
-          session.outState.legacyRumbleActive = false;
-          await this.flushSessionOutput(session, { includeAudioConfig: true });
+          if (session.legacySeq === seq) {
+            session.outState.legacyRumbleActive = false;
+            await this.flushSessionOutput(session, { includeAudioConfig: true });
+          }
         } catch {
-          // ignore
+          if (session.legacySeq === seq) session.outState.legacyRumbleActive = false;
         }
-        resolve(true);
+        done?.(true);
       }, durationMs);
     });
   }

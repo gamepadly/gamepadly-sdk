@@ -317,4 +317,82 @@ describe('@gamepadly/sdk/link connect helpers', () => {
     expect(createObjectURL).not.toHaveBeenCalled();
     expect(addModule).toHaveBeenCalledWith('/custom-csp/worklet.js');
   });
+
+  it('completes all 3 companion WebSocket reconnect attempts and settles cleanly to disconnected', async () => {
+    vi.useFakeTimers();
+    try {
+      const engine = new ThreeLayerAudioEngine();
+      const states: Array<{ state: string; msg?: string }> = [];
+      engine.onCompanionStreamState((state, msg) => states.push({ state, msg }));
+
+      const openSpy = vi
+        .spyOn(
+          engine as unknown as { openCompanionWebSocket(id: string): Promise<{ ws: WebSocket; ready: unknown }> },
+          'openCompanionWebSocket'
+        )
+        .mockRejectedValue(new Error('offline'));
+
+      const fakeWs = { close: vi.fn(), onclose: null as ((ev: CloseEvent) => void) | null } as unknown as WebSocket;
+      engine.dsMode = 'companion';
+      (engine as unknown as { dsWs: WebSocket | null }).dsWs = fakeWs;
+      (engine as unknown as { attachWsReconnectHandler(ws: WebSocket, id: string): void }).attachWsReconnectHandler(
+        fakeWs,
+        'ds4'
+      );
+
+      // Unexpected disconnect triggers backoff attempts 1 (800ms), 2 (1600ms), 3 (3200ms) -> disconnected
+      fakeWs.onclose?.({} as CloseEvent);
+      expect(states.at(-1)?.state).toBe('reconnecting');
+
+      await vi.advanceTimersByTimeAsync(800);
+      expect(openSpy).toHaveBeenCalledTimes(1);
+      expect(states.filter((s) => s.state === 'reconnecting')).toHaveLength(2);
+
+      await vi.advanceTimersByTimeAsync(1600);
+      expect(openSpy).toHaveBeenCalledTimes(2);
+      expect(states.filter((s) => s.state === 'reconnecting')).toHaveLength(3);
+
+      await vi.advanceTimersByTimeAsync(3200);
+      expect(openSpy).toHaveBeenCalledTimes(3);
+      expect(states.at(-1)?.state).toBe('disconnected');
+
+      await engine.teardownDsOutput();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('tears down opened WebSocket and AudioContext if companion worklet loading fails', async () => {
+    const wsClose = vi.fn();
+    const ctxClose = vi.fn(async () => {});
+    const fakeWs = { close: wsClose, onclose: null } as unknown as WebSocket;
+
+    class FailingAudioContext {
+      state = 'running';
+      sampleRate = 48000;
+      audioWorklet = {
+        addModule: vi.fn(async () => {
+          throw new Error('CSP blocked blob worklet');
+        }),
+      };
+      resume = vi.fn(async () => {});
+      close = ctxClose;
+    }
+    vi.stubGlobal('window', { AudioContext: FailingAudioContext });
+
+    const engine = new ThreeLayerAudioEngine({ workletUrl: '/blocked-worklet.js' });
+    vi.spyOn(
+      engine as unknown as { openCompanionWebSocket(id: string): Promise<{ ws: WebSocket; ready: unknown }> },
+      'openCompanionWebSocket'
+    ).mockResolvedValue({
+      ws: fakeWs,
+      ready: { id: 'ds4', name: 'DualSense', channels: 4, sampleRate: 48000 },
+    });
+
+    await expect(engine.connectDualSenseCompanion('ds4')).rejects.toThrow('CSP blocked blob worklet');
+    expect(wsClose).toHaveBeenCalledTimes(1);
+    expect(ctxClose).toHaveBeenCalledTimes(1);
+    expect(engine.dsMode).toBe('none');
+    expect(engine.dsCtx).toBeNull();
+  });
 });

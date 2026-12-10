@@ -72,7 +72,7 @@ export function attachControllerLifecycle(
 
   const pollMs = options.pollMs ?? 250;
   let poll: ReturnType<typeof setInterval> | null =
-    pollMs > 0 && typeof setInterval !== 'undefined' ? setInterval(() => onChange('poll'), pollMs) : null;
+    hasWindow && pollMs > 0 && typeof setInterval !== 'undefined' ? setInterval(() => onChange('poll'), pollMs) : null;
 
   let cleaned = false;
   return () => {

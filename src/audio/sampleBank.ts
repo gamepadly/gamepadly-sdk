@@ -47,7 +47,7 @@ interface StoredSample {
  */
 export function createSampleBank(provider: AudioRoutingProvider): SampleBank {
   const sampleStore = new Map<string, StoredSample>();
-  const activeSamples = new Set<SamplePlaybackHandle>();
+  const activeSamples = new Map<SamplePlaybackHandle, 'pc' | 'ds'>();
   let disposed = false;
 
   const routing = (): AudioRoutingSnapshot => provider.getAudioRouting();
@@ -157,15 +157,20 @@ export function createSampleBank(provider: AudioRoutingProvider): SampleBank {
     return null;
   }
 
-  function stopAll(fadeOutMs = 0): void {
-    for (const h of Array.from(activeSamples)) {
+  function stopMatching(fadeOutMs = 0, target?: 'pc' | 'ds'): void {
+    for (const [h, hTarget] of Array.from(activeSamples.entries())) {
+      if (target && hTarget !== target) continue;
       try {
         h.stop(fadeOutMs);
       } catch {
         // ignore
       }
+      activeSamples.delete(h);
     }
-    activeSamples.clear();
+  }
+
+  function stopAll(fadeOutMs = 0): void {
+    stopMatching(fadeOutMs);
   }
 
   const unsubGraph =
@@ -177,7 +182,7 @@ export function createSampleBank(provider: AudioRoutingProvider): SampleBank {
           } else if (ev === 'ds_ready') {
             warmSamplesForContext('ds');
           } else if (ev === 'ds_teardown') {
-            stopAll(0);
+            stopMatching(0, 'ds');
             for (const entry of sampleStore.values()) {
               entry.dsCtxRef = null;
               entry.dsBuffer = null;
@@ -193,8 +198,9 @@ export function createSampleBank(provider: AudioRoutingProvider): SampleBank {
       try {
         if (typeof source === 'string') {
           const res = await fetch(source);
-          if (!res.ok) return false;
+          if (!res.ok || disposed) return false;
           const raw = await res.arrayBuffer();
+          if (disposed) return false;
           sampleStore.set(id, { rawEncoded: raw });
         } else if (source instanceof ArrayBuffer) {
           sampleStore.set(id, { rawEncoded: source.slice(0) });
@@ -422,7 +428,7 @@ export function createSampleBank(provider: AudioRoutingProvider): SampleBank {
         disposeNodes();
       };
 
-      activeSamples.add(handle);
+      activeSamples.set(handle, target);
       src.start(ctx.currentTime + delaySec);
       return handle;
     },

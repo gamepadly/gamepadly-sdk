@@ -407,4 +407,58 @@ describe('createGamepadly numbered players keep their controller', () => {
     expect(p2.getSlotId()).toBe('gp-1');
     hub.dispose();
   });
+
+  it('returns null slotId and disables controller audio for unassigned seats and isolates P2 from P1 DualSense audio', () => {
+    let pads: Array<ReturnType<typeof makeMockGamepad> | null> = [
+      makeMockGamepad(0, 'DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)'),
+      makeMockGamepad(1, XBOX, { triggerRumble: true }),
+    ];
+    vi.stubGlobal('navigator', { getGamepads: () => pads });
+
+    const audioMock: HapticAudioSink = {
+      dsMode: 'companion',
+      dsMaxChannelCount: 4,
+      playHapticPulse: vi.fn(),
+      playHapticSweep: vi.fn(),
+      createContinuous: vi.fn(() => ({ update: vi.fn(), stop: vi.fn() })),
+      playComboPreset: vi.fn(),
+      playPcTone: vi.fn(),
+      playPcNoiseBurst: vi.fn(),
+      playControllerSpeakerTone: vi.fn(),
+    };
+
+    const hub = createGamepadly({ audio: audioMock, capabilityPollMs: 0, autoHotplug: false, autoEmergencyReset: false });
+    const p1 = hub.player(0);
+    const p2 = hub.player(1);
+
+    // P2 never blasts P1's bound DualSense speaker, continuous VCM, or combo presets
+    p2.audio.playControllerSpeakerTone({ freqHz: 880, durationMs: 50, intensity: 0.6 });
+    expect(audioMock.playControllerSpeakerTone).not.toHaveBeenCalled();
+    expect(audioMock.playPcTone).toHaveBeenCalledTimes(1);
+
+    p2.haptics.createContinuous('gravel');
+    expect(audioMock.createContinuous).not.toHaveBeenCalled();
+
+    p2.haptics.playComboPreset('shotgun');
+    expect(audioMock.playComboPreset).not.toHaveBeenCalled();
+    expect(pads[1]!.vibrationActuator.playEffect).toHaveBeenCalled();
+
+    // Unplug P1: P1's capabilities must report slotId: null (never an internal sentinel) and no 4ch audio
+    pads = [null, pads[1]];
+    const p1Caps = p1.getCapabilities();
+    expect(p1Caps.slotId).toBeNull();
+    expect(p1Caps.has4ChHaptics).toBe(false);
+    expect(p1Caps.hasControllerSpeaker).toBe(false);
+
+    (audioMock.playPcTone as ReturnType<typeof vi.fn>).mockClear();
+    p1.audio.playControllerSpeakerTone({ freqHz: 880, durationMs: 50 });
+    p1.haptics.createContinuous('ice');
+    p1.haptics.playComboPreset('pistol');
+    expect(audioMock.playControllerSpeakerTone).not.toHaveBeenCalled();
+    expect(audioMock.playPcTone).not.toHaveBeenCalled();
+    expect(audioMock.createContinuous).not.toHaveBeenCalled();
+    expect(audioMock.playComboPreset).not.toHaveBeenCalled();
+
+    hub.dispose();
+  });
 });

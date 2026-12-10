@@ -83,6 +83,7 @@ function neutralizeInput(st: UnifiedInputState): UnifiedInputState {
   const neutral = createEmptyInput();
   neutral.connected = st.connected;
   neutral.source = st.source;
+  neutral.mapping = st.mapping;
   neutral.deviceName = st.deviceName;
   neutral.isDualSense = st.isDualSense;
   neutral.identity = st.identity;

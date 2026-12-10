@@ -244,7 +244,7 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
   private companionToken = '';
   private intentionalWsClose = false;
   private reconnectAttempts = 0;
-  private reconnectTimer: number | null = null;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private streamStateListeners = new Set<(state: CompanionStreamState, message?: string) => void>();
 
   public onCompanionStreamState(fn: (state: CompanionStreamState, message?: string) => void): () => void {
@@ -547,9 +547,32 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
     return new Promise((resolve, reject) => {
       const ws = new WebSocket(wsUrl);
       ws.binaryType = 'arraybuffer';
+      let settled = false;
+      const finishResolve = (ready: { id: string; name: string; channels: number; sampleRate: number }) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        ws.onmessage = null;
+        ws.onerror = null;
+        ws.onclose = null;
+        resolve({ ws, ready });
+      };
+      const finishReject = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        ws.onmessage = null;
+        ws.onerror = null;
+        ws.onclose = null;
+        reject(err);
+      };
       const timer = setTimeout(() => {
-        ws.close();
-        reject(new Error('Gamepadly Link WASAPI handshake timeout.'));
+        try {
+          ws.close();
+        } catch {
+          // ignore
+        }
+        finishReject(new Error('Gamepadly Link WASAPI handshake timeout.'));
       }, 5000);
 
       ws.onmessage = (evt) => {
@@ -557,16 +580,18 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
         try {
           const msg = JSON.parse(evt.data);
           if (msg.type === 'ready') {
-            clearTimeout(timer);
-            resolve({ ws, ready: msg });
+            finishResolve(msg);
           } else if (msg.type === 'error') {
-            clearTimeout(timer);
-            ws.close();
+            try {
+              ws.close();
+            } catch {
+              // ignore
+            }
             const message = msg.message || 'WASAPI renderer failed to initialize.';
             if (msg.code === 'dualsense_audio_not_found' || /dualsense.*not found/i.test(message)) {
-              reject(new CompanionRequestError('dualsense_audio_not_found', message));
+              finishReject(new CompanionRequestError('dualsense_audio_not_found', message));
             } else {
-              reject(new Error(message));
+              finishReject(new Error(message));
             }
           }
         } catch {
@@ -575,48 +600,63 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
       };
 
       ws.onerror = () => {
-        clearTimeout(timer);
-        reject(new Error('Failed to connect to Gamepadly Link WebSocket (check LNA loopback permission).'));
+        finishReject(new Error('Failed to connect to Gamepadly Link WebSocket (check LNA loopback permission).'));
+      };
+
+      ws.onclose = () => {
+        finishReject(new Error('Gamepadly Link WebSocket closed before handshake completed.'));
       };
     });
+  }
+
+  private scheduleCompanionReconnect(deviceId: string): void {
+    if (this.intentionalWsClose || this.dsMode !== 'companion') {
+      this.emitStreamState('idle');
+      return;
+    }
+
+    if (this.reconnectAttempts >= 3) {
+      this.emitStreamState('disconnected', 'Gamepadly Link connection lost. Click Connect to retry.');
+      return;
+    }
+
+    const delayMs = 800 * Math.pow(2, this.reconnectAttempts);
+    this.reconnectAttempts++;
+    this.emitStreamState('reconnecting', `Reconnecting to Gamepadly Link (${this.reconnectAttempts}/3)...`);
+
+    this.reconnectTimer = setTimeout(async () => {
+      this.reconnectTimer = null;
+      if (this.intentionalWsClose || this.dsMode !== 'companion') return;
+      try {
+        const { ws: newWs } = await this.openCompanionWebSocket(deviceId);
+        if (this.intentionalWsClose || this.dsMode !== 'companion') {
+          try {
+            newWs.close();
+          } catch {
+            // ignore
+          }
+          return;
+        }
+        this.dsWs = newWs;
+        this.reconnectAttempts = 0;
+        this.attachWsReconnectHandler(newWs, deviceId);
+        this.emitStreamState('connected', 'Gamepadly Link reconnected.');
+      } catch {
+        if (this.intentionalWsClose || this.dsMode !== 'companion') return;
+        if (this.reconnectAttempts < 3) {
+          this.scheduleCompanionReconnect(deviceId);
+        } else {
+          this.emitStreamState('disconnected', 'Gamepadly Link offline.');
+        }
+      }
+    }, delayMs);
   }
 
   private attachWsReconnectHandler(ws: WebSocket, deviceId: string): void {
     ws.onclose = () => {
       if (this.dsWs !== ws) return;
       this.dsWs = null;
-      if (this.intentionalWsClose || this.dsMode !== 'companion') {
-        this.emitStreamState('idle');
-        return;
-      }
-
-      if (this.reconnectAttempts >= 3) {
-        this.emitStreamState('disconnected', 'Gamepadly Link connection lost. Click Connect to retry.');
-        return;
-      }
-
-      const delayMs = 800 * Math.pow(2, this.reconnectAttempts);
-      this.reconnectAttempts++;
-      this.emitStreamState('reconnecting', `Reconnecting to Gamepadly Link (${this.reconnectAttempts}/3)...`);
-
-      this.reconnectTimer = window.setTimeout(async () => {
-        this.reconnectTimer = null;
-        if (this.intentionalWsClose || this.dsMode !== 'companion') return;
-        try {
-          const { ws: newWs } = await this.openCompanionWebSocket(deviceId);
-          this.dsWs = newWs;
-          this.reconnectAttempts = 0;
-          this.attachWsReconnectHandler(newWs, deviceId);
-          this.emitStreamState('connected', 'Gamepadly Link reconnected.');
-        } catch {
-          if (this.reconnectAttempts < 3) {
-            this.attachWsReconnectHandler(ws, deviceId);
-            ws.onclose?.(new CloseEvent('close'));
-          } else {
-            this.emitStreamState('disconnected', 'Gamepadly Link offline.');
-          }
-        }
-      }, delayMs);
+      this.scheduleCompanionReconnect(deviceId);
     };
   }
 
@@ -646,59 +686,65 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
     this.intentionalWsClose = false;
     this.reconnectAttempts = 0;
 
-    const { ws, ready } = await this.openCompanionWebSocket(deviceId, opts);
-    this.dsWs = ws;
-    this.attachWsReconnectHandler(ws, ready.id || deviceId);
-    this.emitStreamState('connected');
+    try {
+      const { ws, ready } = await this.openCompanionWebSocket(deviceId, opts);
+      this.dsWs = ws;
+      this.attachWsReconnectHandler(ws, ready.id || deviceId);
 
-    const sr = ready.sampleRate || 48000;
-    this.dsCtx = new AudioCtx({ sampleRate: sr, latencyHint: 'interactive' });
-    if (this.dsCtx.state === 'suspended') {
-      await this.dsCtx.resume();
-    }
-
-    await this.loadCaptureWorkletModule(this.dsCtx);
-
-    this.dsMode = 'companion';
-    this.dsSinkId = ready.id || deviceId;
-    this.dsSinkLabel = ready.name || deviceLabel;
-    this.dsMaxChannelCount = ready.channels || 4;
-    this.dsActiveChannelCount = Math.min(4, this.dsMaxChannelCount);
-
-    this.buildDsGraph(false);
-
-    this.dsWorklet = new AudioWorkletNode(this.dsCtx, 'gamepadly-wasapi-capture', {
-      numberOfInputs: 1,
-      numberOfOutputs: 1,
-      outputChannelCount: [1],
-      channelCount: 4,
-      channelCountMode: 'explicit',
-      channelInterpretation: 'discrete',
-    });
-
-    const muteSink = this.dsCtx.createGain();
-    muteSink.gain.value = 0; // Zero leak to PC speakers while keeping WebAudio render thread alive
-
-    this.dsMerger!.connect(this.dsWorklet);
-    this.dsWorklet.connect(muteSink);
-    muteSink.connect(this.dsCtx.destination);
-
-    this.dsWorklet.port.onmessage = (evt) => {
-      if (this.dsWs && this.dsWs.readyState === WebSocket.OPEN) {
-        this.dsWs.send(evt.data);
+      const sr = ready.sampleRate || 48000;
+      this.dsCtx = new AudioCtx({ sampleRate: sr, latencyHint: 'interactive' });
+      if (this.dsCtx.state === 'suspended') {
+        await this.dsCtx.resume();
       }
-    };
 
-    return {
-      mode: 'companion',
-      sinkId: this.dsSinkId,
-      sinkLabel: this.dsSinkLabel,
-      sampleRate: this.dsCtx.sampleRate,
-      maxChannelCount: this.dsMaxChannelCount,
-      activeChannelCount: this.dsActiveChannelCount,
-      isQuadraphonicReady: this.dsMaxChannelCount >= 4,
-      state: this.dsCtx.state,
-    };
+      await this.loadCaptureWorkletModule(this.dsCtx);
+
+      this.dsMode = 'companion';
+      this.dsSinkId = ready.id || deviceId;
+      this.dsSinkLabel = ready.name || deviceLabel;
+      this.dsMaxChannelCount = ready.channels || 4;
+      this.dsActiveChannelCount = Math.min(4, this.dsMaxChannelCount);
+
+      this.buildDsGraph(false);
+
+      this.dsWorklet = new AudioWorkletNode(this.dsCtx, 'gamepadly-wasapi-capture', {
+        numberOfInputs: 1,
+        numberOfOutputs: 1,
+        outputChannelCount: [1],
+        channelCount: 4,
+        channelCountMode: 'explicit',
+        channelInterpretation: 'discrete',
+      });
+
+      const muteSink = this.dsCtx.createGain();
+      muteSink.gain.value = 0; // Zero leak to PC speakers while keeping WebAudio render thread alive
+
+      this.dsMerger!.connect(this.dsWorklet);
+      this.dsWorklet.connect(muteSink);
+      muteSink.connect(this.dsCtx.destination);
+
+      this.dsWorklet.port.onmessage = (evt) => {
+        if (this.dsWs && this.dsWs.readyState === WebSocket.OPEN) {
+          this.dsWs.send(evt.data);
+        }
+      };
+
+      this.emitStreamState('connected');
+
+      return {
+        mode: 'companion',
+        sinkId: this.dsSinkId,
+        sinkLabel: this.dsSinkLabel,
+        sampleRate: this.dsCtx.sampleRate,
+        maxChannelCount: this.dsMaxChannelCount,
+        activeChannelCount: this.dsActiveChannelCount,
+        isQuadraphonicReady: this.dsMaxChannelCount >= 4,
+        state: this.dsCtx.state,
+      };
+    } catch (err) {
+      await this.teardownDsOutput();
+      throw err;
+    }
   }
 
   // =========================================================================
@@ -713,48 +759,53 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
 
     // Bind sinkId directly at AudioContext construction when supported (avoids Windows Chrome default-speaker stickiness)
     try {
-      this.dsCtx = new AudioCtx({
-        latencyHint: 'interactive',
-        sinkId,
-      } as AudioContextOptions);
-    } catch {
-      this.dsCtx = new AudioCtx({ latencyHint: 'interactive' });
+      try {
+        this.dsCtx = new AudioCtx({
+          latencyHint: 'interactive',
+          sinkId,
+        } as AudioContextOptions);
+      } catch {
+        this.dsCtx = new AudioCtx({ latencyHint: 'interactive' });
+      }
+
+      const ctxWithSink = this.dsCtx as AudioContext & {
+        sinkId?: string | { type?: string };
+        setSinkId?: (id: string) => Promise<void>;
+      };
+      if (typeof ctxWithSink.setSinkId === 'function' && ctxWithSink.sinkId !== sinkId) {
+        await ctxWithSink.setSinkId(sinkId);
+      }
+      if (this.dsCtx.state === 'suspended') {
+        await this.dsCtx.resume();
+      }
+
+      const dest = this.dsCtx.destination;
+      this.dsMaxChannelCount = dest.maxChannelCount;
+      const target = this.dsMaxChannelCount >= 4 ? 4 : Math.min(2, this.dsMaxChannelCount);
+      dest.channelCountMode = 'explicit';
+      dest.channelInterpretation = 'discrete';
+      dest.channelCount = target;
+      this.dsActiveChannelCount = dest.channelCount;
+
+      this.dsMode = 'setsinkid';
+      this.dsSinkId = sinkId;
+      this.dsSinkLabel = sinkLabel;
+      this.buildDsGraph(true);
+
+      return {
+        mode: 'setsinkid',
+        sinkId: this.dsSinkId,
+        sinkLabel: this.dsSinkLabel,
+        sampleRate: this.dsCtx.sampleRate,
+        maxChannelCount: this.dsMaxChannelCount,
+        activeChannelCount: this.dsActiveChannelCount,
+        isQuadraphonicReady: this.dsMaxChannelCount >= 4,
+        state: this.dsCtx.state,
+      };
+    } catch (err) {
+      await this.teardownDsOutput();
+      throw err;
     }
-
-    const ctxWithSink = this.dsCtx as AudioContext & {
-      sinkId?: string | { type?: string };
-      setSinkId?: (id: string) => Promise<void>;
-    };
-    if (typeof ctxWithSink.setSinkId === 'function' && ctxWithSink.sinkId !== sinkId) {
-      await ctxWithSink.setSinkId(sinkId);
-    }
-    if (this.dsCtx.state === 'suspended') {
-      await this.dsCtx.resume();
-    }
-
-    const dest = this.dsCtx.destination;
-    this.dsMaxChannelCount = dest.maxChannelCount;
-    const target = this.dsMaxChannelCount >= 4 ? 4 : Math.min(2, this.dsMaxChannelCount);
-    dest.channelCountMode = 'explicit';
-    dest.channelInterpretation = 'discrete';
-    dest.channelCount = target;
-    this.dsActiveChannelCount = dest.channelCount;
-
-    this.dsMode = 'setsinkid';
-    this.dsSinkId = sinkId;
-    this.dsSinkLabel = sinkLabel;
-    this.buildDsGraph(true);
-
-    return {
-      mode: 'setsinkid',
-      sinkId: this.dsSinkId,
-      sinkLabel: this.dsSinkLabel,
-      sampleRate: this.dsCtx.sampleRate,
-      maxChannelCount: this.dsMaxChannelCount,
-      activeChannelCount: this.dsActiveChannelCount,
-      isQuadraphonicReady: this.dsMaxChannelCount >= 4,
-      state: this.dsCtx.state,
-    };
   }
 
   private buildDsGraph(connectDirectlyToDest: boolean): void {
@@ -807,7 +858,7 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
   public async teardownDsOutput(): Promise<void> {
     this.intentionalWsClose = true;
     if (this.reconnectTimer !== null) {
-      window.clearTimeout(this.reconnectTimer);
+      clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
     this.stopAllContinuous();
@@ -841,6 +892,10 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
     this.dsChGains = [];
     this.dsAnalysers = [];
     this.dsNoiseBuffer = null;
+    this.dsSinkId = '';
+    this.dsSinkLabel = '';
+    this.dsMaxChannelCount = 2;
+    this.dsActiveChannelCount = 2;
     this.dsMode = 'none';
   }
 

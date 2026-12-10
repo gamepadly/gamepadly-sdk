@@ -159,8 +159,14 @@ export function createMockPlayerHandle(options: MockPlayerOptions = {}, index = 
   const connected = brand !== 'none' && effectiveTier !== 'keyboard_mouse';
 
   const state = createEmptyInput();
+  const isHidTier =
+    effectiveTier === 'dualsense_full_4ch' ||
+    effectiveTier === 'dualsense_hid_only' ||
+    effectiveTier === 'switch_pro_hid';
   state.connected = connected;
   state.source = connected ? 'gamepad' : 'keyboard_mouse';
+  state.mapping = !connected ? 'none' : isHidTier ? 'hid' : 'standard';
+  state.isDualSense = connected && (profile.model === 'dualsense' || profile.model === 'dualsense_edge');
   state.deviceName = options.displayName ?? profile.displayName;
   state.identity = {
     ...state.identity,

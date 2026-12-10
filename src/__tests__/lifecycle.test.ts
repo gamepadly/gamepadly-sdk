@@ -39,4 +39,14 @@ describe('attachControllerLifecycle', () => {
     vi.advanceTimersByTime(500);
     expect(onChange.mock.calls.length).toBe(calls);
   });
+
+  it('is a zero-timer SSR no-op when window is undefined', () => {
+    vi.useFakeTimers();
+    const hid = new DualSenseControllerManager();
+    const onChange = vi.fn();
+    const detach = attachControllerLifecycle(hid, { pollMs: 50, onChange });
+    vi.advanceTimersByTime(500);
+    expect(onChange).not.toHaveBeenCalled();
+    detach();
+  });
 });

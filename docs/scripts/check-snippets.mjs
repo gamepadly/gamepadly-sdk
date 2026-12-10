@@ -59,7 +59,7 @@ export {};
 
 const problems = [];
 const blocks = [];
-const fence = /^```(tsx|ts|javascript|js|typescript)([^\n]*)\n([\s\S]*?)^```/gm;
+const fence = /^```(tsx|ts|javascript|js|typescript)([^\r\n]*)\r?\n([\s\S]*?)^```/gm;
 for (const file of sources) {
   const text = fs.readFileSync(file, 'utf8');
   const rel = path.relative(repo, file);
@@ -143,7 +143,7 @@ const ignored = (msg) => {
   const missing = msg.match(/TS(?:2304|2552): Cannot find name '(\w+)'/);
   return Boolean(missing && !sdkExports.has(missing[1]));
 };
-for (const line of run.stdout.split('\n')) {
+for (const line of run.stdout.split(/\r?\n/)) {
   if (!/error TS\d+/.test(line)) continue;
   const m = line.match(/(?:^|[\\/])(s\d{3}\.tsx?)\((\d+),\d+\): (error .*)$/);
   if (m && ignored(m[3])) continue;

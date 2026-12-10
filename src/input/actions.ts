@@ -141,6 +141,11 @@ const BUTTON_NAMES = new Set<string>([
   'options',
   'ps',
   'touchpadClick',
+  'mute',
+  'fnL',
+  'fnR',
+  'paddleL',
+  'paddleR',
 ]);
 
 /** Controller buttons in the order `lastPressed()` checks them, with the name it reports. */
@@ -161,6 +166,11 @@ const CAPTURE_BUTTONS: ReadonlyArray<[ButtonName, ActionBinding]> = [
   ['options', 'start'],
   ['ps', 'home'],
   ['touchpadClick', 'touchpadClick'],
+  ['mute', 'mute'],
+  ['fnL', 'fnL'],
+  ['fnR', 'fnR'],
+  ['paddleL', 'paddleL'],
+  ['paddleR', 'paddleR'],
 ];
 const CAPTURE_ANALOG = ['l2', 'r2', 'lx-', 'lx+', 'ly-', 'ly+', 'rx-', 'rx+', 'ry-', 'ry+'] as const;
 
@@ -405,9 +415,14 @@ export function createActionTracker<
           if (v > maxVal) maxVal = v;
         }
         let pressed = maxVal >= threshold;
+        let suppressed = false;
         if (heldSinceRebind.has(name)) {
-          if (pressed) pressed = false;
-          else heldSinceRebind.delete(name);
+          if (pressed) {
+            pressed = false;
+            suppressed = true;
+          } else {
+            heldSinceRebind.delete(name);
+          }
         }
         const prev = states.get(name)!;
         const justPressed = pressed && !prev.pressed;
@@ -435,7 +450,7 @@ export function createActionTracker<
         prev.justReleased = justReleased;
         prev.repeated = repeated;
         prev.heldMs = pressed && startAt !== undefined ? Math.max(0, nowMs - startAt) : 0;
-        prev.value = Math.max(0, Math.min(1, maxVal));
+        prev.value = suppressed ? 0 : Math.max(0, Math.min(1, maxVal));
       }
 
       for (const [name, def] of Object.entries(axesDef)) {

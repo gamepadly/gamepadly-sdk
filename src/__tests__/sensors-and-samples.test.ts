@@ -593,6 +593,46 @@ describe('decoupled audio routing & per-player sample isolation', () => {
     hub.dispose();
     bank.dispose();
   });
+
+  it('keeps active PC samples playing on ds_teardown and ignores late fetch resolution after dispose()', async () => {
+    const pcMock = createMockAudioContext(48000);
+    const dsMock = createMockAudioContext(48000);
+    const engine = new ThreeLayerAudioEngine();
+    engine.pcCtx = pcMock.ctx as unknown as AudioContext;
+    (engine as unknown as { pcMasterGain: unknown }).pcMasterGain = pcMock.ctx.createGain();
+    engine.dsCtx = dsMock.ctx as unknown as AudioContext;
+    engine.dsMode = 'companion';
+    engine.dsMaxChannelCount = 4;
+    (engine as unknown as { dsChGains: unknown[] }).dsChGains = [0, 1, 2, 3].map(() => dsMock.ctx.createGain());
+
+    const bank = createSampleBank(engine);
+    await bank.loadSample('step', createTactileBuffer('footstep_ice'));
+
+    const pcHandle = bank.playSample('step', { route: 'pc', loop: true });
+    const dsHandle = bank.playSample('step', { route: 'vcm', loop: true });
+    expect(pcHandle.active).toBe(true);
+    expect(dsHandle.active).toBe(true);
+
+    await engine.teardownDsOutput();
+    expect(dsHandle.active).toBe(false);
+    expect(pcHandle.active).toBe(true);
+
+    let resolveFetch!: (res: { ok: boolean; arrayBuffer: () => Promise<ArrayBuffer> }) => void;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        () =>
+          new Promise((resolve) => {
+            resolveFetch = resolve;
+          })
+      )
+    );
+    const loading = bank.loadSample('late', '/late.ogg');
+    bank.dispose();
+    resolveFetch({ ok: true, arrayBuffer: async () => new ArrayBuffer(16) });
+    expect(await loading).toBe(false);
+    expect(bank.hasSample('late')).toBe(false);
+  });
 });
 
 describe('@gamepadly/sdk/mic shared input & level meter', () => {

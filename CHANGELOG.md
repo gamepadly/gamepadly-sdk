@@ -8,6 +8,30 @@ version (`0.x.0`) can change behavior, always with migration notes here; a patch
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-11
+
+### Fixed
+- `DualSenseControllerManager.emergencyReset()`, `disconnect()` and `stopGamepadRumble()` now transmit the
+  DualSense legacy rumble stop flag (`flag0 |= 0x03`, zero motor values), clear active rumble timers, and settle
+  superseded `pulseLegacyRumble()` promises instead of leaving them pending.
+- Concurrent WebHID attach calls for the same physical device (for example `reconnectAuthorized()` racing a
+  `connect` hotplug event) now coalesce into one session, and `disconnect()` without a `slotId` falls back to an
+  open WebHID session even when a Gamepad API controller is active.
+- `ThreeLayerAudioEngine` companion WebSocket auto-reconnect now completes all three backoff retries and settles
+  cleanly to `'disconnected'` instead of stalling after the first failed retry; partial setup failures in
+  `connectDualSenseCompanion()` and `connectDualSenseBrowserSink()` now tear down opened resources cleanly.
+- `hub.player(n).getCapabilities()` now returns `slotId: null` and `has4ChHaptics: false` / `hasControllerSpeaker: false`
+  when the seat is empty instead of leaking an internal placeholder ID, and non-primary players no longer leak
+  `playControllerSpeakerTone()`, `createContinuous()` or `playComboPreset()` onto P1's bound DualSense audio
+  output. `hub.dispose()` now resets actuators and lightbars across every connected controller.
+- `createActionTracker()`, `isControllerBinding()` and `lastPressed()` now recognize DualSense `mute` and
+  DualSense Edge `fnL` / `fnR` / `paddleL` / `paddleR` buttons, and suppressed held actions report `value: 0`.
+- `attachControllerLifecycle()` no longer starts a polling timer when `window` is undefined (SSR).
+- `createSampleBank()` now stops only DualSense-routed samples on `ds_teardown` (leaving active PC samples
+  playing) and ignores fetches that finish after `dispose()`.
+- `createGameHost()` preserves `UnifiedInputState.mapping` when neutralizing background-tab input, and
+  `createMockPlayerHandle()` sets `mapping` and `isDualSense` to match the mock controller tier.
+
 ## [0.9.0] - 2026-12-05
 
 ### Added

@@ -404,4 +404,118 @@ describe('DualSenseControllerManager multi-slot & resetTriggers', () => {
     expect(DEFAULT_DUALSENSE_SPEAKER_VOLUME).toBe(0x58);
     expect(DEFAULT_DUALSENSE_SPEAKER_PREAMP).toBe(5);
   });
+
+  it('halts DualSense legacy rumble with flag0 0x03 on emergencyReset, stopGamepadRumble, and overlapping pulses', async () => {
+    vi.useFakeTimers();
+    try {
+      const { device, sent } = createMockDualSenseDevice('usb');
+      vi.stubGlobal('navigator', {
+        hid: {
+          getDevices: vi.fn(async () => [device]),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        },
+      });
+
+      const mgr = new DualSenseControllerManager();
+      await mgr.reconnectAuthorized();
+      sent.length = 0;
+
+      // Overlapping pulse resolves the superseded promise instead of hanging
+      const first = mgr.pulseLegacyRumble(200, 180, 400);
+      await Promise.resolve();
+      const second = mgr.pulseLegacyRumble(120, 90, 400);
+      expect(await first).toBe(false);
+
+      // emergencyReset() cancels the timer, settles the pending promise, and sends flag0 |= 0x03 with 0,0 motors
+      sent.length = 0;
+      mgr.emergencyReset();
+      expect(await second).toBe(false);
+      const resetPkt = sent.at(-1)!;
+      expect(resetPkt.reportId).toBe(0x02);
+      expect(resetPkt.data[0] & 0x03).toBe(0x03);
+      expect(resetPkt.data[2]).toBe(0);
+      expect(resetPkt.data[3]).toBe(0);
+      expect(resetPkt.data[10]).toBe(0x05);
+      expect(resetPkt.data[44]).toBe(23);
+
+      // Advancing past original duration emits no stray timer reports
+      const afterResetCount = sent.length;
+      await vi.advanceTimersByTimeAsync(500);
+      expect(sent.length).toBe(afterResetCount);
+
+      // stopGamepadRumble() also stops active DualSense legacy rumble mid-pulse
+      const third = mgr.pulseLegacyRumble(180, 160, 400);
+      await Promise.resolve();
+      sent.length = 0;
+      mgr.stopGamepadRumble();
+      expect(await third).toBe(false);
+      await Promise.resolve();
+      expect(sent.some((p) => (p.data[0] & 0x03) === 0x03 && p.data[2] === 0 && p.data[3] === 0)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('coalesces concurrent attachDevice calls for the same physical WebHID device', async () => {
+    const { device } = createMockDualSenseDevice('usb');
+    let finishOpen!: () => void;
+    device.open = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finishOpen = () => {
+            device.opened = true;
+            resolve();
+          };
+        })
+    );
+
+    vi.stubGlobal('navigator', {
+      hid: {
+        getDevices: vi.fn(async () => [device]),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      },
+    });
+
+    const mgr = new DualSenseControllerManager();
+    const p1 = mgr.reconnectAuthorized();
+    const p2 = mgr.reconnectAuthorized();
+    await Promise.resolve();
+    finishOpen();
+    expect(await Promise.all([p1, p2])).toEqual([true, true]);
+
+    expect(mgr.hidDeviceCount).toBe(1);
+    expect(device.open).toHaveBeenCalledTimes(1);
+    expect(device.addEventListener).toHaveBeenCalledTimes(1);
+  });
+
+  it('disconnect() without slotId falls back to an open WebHID session when a Gamepad API slot is active', async () => {
+    const { device } = createMockDualSenseDevice('usb');
+    const xboxPad = {
+      index: 0,
+      id: 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)',
+      connected: true,
+      axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 18 }, () => ({ pressed: false, touched: false, value: 0 })),
+    };
+
+    vi.stubGlobal('navigator', {
+      hid: {
+        getDevices: vi.fn(async () => [device]),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      },
+      getGamepads: () => [xboxPad],
+    });
+
+    const mgr = new DualSenseControllerManager();
+    await mgr.reconnectAuthorized();
+    expect(mgr.setActiveSlot('gp-0')).toBe(true);
+    expect(mgr.hidDeviceCount).toBe(1);
+
+    await mgr.disconnect();
+    expect(mgr.hidDeviceCount).toBe(0);
+    expect(device.close).toHaveBeenCalledTimes(1);
+  });
 });

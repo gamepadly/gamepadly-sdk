@@ -202,10 +202,11 @@ function computeCapabilities(
   hid: DualSenseControllerManager,
   audio: HapticAudioSink | null,
   slotId: string | undefined,
-  allow4ChAudio: boolean
+  allow4ChAudio: boolean,
+  connected = true
 ): PlayerCapabilities {
-  const has4Ch = allow4ChAudio && Boolean(audio && audio.dsMode !== 'none' && audio.dsMaxChannelCount >= 4);
-  const hasSpk = allow4ChAudio && Boolean(audio && audio.dsMode !== 'none');
+  const has4Ch = connected && allow4ChAudio && Boolean(audio && audio.dsMode !== 'none' && audio.dsMaxChannelCount >= 4);
+  const hasSpk = connected && allow4ChAudio && Boolean(audio && audio.dsMode !== 'none');
   const input = hid.getInputState(slotId);
   const matrix = hid.getCapabilityMatrixForSlot(slotId, {
     has4ChAudio: has4Ch,
@@ -221,7 +222,7 @@ function computeCapabilities(
   else if (input.source === 'gamepad') tier = 'standard_gamepad';
 
   return {
-    slotId: slotId ?? hid.getActiveSlotId(),
+    slotId: connected ? (slotId ?? hid.getActiveSlotId()) : null,
     tier,
     identity: input.identity,
     matrix,
@@ -350,7 +351,7 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
       }
       if (typeof target === 'number') {
         const slotId = syncSeats()[target] ?? null;
-        if (!slotId) return { slotId: `__unassigned_${target}`, connected: false, isPrimary: target === 0 };
+        if (!slotId) return { slotId: `__unassigned_${target}`, connected: false, isPrimary: false };
         const activeId = hid.getActiveSlotId();
         return { slotId, connected: true, isPrimary: slotId === activeId || target === 0 };
       }
@@ -358,13 +359,16 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
       return { slotId: target, connected: true, isPrimary: target === activeId };
     };
 
+    const canTargetDualSenseAudio = (r: { slotId: string | undefined; connected: boolean; isPrimary: boolean }): boolean =>
+      r.connected && r.isPrimary;
+
     const getRouteCtx = () => {
       const r = resolveTarget();
       return {
         hid,
         audio,
         slotId: r.slotId,
-        allow4ChAudio: r.isPrimary,
+        allow4ChAudio: canTargetDualSenseAudio(r),
       };
     };
 
@@ -377,7 +381,7 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
 
       getCapabilities() {
         const r = resolveTarget();
-        return computeCapabilities(hid, audio, r.slotId, r.isPrimary);
+        return computeCapabilities(hid, audio, r.slotId, canTargetDualSenseAudio(r), r.connected);
       },
 
       input: {
@@ -462,6 +466,9 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
         },
         createContinuous: (preset) => {
           if (disposed || !audio) return NOOP_CONTINUOUS;
+          const r = resolveTarget();
+          if (!r.connected) return NOOP_CONTINUOUS;
+          if (audio.dsMode !== 'none' && !canTargetDualSenseAudio(r)) return NOOP_CONTINUOUS;
           const handle = audio.createContinuous(preset);
           continuousHandles.add(handle);
           return {
@@ -477,8 +484,13 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
         playComboPreset: (presetId, pan = 0) => {
           if (disposed) return;
           const r = resolveTarget();
-          audio?.playComboPreset(presetId, pan);
-          if (!audio || !r.isPrimary || audio.dsMode === 'none' || audio.dsMaxChannelCount < 4) {
+          if (!r.connected) return;
+          const ownsDsAudio = Boolean(audio && canTargetDualSenseAudio(r) && audio.dsMode !== 'none');
+          const has4Ch = Boolean(ownsDsAudio && audio && audio.dsMaxChannelCount >= 4);
+          if (audio && (ownsDsAudio || audio.dsMode === 'none')) {
+            audio.playComboPreset(presetId, pan);
+          }
+          if (!has4Ch) {
             const strong = presetId === 'shotgun' || presetId === 'thunder' ? 0.85 : 0.4;
             const dur = presetId === 'ratchet_tick' ? 30 : 120;
             routeHapticPulse(getRouteCtx(), {
@@ -503,7 +515,14 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
           if (!disposed) audio?.playPcNoiseBurst(noiseOpts);
         },
         playControllerSpeakerTone: (spec) => {
-          if (!disposed) audio?.playControllerSpeakerTone(spec);
+          if (disposed || !audio) return;
+          const r = resolveTarget();
+          if (!r.connected) return;
+          if (canTargetDualSenseAudio(r) || audio.dsMode === 'none') {
+            audio.playControllerSpeakerTone(spec);
+          } else {
+            audio.playPcTone({ ...spec, intensity: (spec.intensity ?? 0.5) * 0.45 });
+          }
         },
         loadSample: (id, source) => {
           const sink = samples ?? audio;
@@ -528,11 +547,11 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
 
           const r = resolveTarget();
           const route = opts.route ?? 'pc';
-          const ownsControllerAudio = Boolean(audio && r.isPrimary && audio.dsMode !== 'none');
+          const ownsControllerAudio = Boolean(audio && canTargetDualSenseAudio(r) && audio.dsMode !== 'none');
           const can4Ch = Boolean(ownsControllerAudio && audio && audio.dsMaxChannelCount >= 4);
 
           // Cross-brand fallback haptics when a game plays a VCM/Quad sample on Switch Pro / Xbox / standard pad
-          if ((route === 'vcm' || route === 'quad') && !can4Ch) {
+          if (r.connected && (route === 'vcm' || route === 'quad') && !can4Ch) {
             const fb = opts.fallbackHaptic;
             routeHapticPulse(getRouteCtx(), {
               pan: opts.pan ?? 0,
@@ -719,10 +738,8 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
       }
       sampleHandles.clear();
 
-      // Always silence ALL actuators (DualSense triggers + lightbar + Switch Pro HD Rumble + Gamepad rumble)
-      hid.stopGamepadRumble();
-      hid.resetTriggers().catch(() => {});
-      hid.setLightbar(23, 23, 23).catch(() => {});
+      // Always silence ALL actuators across every controller (triggers, lightbar, mute LED, HD Rumble & rumble)
+      hid.emergencyReset();
 
       if (ownsHid && options.attachKeyboardFallback) hid.detachKeyboardFallback();
     },
