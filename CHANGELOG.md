@@ -8,6 +8,19 @@ version (`0.x.0`) can change behavior, always with migration notes here; a patch
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-11
+
+### Fixed
+- `StickDriftTracker` now holds settled samples in an exit-guard window (`exitGuardMs`, default `550` ms)
+  before committing them to `peakOffset` / `peakJitter`, discarding ramp-up transition frames when a thumb
+  begins pushing out of the rest band for a 360° circularity sweep.
+- While returning from an active push (`mag >= restMaxMagnitude`), `StickDriftTracker` defers settle completion
+  whenever the stick is still gliding inward toward center, filtering slow thumb-guided releases without
+  hiding genuine off-center drift or continuous oscillation.
+- Resting jitter now measures peak-to-peak axis spread within a sliding window (`jitterWindowMs`, default
+  `1000` ms) instead of an unbounded rest session, and default jitter thresholds (`mildJitter: 0.035`,
+  `driftJitter: 0.06`) accommodate normal 8-bit DualSense `±1–2 LSB` center play without false positives.
+
 ## [0.9.2] - 2026-12-11
 
 ### Fixed

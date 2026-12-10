@@ -9,17 +9,23 @@ export interface DriftThresholds {
   mildOffset: number;
   /** Peak resting offset (0..1) at or above which the stick is `'drift'`. Default `0.08`. */
   driftOffset: number;
-  /** Peak-to-peak resting jitter at or above which the stick is `'mild'`. Default `0.015`. */
+  /**
+   * Peak-to-peak resting jitter (within `jitterWindowMs`) at or above which the stick is `'mild'`.
+   * Default `0.035` (±1.75%, cleanly above 8-bit DualSense ±2 LSB center play).
+   */
   mildJitter: number;
-  /** Peak-to-peak resting jitter at or above which the stick is `'drift'`. Default `0.03`. */
+  /**
+   * Peak-to-peak resting jitter (within `jitterWindowMs`) at or above which the stick is `'drift'`.
+   * Default `0.06` (±3.0%).
+   */
   driftJitter: number;
 }
 
 export const DEFAULT_DRIFT_THRESHOLDS: Readonly<DriftThresholds> = Object.freeze({
   mildOffset: 0.03,
   driftOffset: 0.08,
-  mildJitter: 0.015,
-  driftJitter: 0.03,
+  mildJitter: 0.035,
+  driftJitter: 0.06,
 });
 
 export interface StickDriftTrackerOptions {
@@ -27,6 +33,16 @@ export interface StickDriftTrackerOptions {
   restMaxMagnitude?: number;
   /** Time the stick must stay at rest before sampling (filters spring rebound). Default `350` ms. */
   settleMs?: number;
+  /**
+   * Hold-back window before settled samples commit to peak metrics (filters ramp-up frames as a
+   * thumb begins pushing the stick out of the rest band). Default `550` ms.
+   */
+  exitGuardMs?: number;
+  /**
+   * Sliding window duration used to measure peak-to-peak resting jitter so unrelated grip shifts
+   * separated by many seconds do not inflate jitter. Default `1000` ms.
+   */
+  jitterWindowMs?: number;
   /** Verdict thresholds (partial overrides merge with `DEFAULT_DRIFT_THRESHOLDS`). */
   thresholds?: Partial<DriftThresholds>;
 }
@@ -40,22 +56,33 @@ export interface ButtonBounceTrackerOptions {
 
 export type StickDriftVerdict = 'waiting' | 'normal' | 'mild' | 'drift';
 
+/** Minimum inward radial drop while returning from an active push that defers settle completion. */
+const SETTLE_PROGRESS_EPS = 0.015;
+
 export interface StickRestMetrics {
   settled: boolean;
   /** Peak resting radial offset (0..1) captured after the stick settles inside the rest band. */
   peakOffset: number;
-  /** Peak-to-peak axis jitter observed during a continuous settled rest window. */
+  /** Peak-to-peak axis jitter observed within the sliding resting jitter window. */
   peakJitter: number;
   verdict: StickDriftVerdict;
 }
 
+interface RestSample {
+  x: number;
+  y: number;
+  mag: number;
+  at: number;
+}
+
 interface StickRestState {
   inRestSince: number | null;
-  sessionActive: boolean;
-  sessionMinX: number;
-  sessionMaxX: number;
-  sessionMinY: number;
-  sessionMaxY: number;
+  returningFromActive: boolean;
+  settleMinMag: number;
+  pending: RestSample[];
+  pendingHead: number;
+  jitterWindow: RestSample[];
+  jitterWindowHead: number;
   settled: boolean;
   peakOffset: number;
   peakJitter: number;
@@ -64,11 +91,12 @@ interface StickRestState {
 function createRestState(): StickRestState {
   return {
     inRestSince: null,
-    sessionActive: false,
-    sessionMinX: 0,
-    sessionMaxX: 0,
-    sessionMinY: 0,
-    sessionMaxY: 0,
+    returningFromActive: false,
+    settleMinMag: 0,
+    pending: [],
+    pendingHead: 0,
+    jitterWindow: [],
+    jitterWindowHead: 0,
     settled: false,
     peakOffset: 0,
     peakJitter: 0,
@@ -89,54 +117,108 @@ export function classifyRestVerdict(
 
 /**
  * Tracks resting 0%-deadzone peak offset and axis jitter for both thumbsticks while filtering out
- * intentional thumb pushes and spring-rebound transients via a 350 ms settle window.
+ * intentional thumb pushes (entry spring rebound and exit ramp-up) via settle + exit-guard windows.
  */
 export class StickDriftTracker {
   private left: StickRestState = createRestState();
   private right: StickRestState = createRestState();
   private readonly restMaxMag: number;
   private readonly settleMs: number;
+  private readonly exitGuardMs: number;
+  private readonly jitterWindowMs: number;
   private readonly thresholds: DriftThresholds;
 
   constructor(options: StickDriftTrackerOptions = {}) {
     this.restMaxMag = options.restMaxMagnitude ?? 0.22;
-    this.settleMs = options.settleMs ?? 350;
+    this.settleMs = Math.max(0, options.settleMs ?? 350);
+    this.exitGuardMs = Math.max(0, options.exitGuardMs ?? 550);
+    this.jitterWindowMs = Math.max(0, options.jitterWindowMs ?? 1000);
     this.thresholds = { ...DEFAULT_DRIFT_THRESHOLDS, ...options.thresholds };
+  }
+
+  private commitSample(state: StickRestState, sample: RestSample): void {
+    state.returningFromActive = false;
+    state.settled = true;
+    if (sample.mag > state.peakOffset) state.peakOffset = sample.mag;
+
+    state.jitterWindow.push(sample);
+    while (
+      state.jitterWindowHead < state.jitterWindow.length &&
+      sample.at - state.jitterWindow[state.jitterWindowHead].at > this.jitterWindowMs
+    ) {
+      state.jitterWindowHead++;
+    }
+    if (state.jitterWindowHead >= 64) {
+      state.jitterWindow = state.jitterWindow.slice(state.jitterWindowHead);
+      state.jitterWindowHead = 0;
+    }
+
+    let minX = sample.x;
+    let maxX = sample.x;
+    let minY = sample.y;
+    let maxY = sample.y;
+    for (let i = state.jitterWindowHead; i < state.jitterWindow.length; i++) {
+      const s = state.jitterWindow[i];
+      if (s.x < minX) minX = s.x;
+      if (s.x > maxX) maxX = s.x;
+      if (s.y < minY) minY = s.y;
+      if (s.y > maxY) maxY = s.y;
+    }
+    const jitter = Math.max(maxX - minX, maxY - minY);
+    if (jitter > state.peakJitter) state.peakJitter = jitter;
   }
 
   private updateAxis(state: StickRestState, x: number, y: number, now: number): void {
     const mag = Math.hypot(x, y);
     if (mag >= this.restMaxMag) {
       state.inRestSince = null;
-      state.sessionActive = false;
+      state.returningFromActive = true;
+      state.settleMinMag = mag;
+      state.pending.length = 0;
+      state.pendingHead = 0;
+      state.jitterWindow.length = 0;
+      state.jitterWindowHead = 0;
       return;
     }
 
     if (state.inRestSince === null) {
       state.inRestSince = now;
-      state.sessionActive = false;
+      state.settleMinMag = mag;
+      state.pending.length = 0;
+      state.pendingHead = 0;
+      state.jitterWindow.length = 0;
+      state.jitterWindowHead = 0;
+      return;
+    }
+
+    // While returning from an active push, keep deferring settle start whenever the stick is
+    // still gliding inward toward center (handles gentle thumb-guided releases > settleMs).
+    if (state.returningFromActive && mag < state.settleMinMag - SETTLE_PROGRESS_EPS) {
+      state.settleMinMag = mag;
+      state.inRestSince = now;
+      state.pending.length = 0;
+      state.pendingHead = 0;
       return;
     }
 
     if (now - state.inRestSince < this.settleMs) return;
 
-    if (!state.sessionActive) {
-      state.sessionActive = true;
-      state.sessionMinX = x;
-      state.sessionMaxX = x;
-      state.sessionMinY = y;
-      state.sessionMaxY = y;
-    } else {
-      if (x < state.sessionMinX) state.sessionMinX = x;
-      if (x > state.sessionMaxX) state.sessionMaxX = x;
-      if (y < state.sessionMinY) state.sessionMinY = y;
-      if (y > state.sessionMaxY) state.sessionMaxY = y;
+    state.pending.push({ x, y, mag, at: now });
+
+    while (
+      state.pendingHead < state.pending.length &&
+      now - state.pending[state.pendingHead].at >= this.exitGuardMs
+    ) {
+      this.commitSample(state, state.pending[state.pendingHead++]);
     }
 
-    state.settled = true;
-    if (mag > state.peakOffset) state.peakOffset = mag;
-    const jitter = Math.max(state.sessionMaxX - state.sessionMinX, state.sessionMaxY - state.sessionMinY);
-    if (jitter > state.peakJitter) state.peakJitter = jitter;
+    if (state.pendingHead === state.pending.length) {
+      state.pending.length = 0;
+      state.pendingHead = 0;
+    } else if (state.pendingHead >= 64) {
+      state.pending = state.pending.slice(state.pendingHead);
+      state.pendingHead = 0;
+    }
   }
 
   public update(lx: number, ly: number, rx: number, ry: number, now: number): void {

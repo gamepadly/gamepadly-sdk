@@ -35,8 +35,12 @@ describe('StickDriftTracker', () => {
     tracker.update(0.012, -0.008, 0.01, -0.01, 150);
     expect(tracker.getSnapshot().left.settled).toBe(false);
 
-    // Settled at rest after 350ms -> captures true healthy resting offset without rebound spike (0.18)
-    tracker.update(0.012, -0.008, 0.045, 0.0, 420);
+    // Past settleMs (350ms), samples enter the exit-guard queue but do not commit yet
+    tracker.update(0.012, -0.008, 0.045, 0.0, 520);
+    expect(tracker.getSnapshot().left.settled).toBe(false);
+
+    // Past settleMs (350ms) + exitGuardMs (550ms) -> captures true resting offset without rebound spike (0.18)
+    tracker.update(0.012, -0.008, 0.045, 0.0, 1100);
     const healthy = tracker.getSnapshot();
     expect(healthy.left.settled).toBe(true);
     expect(healthy.left.peakOffset).toBeLessThan(0.03);
@@ -44,15 +48,138 @@ describe('StickDriftTracker', () => {
     expect(healthy.right.settled).toBe(true);
     expect(healthy.right.verdict).toBe('mild');
 
-    // Potentiometer jitter spike on right stick -> escalates verdict to drift
-    tracker.update(0.012, -0.008, 0.09, 0.0, 500);
+    // Potentiometer jitter spike on right stick (stays inside rest band) -> escalates verdict to drift
+    tracker.update(0.012, -0.008, 0.11, 0.0, 1150);
+    tracker.update(0.012, -0.008, 0.045, 0.0, 1750);
     const drifting = tracker.getSnapshot();
     expect(drifting.right.peakOffset).toBeGreaterThanOrEqual(0.08);
-    expect(drifting.right.peakJitter).toBeGreaterThanOrEqual(0.03);
+    expect(drifting.right.peakJitter).toBeGreaterThanOrEqual(0.06);
     expect(drifting.right.verdict).toBe('drift');
 
     tracker.reset();
     expect(tracker.getSnapshot().left.settled).toBe(false);
     expect(tracker.getSnapshot().right.verdict).toBe('waiting');
+  });
+
+  it('discards slow push ramp-ups and gentle thumb-guided releases during a 360° circularity sweep', () => {
+    const tracker = new StickDriftTracker();
+
+    // Realistic healthy resting coordinates (e.g. DualSense ~2.8% left, ~1.1% right)
+    tracker.update(-0.0234, 0.0157, 0.0079, -0.0078, 0);
+    tracker.update(-0.0234, 0.0157, 0.0079, -0.0078, 360);
+    tracker.update(-0.0234, 0.0157, 0.0079, -0.0078, 950);
+
+    const beforeSweep = tracker.getSnapshot();
+    expect(beforeSweep.left.verdict).toBe('normal');
+    expect(beforeSweep.right.verdict).toBe('normal');
+
+    // Slow thumb ramp-up over 460ms through 0.035..0.211 before crossing restMaxMagnitude (0.22)
+    tracker.update(0.035, 0.0, 0.05, 0.0, 1000);
+    tracker.update(0.09, 0.01, 0.11, 0.02, 1150);
+    tracker.update(0.16, 0.02, 0.18, 0.03, 1300);
+    tracker.update(0.211, 0.0, 0.206, 0.0, 1460);
+    // Crosses >= 0.22 and completes a 360° rim sweep
+    tracker.update(0.32, 0.0, 0.35, 0.0, 1500);
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      tracker.update(Math.cos(a), Math.sin(a), Math.cos(a), Math.sin(a), 1560 + i * 30);
+    }
+
+    // Ramp-up frames must never pollute peakOffset or peakJitter
+    const duringSweep = tracker.getSnapshot();
+    expect(duringSweep.left.verdict).toBe('normal');
+    expect(duringSweep.left.peakOffset).toBeLessThan(0.03);
+    expect(duringSweep.left.peakJitter).toBe(0);
+    expect(duringSweep.right.verdict).toBe('normal');
+    expect(duringSweep.right.peakOffset).toBeLessThan(0.03);
+    expect(duringSweep.right.peakJitter).toBe(0);
+
+    // Gentle thumb-guided release taking 600ms to walk down from 0.21 -> 0.055 -> 0.015
+    tracker.update(0.21, 0.0, 0.19, 0.01, 2100);
+    tracker.update(0.15, 0.0, 0.13, 0.01, 2250);
+    tracker.update(0.1, 0.0, 0.08, 0.0, 2400);
+    tracker.update(0.055, 0.0, 0.04, 0.0, 2550);
+    tracker.update(0.0079, -0.0156, 0.0079, -0.0078, 2700);
+    tracker.update(0.0079, -0.0156, 0.0079, -0.0078, 3100);
+    tracker.update(0.0079, -0.0156, 0.0079, -0.0078, 3700);
+
+    const afterSweep = tracker.getSnapshot();
+    expect(afterSweep.left.verdict).toBe('normal');
+    expect(afterSweep.left.peakOffset).toBeLessThan(0.03);
+    expect(afterSweep.left.peakJitter).toBe(0);
+    expect(afterSweep.right.verdict).toBe('normal');
+    expect(afterSweep.right.peakOffset).toBeLessThan(0.03);
+    expect(afterSweep.right.peakJitter).toBe(0);
+  });
+
+  it('tolerates normal 8-bit DualSense ±2 LSB center play and isolates grip shifts separated by > jitterWindowMs', () => {
+    const tracker = new StickDriftTracker();
+
+    // Right stick shifts between -2 LSB (-0.0156) and +2 LSB (+0.0157): peakOffset = 2.2%, span = 3.14%
+    tracker.update(-0.0156, 0.0157, -0.0156, 0.0157, 0);
+    tracker.update(-0.0156, 0.0157, -0.0156, 0.0157, 360);
+    tracker.update(0.0157, -0.0156, 0.0157, -0.0156, 950);
+    tracker.update(0.0157, -0.0156, 0.0157, -0.0156, 1550);
+
+    const playSnap = tracker.getSnapshot();
+    expect(playSnap.right.peakOffset).toBeLessThan(0.03);
+    expect(playSnap.right.verdict).toBe('normal');
+
+    // Left stick: slow shift 2 seconds later across calm positions should not combine into sliding-window jitter
+    const sliding = new StickDriftTracker();
+    sliding.update(-0.02, 0.0, 0.0, 0.0, 0);
+    sliding.update(-0.02, 0.0, 0.0, 0.0, 360);
+    sliding.update(-0.02, 0.0, 0.0, 0.0, 950);
+    // 2 seconds later (outside 1000ms jitterWindowMs), rests calmly at +0.025
+    sliding.update(0.025, 0.0, 0.0, 0.0, 3000);
+    sliding.update(0.025, 0.0, 0.0, 0.0, 3600);
+    expect(sliding.getSnapshot().left.peakJitter).toBe(0);
+    expect(sliding.getSnapshot().left.verdict).toBe('normal');
+  });
+
+  it('still catches post-sweep stuck offset, post-release oscillation, and intermittent in-band wiper spikes', () => {
+    const tracker = new StickDriftTracker();
+
+    // Healthy before sweep
+    tracker.update(0.0, 0.0, 0.0, 0.0, 0);
+    tracker.update(0.0, 0.0, 0.0, 0.0, 360);
+    tracker.update(0.0, 0.0, 0.0, 0.0, 950);
+    expect(tracker.getSnapshot().left.verdict).toBe('normal');
+    expect(tracker.getSnapshot().right.verdict).toBe('normal');
+
+    // Left stick sweeps out and gets stuck off-center at 0.095 after release; right stick stays centered then glitches to 0.12
+    tracker.update(0.9, 0.0, 0.0, 0.0, 1000);
+    tracker.update(0.095, 0.0, 0.12, 0.0, 1100);
+    tracker.update(0.095, 0.0, 0.0, 0.0, 1150);
+    tracker.update(0.095, 0.0, 0.0, 0.0, 1500);
+    tracker.update(0.095, 0.0, 0.0, 0.0, 2100);
+
+    const snap = tracker.getSnapshot();
+    expect(snap.left.verdict).toBe('drift');
+    expect(snap.left.peakOffset).toBeCloseTo(0.095, 4);
+    expect(snap.right.verdict).toBe('drift');
+    expect(snap.right.peakOffset).toBeCloseTo(0.12, 4);
+    expect(snap.right.peakJitter).toBeCloseTo(0.12, 4);
+
+    // Rapid post-release oscillation (0.01 <-> 0.075) must not starve settle detection
+    const osc = new StickDriftTracker();
+    osc.update(0.95, 0.0, 0.0, 0.0, 0);
+    for (let t = 50; t <= 1600; t += 50) {
+      const x = (t / 50) % 2 === 0 ? 0.075 : 0.005;
+      osc.update(x, 0.0, 0.0, 0.0, t);
+    }
+    const oscSnap = osc.getSnapshot();
+    expect(oscSnap.left.settled).toBe(true);
+    expect(oscSnap.left.peakJitter).toBeGreaterThanOrEqual(0.06);
+    expect(oscSnap.left.verdict).toBe('drift');
+  });
+
+  it('supports exitGuardMs: 0 for callers that want immediate commits after settleMs', () => {
+    const tracker = new StickDriftTracker({ exitGuardMs: 0 });
+    tracker.update(0.01, 0.0, 0.0, 0.0, 0);
+    tracker.update(0.01, 0.0, 0.0, 0.0, 360);
+    const snap = tracker.getSnapshot();
+    expect(snap.left.settled).toBe(true);
+    expect(snap.left.verdict).toBe('normal');
   });
 });
