@@ -380,6 +380,29 @@ describe('DualSenseControllerManager multi-slot & resetTriggers', () => {
 
     expect(mgr.firmwareInfo?.fwVersionHex).toBe('v3.48');
     expect(mgr.getInputState().identity.firmwareInfo?.fwVersionHex).toBe('v3.48');
+
+    // Verify Switch Pro 0x30 6-axis IMU maps (+X forward, +Y left, +Z up) into canonical
+    // DualSense/SDL3 frame (+X right, +Y up, +Z toward player): (-Pro1.Y, +Pro1.Z, -Pro1.X).
+    // Simulate tilting right (+Pro1.Ay, +Pro1.Gx) + pitching nose up (-Pro1.Ax, -Pro1.Gy) + yaw CCW (+Pro1.Gz)
+    const report30 = new Uint8Array(48);
+    const dv = new DataView(report30.buffer);
+    for (let s = 0; s < 3; s++) {
+      const base = 12 + s * 12;
+      dv.setInt16(base + 0, -2048, true); // Pro1 Ax = -0.5g (nose up -> canonical +az = +0.5)
+      dv.setInt16(base + 2, 2048, true);  // Pro1 Ay = +0.5g (tilted right -> canonical -ax = -0.5)
+      dv.setInt16(base + 4, 4096, true);  // Pro1 Az = +1.0g (up -> canonical +ay = +1.0)
+      dv.setInt16(base + 6, 4096, true);  // Pro1 Gx = +0.5 (tilt right -> canonical -gz = -0.5)
+      dv.setInt16(base + 8, -4096, true); // Pro1 Gy = -0.5 (nose up -> canonical +gx = +0.5)
+      dv.setInt16(base + 10, 2048, true); // Pro1 Gz = +0.25 (yaw CCW -> canonical +gy = +0.25)
+    }
+    inputCb!({ reportId: 0x30, data: dv });
+    const imuState = mgr.getInputState();
+    expect(imuState.accel.x).toBeCloseTo(-0.5, 4);
+    expect(imuState.accel.y).toBeCloseTo(1.0, 4);
+    expect(imuState.accel.z).toBeCloseTo(0.5, 4);
+    expect(imuState.gyro.x).toBeCloseTo(0.5, 4);
+    expect(imuState.gyro.y).toBeCloseTo(0.25, 4);
+    expect(imuState.gyro.z).toBeCloseTo(-0.5, 4);
   });
 
   it('uses balanced DualSense speaker volume & preamp defaults on setAudioConfig()', async () => {

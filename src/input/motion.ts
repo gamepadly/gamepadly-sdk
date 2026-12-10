@@ -182,9 +182,10 @@ export function createMotionTracker(options: MotionTrackerOptions = {}): MotionT
         gravZ = az;
       } else {
         // Complementary filter: short-term gyro integration + long-term gravity drift anchor
+        // Canonical SDL3/DualSense frame has +Z toward player, so CW roll (tilt right) is -gyro.z.
         const alpha = accelMag > 0.45 && accelMag < 1.65 ? gyroWeight : 0.99;
         rawPitch = alpha * (rawPitch + gx * gyroScale * dt) + (1 - alpha) * accelPitch;
-        rawRoll = alpha * (rawRoll + gz * gyroScale * dt) + (1 - alpha) * accelRoll;
+        rawRoll = alpha * (rawRoll - gz * gyroScale * dt) + (1 - alpha) * accelRoll;
         // Deadzone tiny yaw gyro bias so resting yaw stays steady
         const yawRate = Math.abs(gy) > 0.012 ? gy : 0;
         rawYaw += yawRate * gyroScale * dt;

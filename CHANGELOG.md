@@ -8,6 +8,16 @@ version (`0.x.0`) can change behavior, always with migration notes here; a patch
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-11
+
+### Fixed
+- Switch Pro (`0x057E:0x2009`) WebHID `0x30` 6-axis IMU decoding now applies the proper right-handed basis
+  transform `(-Pro1.Y, +Pro1.Z, -Pro1.X)` to both accelerometer and gyroscope readings so tilt left/right,
+  pitch and roll match the DualSense / SDL3 canonical frame (`+X right, +Y up, +Z toward player`) instead
+  of mirroring left/right on Switch Pro and bridged Switch 2 Pro controllers.
+- `createMotionTracker()` complementary filter now subtracts canonical `gyro.z` (`rawRoll - gz * gyroScale * dt`)
+  so clockwise right-tilt gyro integration agrees with gravity `accelRoll`.
+
 ## [0.9.1] - 2026-12-11
 
 ### Fixed

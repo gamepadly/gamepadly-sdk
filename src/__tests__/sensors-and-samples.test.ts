@@ -112,9 +112,9 @@ describe('createMotionTracker (6-axis pose, recenter, shake & flick)', () => {
     expect(rest.pitch).toBeCloseTo(0, 3);
     expect(rest.roll).toBeCloseTo(0, 3);
 
-    // Tilt controller right (-accel.x -> positive roll) + apply positive yaw rate
+    // Tilt controller right (-accel.x & CW -gyro.z -> positive roll) + apply positive yaw rate
     inp.accel = { x: -0.707, y: 0.707, z: 0 };
-    inp.gyro = { x: 0, y: 0.4, z: 0.25 };
+    inp.gyro = { x: 0, y: 0.4, z: -0.25 };
     for (let i = 1; i <= 40; i++) {
       motion.update(inp, 1 / 60, 100 + i * 16.6);
     }

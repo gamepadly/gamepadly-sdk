@@ -1555,13 +1555,15 @@ export class DualSenseControllerManager {
       const avgGz = sumGz / 3;
 
       const clamp1 = (v: number) => Math.max(-1, Math.min(1, v));
-      // Normalized to Gamepadly's canonical frame (matches DualSense tilt & Gyro Marble Box directly)
-      input.accel.x = clamp1(avgAy / 4096);
+      // Normalized to Gamepadly's canonical frame (+X right, +Y up, +Z toward player, matching DualSense & SDL3).
+      // Native Switch Pro 1 (057E:2009) hardware IMU is (+X forward, +Y left, +Z up), so both accel and gyro
+      // share the exact proper right-handed basis change: (-Pro1.Y, +Pro1.Z, -Pro1.X), det = +1.
+      input.accel.x = clamp1(-avgAy / 4096);
       input.accel.y = clamp1(avgAz / 4096);
       input.accel.z = clamp1(-avgAx / 4096);
-      input.gyro.x = clamp1(avgGy / 8192);
+      input.gyro.x = clamp1(-avgGy / 8192);
       input.gyro.y = clamp1(avgGz / 8192);
-      input.gyro.z = clamp1(avgGx / 8192);
+      input.gyro.z = clamp1(-avgGx / 8192);
     }
   }
 
