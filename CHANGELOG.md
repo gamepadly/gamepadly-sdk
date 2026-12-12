@@ -8,6 +8,14 @@ version (`0.x.0`) can change behavior, always with migration notes here; a patch
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-12
+
+### Added
+- `GameInstance` now supports an optional `reset?(): void` soft-reset hook so hosts can restart a game session in place without tearing down its Canvas or WebGL context.
+
+### Fixed
+- `createLocalBestScoreStorage()` now caches the best score in memory after the first read (eliminating synchronous `localStorage.getItem()` calls in 60fps render loops) and rejects non-finite (`NaN`, `±Infinity`) or negative values on both read and write.
+
 ## [0.9.3] - 2026-12-11
 
 ### Fixed

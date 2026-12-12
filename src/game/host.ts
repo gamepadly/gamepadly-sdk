@@ -92,23 +92,37 @@ function neutralizeInput(st: UnifiedInputState): UnifiedInputState {
   return neutral;
 }
 
-/** `localStorage`-backed best score that silently degrades when storage is unavailable. */
+/** `localStorage`-backed best score with an in-memory cache (zero hot-loop storage I/O). */
 export function createLocalBestScoreStorage(key: string): GameStorage {
+  let cachedBest: number | null = null;
+
+  const readBest = (): number => {
+    if (cachedBest !== null) return cachedBest;
+    if (typeof localStorage === 'undefined') {
+      cachedBest = 0;
+      return 0;
+    }
+    try {
+      const raw = localStorage.getItem(key);
+      const parsed = raw ? Number(raw) : 0;
+      cachedBest = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+    } catch {
+      cachedBest = 0;
+    }
+    return cachedBest;
+  };
+
   return {
-    getBestScore: () => {
-      if (typeof localStorage === 'undefined') return 0;
-      try {
-        const raw = localStorage.getItem(key);
-        return raw ? Number(raw) || 0 : 0;
-      } catch {
-        return 0;
-      }
-    },
+    getBestScore: readBest,
     saveBestScore: (score: number) => {
+      if (!Number.isFinite(score)) return;
+      const rounded = Math.round(score);
+      const prev = readBest();
+      if (rounded <= prev) return;
+      cachedBest = rounded;
       if (typeof localStorage === 'undefined') return;
       try {
-        const prev = Number(localStorage.getItem(key) || 0);
-        if (score > prev) localStorage.setItem(key, String(Math.round(score)));
+        localStorage.setItem(key, String(rounded));
       } catch {
         // ignore storage errors (private mode, quota, blocked site data)
       }

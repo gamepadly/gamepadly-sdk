@@ -140,6 +140,64 @@ describe('@gamepadly/sdk/game', () => {
     withCustom.dispose();
   });
 
+  it('caches localStorage best score in memory so repeated reads do not hit storage I/O', () => {
+    const store = new Map<string, string>([['gamepadly:best:cached', '42']]);
+    const getItem = vi.fn((k: string) => store.get(k) ?? null);
+    const setItem = vi.fn((k: string, v: string) => {
+      store.set(k, v);
+    });
+    vi.stubGlobal('localStorage', {
+      getItem,
+      setItem,
+      removeItem: (k: string) => store.delete(k),
+    });
+
+    const host = createGameHost({
+      gameId: 'cached',
+      locale: 'en',
+      hub: { autoHotplug: false, autoEmergencyReset: false, capabilityPollMs: 0 },
+    });
+
+    expect(host.sdk.storage.getBestScore()).toBe(42);
+    expect(host.sdk.storage.getBestScore()).toBe(42);
+    expect(host.sdk.storage.getBestScore()).toBe(42);
+    expect(getItem).toHaveBeenCalledTimes(1);
+
+    // Non-improving score does not write to storage
+    host.sdk.storage.saveBestScore(30);
+    expect(setItem).not.toHaveBeenCalled();
+
+    // New record updates both cache and localStorage without extra getItem calls
+    host.sdk.storage.saveBestScore(88.6);
+    expect(setItem).toHaveBeenCalledWith('gamepadly:best:cached', '89');
+    expect(host.sdk.storage.getBestScore()).toBe(89);
+    expect(getItem).toHaveBeenCalledTimes(1);
+
+    // Non-finite or negative values must never poison cache or localStorage
+    setItem.mockClear();
+    host.sdk.storage.saveBestScore(Number.NaN);
+    host.sdk.storage.saveBestScore(Number.POSITIVE_INFINITY);
+    host.sdk.storage.saveBestScore(Number.NEGATIVE_INFINITY);
+    host.sdk.storage.saveBestScore(-100);
+    expect(setItem).not.toHaveBeenCalled();
+    expect(host.sdk.storage.getBestScore()).toBe(89);
+
+    host.dispose();
+
+    // Corrupted pre-existing storage values sanitize cleanly to 0 instead of poisoning future saves
+    store.set('gamepadly:best:corrupted', 'Infinity');
+    const hostCorrupt = createGameHost({
+      gameId: 'corrupted',
+      locale: 'en',
+      hub: { autoHotplug: false, autoEmergencyReset: false, capabilityPollMs: 0 },
+    });
+    expect(hostCorrupt.sdk.storage.getBestScore()).toBe(0);
+    hostCorrupt.sdk.storage.saveBestScore(15);
+    expect(hostCorrupt.sdk.storage.getBestScore()).toBe(15);
+    expect(store.get('gamepadly:best:corrupted')).toBe('15');
+    hostCorrupt.dispose();
+  });
+
   it('createGameHost isolates P2 seated audio samples from P1 DualSense and routes fallback haptics to P2', async () => {
     const p1Effect = vi.fn(async () => 'complete');
     const p2Effect = vi.fn(async () => 'complete');

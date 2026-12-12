@@ -82,6 +82,8 @@ export interface GameSDK<TLocale extends string = string> {
 export interface GameInstance {
   /** Stop loops, remove listeners and release everything the game created. */
   unmount(): void;
+  /** Optional soft-reset hook: restarts the round/session in place without recreating the canvas/WebGL context. */
+  reset?(): void;
   onResize?(width: number, height: number): void;
 }
 
