@@ -329,14 +329,14 @@ export function applyDeadzone(value: number, threshold = 0.06): number {
   return Math.sign(value) * Math.max(0, Math.min(1, scaled));
 }
 
-/** Parses the USB vendor id from Chrome (`Vendor: 054c Product: 0ce6`) or Firefox (`054c-0ce6-Name`) ids. */
+/** Parses the USB vendor id from Chrome (`Vendor: 054c Product: 0ce6`) or Firefox (`54c-ce6-Name` / `054c-0ce6-Name`) ids. */
 function parseGamepadVendorId(lower: string): string | undefined {
-  return (lower.match(/vendor:\s*([0-9a-f]{4})/) ?? lower.match(/^([0-9a-f]{1,4})-[0-9a-f]{1,4}-/))?.[1]?.padStart(4, '0');
+  return (lower.match(/vendor:\s*([0-9a-f]{1,4})(?![0-9a-f])/) ?? lower.match(/^([0-9a-f]{1,4})-[0-9a-f]{1,4}-/))?.[1]?.padStart(4, '0');
 }
 
-/** Parses the USB product id from Chrome (`Vendor: 054c Product: 0ce6`) or Firefox (`054c-0ce6-Name`) ids. */
+/** Parses the USB product id from Chrome (`Vendor: 054c Product: 0ce6`) or Firefox (`54c-ce6-Name` / `054c-0ce6-Name`) ids. */
 function parseGamepadProductId(lower: string): string | undefined {
-  return (lower.match(/product:\s*([0-9a-f]{4})/) ?? lower.match(/^[0-9a-f]{1,4}-([0-9a-f]{1,4})-/))?.[1]?.padStart(4, '0');
+  return (lower.match(/product:\s*([0-9a-f]{1,4})(?![0-9a-f])/) ?? lower.match(/^[0-9a-f]{1,4}-([0-9a-f]{1,4})-/))?.[1]?.padStart(4, '0');
 }
 
 type KnownBrand = 'sony' | 'xbox' | 'nintendo';
@@ -353,7 +353,7 @@ function detectGamepadBrand(lower: string): KnownBrand | undefined {
   if (vendor === '057e') return 'nintendo';
   if (vendor) return undefined; // another vendor: generic controller (third-party pads often reuse names)
 
-  if (/xbox|xinput|microsoft/.test(lower)) return 'xbox';
+  if (/x-?box|xinput|microsoft/.test(lower)) return 'xbox';
   if (/dualsense|dualshock|wireless controller/.test(lower)) return 'sony';
   if (/nintendo|pro controller|joy-con|switch/.test(lower)) return 'nintendo';
   return undefined;
@@ -365,37 +365,38 @@ export function identifyGamepadFromId(rawId: string): Omit<ControllerIdentity, '
   const parsedPidHex = parseGamepadProductId(lower);
   const parsedVid = parsedVidHex ? Number.parseInt(parsedVidHex, 16) : undefined;
   const parsedPid = parsedPidHex ? Number.parseInt(parsedPidHex, 16) : undefined;
+  const pidMatches = (...hexIds: string[]) => Boolean(parsedPidHex && hexIds.includes(parsedPidHex));
   const brand = detectGamepadBrand(lower);
   if (brand === 'sony') {
-    if (/0df2|edge/.test(lower)) {
+    if (pidMatches('0df2') || /0df2|edge/.test(lower)) {
       return { brand: 'sony', model: 'dualsense_edge', displayName: 'DualSense Edge', rawId, vendorId: 0x054c, productId: parsedPid ?? 0x0df2 };
     }
-    if (/0ce6|dualsense/.test(lower)) {
+    if (pidMatches('0ce6') || /0ce6|dualsense/.test(lower)) {
       return { brand: 'sony', model: 'dualsense', displayName: 'PlayStation DualSense', rawId, vendorId: 0x054c, productId: parsedPid ?? 0x0ce6 };
     }
-    if (/05c4|09cc|0ba0|dualshock/.test(lower)) {
+    if (pidMatches('05c4', '09cc', '0ba0') || /05c4|09cc|0ba0|dualshock/.test(lower)) {
       return { brand: 'sony', model: 'dualshock4', displayName: 'DualShock 4', rawId, vendorId: 0x054c, productId: parsedPid };
     }
     // Unknown Sony PID or ambiguous "Wireless Controller" without VID/PID: do not assume DualSense
     return { brand: 'sony', model: 'generic', displayName: 'PlayStation Controller', rawId, vendorId: 0x054c, productId: parsedPid };
   }
   if (brand === 'xbox') {
-    if (/0b12|0b13|0b20|0b21|0b22|series/.test(lower)) {
+    if (pidMatches('0b12', '0b13', '0b00', '0b05', '0b20', '0b21', '0b22') || /0b12|0b13|0b20|0b21|0b22|series/.test(lower)) {
       return { brand: 'xbox', model: 'xbox_series', displayName: 'Xbox Wireless Controller', rawId, vendorId: 0x045e, productId: parsedPid };
     }
-    if (/02d1|02dd|02e3|02ea|02fd|xbox one/.test(lower)) {
+    if (pidMatches('02d1', '02dd', '02e3', '02ea', '02fd', '02e0') || /02d1|02dd|02e3|02ea|02fd|x-?box one/.test(lower)) {
       return { brand: 'xbox', model: 'xbox_one', displayName: 'Xbox One Controller', rawId, vendorId: 0x045e, productId: parsedPid };
     }
-    if (/028e|360/.test(lower)) {
+    if (pidMatches('028e', '028f', '0291', '0719') || /028e|360/.test(lower)) {
       return { brand: 'xbox', model: 'xbox_360', displayName: 'Xbox 360 Controller', rawId, vendorId: 0x045e, productId: parsedPid };
     }
     return { brand: 'xbox', model: 'xbox_series', displayName: 'Xbox Controller', rawId, vendorId: 0x045e, productId: parsedPid };
   }
   if (brand === 'nintendo') {
-    if (/2069|pro 2|switch 2/.test(lower)) {
+    if (pidMatches('2069') || /2069|pro 2|switch 2/.test(lower)) {
       return { brand: 'nintendo', model: 'switch2_pro', displayName: 'Nintendo Switch 2 Pro Controller', rawId, vendorId: 0x057e, productId: parsedPid ?? 0x2069 };
     }
-    if (/joy-con|2006|2007/.test(lower)) {
+    if (pidMatches('2006', '2007') || /joy-con|2006|2007/.test(lower)) {
       return { brand: 'nintendo', model: 'joycon', displayName: 'Nintendo Joy-Con', rawId, vendorId: 0x057e, productId: parsedPid };
     }
     return { brand: 'nintendo', model: 'switch_pro', displayName: 'Nintendo Switch Pro Controller', rawId, vendorId: 0x057e, productId: parsedPid ?? 0x2009 };

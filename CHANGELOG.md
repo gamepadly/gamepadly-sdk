@@ -8,6 +8,11 @@ version (`0.x.0`) can change behavior, always with migration notes here; a patch
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-13
+
+### Fixed
+- Fixed `identifyGamepadFromId()` to match zero-padded `parsedPidHex` (e.g. Firefox macOS/Linux unpadded `54c-ce6-*`, `54c-df2-*`, `54c-9cc-*`, `45e-2ea-*`), handle 1-4 digit `Vendor:` / `Product:` tokens, and recognize Linux `X-Box` hyphenated names.
+
 ## [0.11.0] - 2026-12-13
 
 ### Added

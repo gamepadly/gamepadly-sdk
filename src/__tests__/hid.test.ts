@@ -121,6 +121,16 @@ describe('identifyGamepadFromId', () => {
     ['Xbox Wireless Controller (STANDARD GAMEPAD)', 'xbox', 'xbox_series'],
     ['045e-0b13-Xbox Wireless Controller', 'xbox', 'xbox_series'],
     ['054c-0ce6-DualSense Wireless Controller', 'sony', 'dualsense'],
+    ['54c-ce6-Wireless Controller', 'sony', 'dualsense'],
+    ['54c-df2-Wireless Controller', 'sony', 'dualsense_edge'],
+    ['54c-9cc-Wireless Controller', 'sony', 'dualshock4'],
+    ['54c-5c4-Wireless Controller', 'sony', 'dualshock4'],
+    ['45e-2ea-Microsoft X-Box One S pad', 'xbox', 'xbox_one'],
+    ['45e-b13-Xbox Wireless Controller', 'xbox', 'xbox_series'],
+    ['45e-b05-Xbox Elite Wireless Controller', 'xbox', 'xbox_series'],
+    ['45e-28e-Controller', 'xbox', 'xbox_360'],
+    ['Microsoft X-Box One pad', 'xbox', 'xbox_one'],
+    ['57e-2009-Pro Controller', 'nintendo', 'switch_pro'],
     ['Xbox 360 Controller (XInput STANDARD GAMEPAD)', 'xbox', 'xbox_360'],
     ['Pro Controller (STANDARD GAMEPAD Vendor: 2dc8 Product: 6006)', 'generic', 'generic'],
     ['Pro Controller (STANDARD GAMEPAD Vendor: 057e Product: 2009)', 'nintendo', 'switch_pro'],
@@ -319,6 +329,11 @@ describe('DualSenseControllerManager multi-slot & resetTriggers', () => {
     const genericPad = identifyGamepadFromId('8BitDo Ultimate (Vendor: 2dc8 Product: 3106)');
     expect(genericPad.vendorId).toBe(0x2dc8);
     expect(genericPad.productId).toBe(0x3106);
+
+    const firefoxDualSense = identifyGamepadFromId('54c-ce6-Wireless Controller');
+    expect(firefoxDualSense.vendorId).toBe(0x054c);
+    expect(firefoxDualSense.productId).toBe(0x0ce6);
+    expect(firefoxDualSense.model).toBe('dualsense');
   });
 
   it('requests and parses Switch Pro firmware version from read-only subcommand 0x02', async () => {
