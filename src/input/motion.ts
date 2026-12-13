@@ -1,4 +1,6 @@
-import type { UnifiedInputState } from '../hid/index.js';
+import { GYRO_NORM_DEG_PER_SEC, type UnifiedInputState } from '../hid/index.js';
+
+const DEFAULT_GYRO_SCALE_RAD_PER_SEC = (GYRO_NORM_DEG_PER_SEC * Math.PI) / 180;
 
 export type FlickDirection = 'none' | 'up' | 'down' | 'left' | 'right';
 
@@ -10,8 +12,8 @@ export interface MotionTrackerOptions {
    */
   gyroWeight?: number;
   /**
-   * Maps normalized `input.gyro.{x,y,z}` (`-1..1`) to radians/sec.
-   * Default `4.5` rad/s.
+   * Maps normalized `input.gyro.{x,y,z}` (`1.0 = 500 °/s`, full scale `±4.0`) to radians/sec.
+   * Default `~8.727` rad/s (`GYRO_NORM_DEG_PER_SEC * Math.PI / 180`).
    */
   gyroScaleRadPerSec?: number;
   /**
@@ -77,7 +79,7 @@ function clamp(v: number, min: number, max: number): number {
  */
 export function createMotionTracker(options: MotionTrackerOptions = {}): MotionTracker {
   const gyroWeight = clamp(options.gyroWeight ?? 0.94, 0, 0.995);
-  const gyroScale = Math.max(0.5, options.gyroScaleRadPerSec ?? 4.5);
+  const gyroScale = Math.max(0.5, options.gyroScaleRadPerSec ?? DEFAULT_GYRO_SCALE_RAD_PER_SEC);
   const fullTiltRad = Math.max(0.2, options.fullTiltRad ?? Math.PI / 4);
   const flickThreshold = Math.max(0.15, options.flickThreshold ?? 0.62);
   const flickCooldownMs = Math.max(80, options.flickCooldownMs ?? 320);

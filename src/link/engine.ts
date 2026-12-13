@@ -616,7 +616,11 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
     }
 
     if (this.reconnectAttempts >= 3) {
-      this.emitStreamState('disconnected', 'Gamepadly Link connection lost. Click Connect to retry.');
+      void this.teardownDsOutput().finally(() => {
+        if (this.dsMode === 'none') {
+          this.emitStreamState('disconnected', 'Gamepadly Link connection lost. Click Connect to retry.');
+        }
+      });
       return;
     }
 
@@ -646,7 +650,10 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
         if (this.reconnectAttempts < 3) {
           this.scheduleCompanionReconnect(deviceId);
         } else {
-          this.emitStreamState('disconnected', 'Gamepadly Link offline.');
+          await this.teardownDsOutput();
+          if ((this.dsMode as string) === 'none') {
+            this.emitStreamState('disconnected', 'Gamepadly Link offline.');
+          }
         }
       }
     }, delayMs);
@@ -862,7 +869,6 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
       this.reconnectTimer = null;
     }
     this.stopAllContinuous();
-    this.emitAudioGraph('ds_teardown');
     if (this.dsWorklet) {
       try {
         this.dsWorklet.port.onmessage = null;
@@ -880,14 +886,8 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
       }
       this.dsWs = null;
     }
-    if (this.dsCtx) {
-      try {
-        await this.dsCtx.close();
-      } catch {
-        // ignore
-      }
-      this.dsCtx = null;
-    }
+    const ctxToClose = this.dsCtx;
+    this.dsCtx = null;
     this.dsMerger = null;
     this.dsChGains = [];
     this.dsAnalysers = [];
@@ -897,6 +897,14 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
     this.dsMaxChannelCount = 2;
     this.dsActiveChannelCount = 2;
     this.dsMode = 'none';
+    this.emitAudioGraph('ds_teardown');
+    if (ctxToClose) {
+      try {
+        await ctxToClose.close();
+      } catch {
+        // ignore
+      }
+    }
   }
 
   private createNoiseBuffer(ctx: AudioContext): AudioBuffer {

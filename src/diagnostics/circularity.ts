@@ -53,18 +53,91 @@ export function updateCircularity(c: CircularityStats, x: number, y: number): vo
   }
 }
 
-/** SVG path (`M…L…Z`) of the swept rim, centred on `(cx, cy)` with unit circle = `radius`. */
+/**
+ * SVG path (`M…L…`) of the swept rim, centred on `(cx, cy)` with unit circle = `radius`.
+ * Draws separate continuous arcs across unsampled gaps instead of misleading chord lines, and only
+ * closes the loop (`Z`) once the full 360° perimeter has been swept (at most 2-sector tiny gaps).
+ */
 export function buildSectorPath(sectors: Float32Array, cx: number, cy: number, radius: number): string {
-  const pts: string[] = [];
+  let filled = 0;
+  let firstEmpty = -1;
+  let firstFilled = -1;
   for (let i = 0; i < SECTORS; i++) {
-    const r = sectors[i];
-    if (r <= 0) continue;
-    const ang = ((i + 0.5) / SECTORS) * Math.PI * 2;
-    const clampedR = Math.min(1.22, r);
+    if (sectors[i] > 0) {
+      filled++;
+      if (firstFilled === -1) firstFilled = i;
+    } else if (firstEmpty === -1) {
+      firstEmpty = i;
+    }
+  }
+  if (filled === 0) return '';
+
+  const pointAt = (idx: number): string => {
+    const ang = ((idx + 0.5) / SECTORS) * Math.PI * 2;
+    const clampedR = Math.min(1.34, sectors[idx]);
     const px = cx + Math.cos(ang) * radius * clampedR;
     const py = cy + Math.sin(ang) * radius * clampedR;
-    pts.push(`${pts.length === 0 ? 'M' : 'L'}${px.toFixed(1)},${py.toFixed(1)}`);
+    return `${px.toFixed(1)},${py.toFixed(1)}`;
+  };
+
+  if (firstEmpty === -1) {
+    const pts: string[] = [];
+    for (let i = 0; i < SECTORS; i++) {
+      pts.push(`${i === 0 ? 'M' : 'L'}${pointAt(i)}`);
+    }
+    pts.push('Z');
+    return pts.join(' ');
   }
-  if (pts.length >= 24) pts.push('Z');
-  return pts.join(' ');
+
+  // Start at a filled sector so a contiguous gap straddling 71 -> 0 is never split across the loop boundary
+  let maxGap = 0;
+  let curGap = 0;
+  for (let step = 0; step < SECTORS; step++) {
+    const idx = (firstFilled + step) % SECTORS;
+    if (sectors[idx] <= 0) {
+      curGap++;
+      if (curGap > maxGap) maxGap = curGap;
+    } else {
+      curGap = 0;
+    }
+  }
+
+  if (filled >= SECTORS - 6 && maxGap <= 2) {
+    const pts: string[] = [];
+    for (let i = 0; i < SECTORS; i++) {
+      if (sectors[i] <= 0) continue;
+      pts.push(`${pts.length === 0 ? 'M' : 'L'}${pointAt(i)}`);
+    }
+    pts.push('Z');
+    return pts.join(' ');
+  }
+
+  // Start immediately after an empty sector so an arc spanning sector 71 -> 0 stays unbroken.
+  // Isolated single-sector runs emit a zero-length L segment so round linecaps render a visible dot.
+  const cmds: string[] = [];
+  let runStartPoint: string | null = null;
+  let runLen = 0;
+  for (let step = 1; step <= SECTORS; step++) {
+    const idx = (firstEmpty + step) % SECTORS;
+    if (sectors[idx] > 0) {
+      const pt = pointAt(idx);
+      if (runLen === 0) {
+        cmds.push(`M${pt}`);
+        runStartPoint = pt;
+      } else {
+        cmds.push(`L${pt}`);
+      }
+      runLen++;
+    } else {
+      if (runLen === 1 && runStartPoint) {
+        cmds.push(`L${runStartPoint}`);
+      }
+      runLen = 0;
+      runStartPoint = null;
+    }
+  }
+  if (runLen === 1 && runStartPoint) {
+    cmds.push(`L${runStartPoint}`);
+  }
+  return cmds.join(' ');
 }

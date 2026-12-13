@@ -3,8 +3,8 @@ import type { TriggerEffectSpec } from '../hid/index.js';
 export type TriggerWriteTarget = 'both' | 'left' | 'right';
 
 export interface TriggerHidAdapter {
-  setTriggers(left?: TriggerEffectSpec, right?: TriggerEffectSpec): Promise<boolean>;
-  resetTriggers(): Promise<boolean>;
+  setTriggers(left?: TriggerEffectSpec, right?: TriggerEffectSpec, slotId?: string): Promise<boolean>;
+  resetTriggers(slotId?: string): Promise<boolean>;
 }
 
 export interface TriggerApplyResult {
@@ -29,9 +29,11 @@ export class TriggerFeedbackController {
   private confirmedRight = 'off';
   private pendingLeftSeq = 0;
   private pendingRightSeq = 0;
+  private slotGeneration = 0;
   private inFlightNonOff = 0;
   private uncertainTriggerState = false;
   private rumbleActive = false;
+  private lastSlotId: string | undefined = undefined;
 
   public get leftPreset(): string {
     return this.confirmedLeft;
@@ -58,16 +60,20 @@ export class TriggerFeedbackController {
     this.mounted = true;
   }
 
-  public markRumbleActive(): void {
+  public markRumbleActive(slotId?: string): void {
     this.rumbleActive = true;
+    if (slotId !== undefined) this.lastSlotId = slotId;
   }
 
   public async applyPreset(
     hid: TriggerHidAdapter,
     target: TriggerWriteTarget,
     presetId: string,
-    spec: TriggerEffectSpec
+    spec: TriggerEffectSpec,
+    slotId?: string
   ): Promise<TriggerApplyResult> {
+    if (slotId !== undefined) this.lastSlotId = slotId;
+    const mySlotGen = this.slotGeneration;
     const isOff = presetId === 'off';
     const hadActiveBefore = this.hasActiveTrigger;
     const hadActiveTargetBefore =
@@ -88,11 +94,11 @@ export class TriggerFeedbackController {
     let threw = false;
     try {
       if (target === 'both') {
-        ok = await hid.setTriggers(spec, spec);
+        ok = await hid.setTriggers(spec, spec, slotId);
       } else if (target === 'left') {
-        ok = await hid.setTriggers(spec, undefined);
+        ok = await hid.setTriggers(spec, undefined, slotId);
       } else {
-        ok = await hid.setTriggers(undefined, spec);
+        ok = await hid.setTriggers(undefined, spec, slotId);
       }
     } catch {
       ok = false;
@@ -105,18 +111,19 @@ export class TriggerFeedbackController {
 
     const leftIsLatest = target === 'right' || leftSeq === this.pendingLeftSeq;
     const rightIsLatest = target === 'left' || rightSeq === this.pendingRightSeq;
-    const stale = !(leftIsLatest && rightIsLatest);
+    const slotChanged = mySlotGen !== this.slotGeneration;
+    const stale = slotChanged || !(leftIsLatest && rightIsLatest);
 
-    if (!this.mounted) {
-      // Unmounted while write was in-flight: issue a follow-up reset if a non-off write
-      // landed/threw, or if an "off" write failed while prior resistance was active.
+    if (!this.mounted || slotChanged) {
+      // Unmounted or switched away to another slot while write was in-flight: issue a follow-up reset
+      // strictly on the departed slotId so it is never left stiff, without polluting the new slot's state.
       if ((!isOff && (ok || threw)) || (isOff && !ok && hadActiveBefore)) {
-        void hid.resetTriggers().catch(() => {});
+        void hid.resetTriggers(slotId).catch(() => {});
       }
       return {
         ok,
         stale,
-        unmounted: true,
+        unmounted: !this.mounted,
         hadActiveBefore,
         hadActiveTargetBefore,
         leftPreset: this.confirmedLeft,
@@ -160,18 +167,23 @@ export class TriggerFeedbackController {
     };
   }
 
-  public cleanupOnUnmount(hid: TriggerHidAdapter): boolean {
+  public cleanupOnUnmount(hid: TriggerHidAdapter, slotId?: string): boolean {
     this.mounted = false;
     if (!this.needsCleanup) return false;
+    const targetSlot = slotId ?? this.lastSlotId;
     this.confirmedLeft = 'off';
     this.confirmedRight = 'off';
     this.uncertainTriggerState = false;
     this.rumbleActive = false;
-    void hid.resetTriggers().catch(() => {});
+    this.lastSlotId = undefined;
+    void hid.resetTriggers(targetSlot).catch(() => {});
     return true;
   }
 
-  public cleanupOnSlotChange(hid: TriggerHidAdapter): boolean {
+  public cleanupOnSlotChange(hid: TriggerHidAdapter, previousSlotId?: string): boolean {
+    const targetSlot = previousSlotId ?? this.lastSlotId;
+    this.slotGeneration += 1;
+    this.lastSlotId = undefined;
     if (!this.needsCleanup) return false;
     this.pendingLeftSeq += 1;
     this.pendingRightSeq += 1;
@@ -179,7 +191,7 @@ export class TriggerFeedbackController {
     this.confirmedRight = 'off';
     this.uncertainTriggerState = false;
     this.rumbleActive = false;
-    void hid.resetTriggers().catch(() => {});
+    void hid.resetTriggers(targetSlot).catch(() => {});
     return true;
   }
 }

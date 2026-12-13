@@ -69,6 +69,8 @@ export interface DualSenseFirmwareInfo {
   fwVersionHex: string;
 }
 
+export type CalibrationSource = 'user_spi' | 'factory_spi' | 'default';
+
 export interface ControllerIdentity {
   brand: ControllerBrand;
   model: ControllerModel;
@@ -79,6 +81,8 @@ export interface ControllerIdentity {
   transport: TransportType;
   source: 'webhid' | 'gamepad' | 'keyboard_mouse' | 'none';
   firmwareInfo?: DualSenseFirmwareInfo;
+  /** How analog stick bounds were calibrated on WebHID controllers (Switch Pro SPI). */
+  calibrationSource?: CalibrationSource;
 }
 
 export type ButtonName =
@@ -186,13 +190,19 @@ export interface UnifiedInputState {
   touch: TouchFinger;
   touch2: TouchFinger;
   gyro: {
-    x: number; // pitch angular velocity (approx -1..1)
-    y: number; // yaw
-    z: number; // roll
+    /** Pitch angular velocity normalized to `GYRO_NORM_DEG_PER_SEC` (1.0 ≈ 500 °/s, full scale ≈ ±4.0). */
+    x: number;
+    /** Yaw angular velocity normalized to `GYRO_NORM_DEG_PER_SEC`. */
+    y: number;
+    /** Roll angular velocity normalized to `GYRO_NORM_DEG_PER_SEC`. */
+    z: number;
   };
   accel: {
+    /** Linear acceleration in g (+X right). */
     x: number;
+    /** Linear acceleration in g (+Y up; +1.0 when resting flat). */
     y: number;
+    /** Linear acceleration in g (+Z toward player). */
     z: number;
   };
   battery: BatteryStatus;
@@ -252,6 +262,19 @@ const DUALSENSE_PIDS = [0x0ce6, 0x0df2];
 const NINTENDO_VENDOR_ID = 0x057e;
 const SWITCH_PRO_PIDS = [0x2009];
 const SWITCH_NEUTRAL_RUMBLE = new Uint8Array([0x00, 0x01, 0x40, 0x40]);
+
+/** Physical angular velocity (°/s) corresponding to normalized `gyro.{x,y,z} === 1.0`. */
+export const GYRO_NORM_DEG_PER_SEC = 500;
+/** Nominal DualSense IMU sensitivity (BMI055/BMI270 at ±2000 °/s ≈ 16.0 LSB/(°/s) -> 8000 LSB per 500 °/s). */
+const DUALSENSE_GYRO_DEFAULT_LSB_PER_NORM = GYRO_NORM_DEG_PER_SEC * 16.0;
+/** Nominal Switch Pro LSM6DS3 sensitivity (70 mdps/LSB ≈ 14.2842 LSB/(°/s) -> ~7142.1 LSB per 500 °/s). */
+const SWITCH_PRO_GYRO_DEFAULT_LSB_PER_NORM = GYRO_NORM_DEG_PER_SEC * (13371 / 936);
+const IMU_REPORT_STALE_MS = 600;
+const REPORT_RATE_WINDOW_MS = 500;
+const REPORT_RATE_GAP_RESET_MS = 250;
+const REPORT_RATE_MIN_SPAN_MS = 45;
+const REPORT_RATE_MIN_SAMPLES = 6;
+const REPORT_RATE_MAX_SAMPLES = 640;
 
 function encodeSwitchAmpStep(rawAmp: number): number {
   if (!Number.isFinite(rawAmp) || rawAmp <= 0.01) return 0;
@@ -350,14 +373,18 @@ export function identifyGamepadFromId(rawId: string): Omit<ControllerIdentity, '
     if (/0ce6|dualsense/.test(lower)) {
       return { brand: 'sony', model: 'dualsense', displayName: 'PlayStation DualSense', rawId, vendorId: 0x054c, productId: parsedPid ?? 0x0ce6 };
     }
-    if (/05c4|09cc|dualshock/.test(lower)) {
+    if (/05c4|09cc|0ba0|dualshock/.test(lower)) {
       return { brand: 'sony', model: 'dualshock4', displayName: 'DualShock 4', rawId, vendorId: 0x054c, productId: parsedPid };
     }
-    return { brand: 'sony', model: 'dualsense', displayName: 'PlayStation Controller', rawId, vendorId: 0x054c, productId: parsedPid };
+    // Unknown Sony PID or ambiguous "Wireless Controller" without VID/PID: do not assume DualSense
+    return { brand: 'sony', model: 'generic', displayName: 'PlayStation Controller', rawId, vendorId: 0x054c, productId: parsedPid };
   }
   if (brand === 'xbox') {
     if (/0b12|0b13|0b20|0b21|0b22|series/.test(lower)) {
       return { brand: 'xbox', model: 'xbox_series', displayName: 'Xbox Wireless Controller', rawId, vendorId: 0x045e, productId: parsedPid };
+    }
+    if (/02d1|02dd|02e3|02ea|02fd|xbox one/.test(lower)) {
+      return { brand: 'xbox', model: 'xbox_one', displayName: 'Xbox One Controller', rawId, vendorId: 0x045e, productId: parsedPid };
     }
     if (/028e|360/.test(lower)) {
       return { brand: 'xbox', model: 'xbox_360', displayName: 'Xbox 360 Controller', rawId, vendorId: 0x045e, productId: parsedPid };
@@ -563,6 +590,23 @@ export interface HIDStatusEvent {
   firmwareInfo?: DualSenseFirmwareInfo;
 }
 
+export interface HidRawSampleEvent {
+  slotId: string;
+  now: number;
+  lx: number;
+  ly: number;
+  rx: number;
+  ry: number;
+  l2: number;
+  r2: number;
+  buttons: Readonly<Record<ButtonName, boolean>>;
+}
+
+export interface ConnectWebHidOptions {
+  /** Restrict the browser WebHID picker to a specific brand (`'sony'` or `'nintendo'`). */
+  brand?: 'sony' | 'nintendo';
+}
+
 interface HidOutState {
   speakerVolume: number;
   headphoneVolume: number;
@@ -596,6 +640,13 @@ function createDefaultSwitchCal(): SwitchStickCal {
   return { lx: def(), ly: def(), rx: def(), ry: def() };
 }
 
+interface SwitchPendingAck {
+  subcmd: number;
+  expectedSpiAddr?: number;
+  resolve: (ok: boolean) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
 interface HidDeviceSession {
   id: string;
   kind: 'dualsense' | 'switch_pro';
@@ -605,15 +656,24 @@ interface HidDeviceSession {
   usbPayloadLength: number;
   btPayloadLength: number;
   btSeq: number;
+  gyroBias: { x: number; y: number; z: number };
+  gyroScale: { x: number; y: number; z: number };
+  matchedGamepadIndex: number | null;
   // Switch Pro specific report lengths & calibration
   switchSubcmdLength: number;
   switchRumbleLength: number;
   switchUsb80Length: number;
   switchPacketNum: number;
   switchCal: SwitchStickCal;
+  switchUserCalLeft: boolean;
+  switchUserCalRight: boolean;
+  switchFactoryCalApplied: boolean;
+  switchPendingAck: SwitchPendingAck | null;
   switchRumbleTimer: ReturnType<typeof setTimeout> | null;
   switchSeqTimers: Array<ReturnType<typeof setTimeout>>;
   reportTimes: number[];
+  reportTimesHead: number;
+  lastReportAt: number;
   input: UnifiedInputState;
   outState: HidOutState;
   legacyTimer: ReturnType<typeof setTimeout> | null;
@@ -672,6 +732,7 @@ export class DualSenseControllerManager {
   private hidDisconnectAttached = false;
   private hidConnectAttached = false;
   private listeners = new Set<(evt: HIDStatusEvent) => void>();
+  private rawInputListeners = new Set<(evt: HidRawSampleEvent) => void>();
 
   // Per-gamepad input snapshots & activity tracking (supports P1-P4 simultaneous polling)
   private gamepadInputs = new Map<number, UnifiedInputState>();
@@ -784,6 +845,80 @@ export class DualSenseControllerManager {
     return () => this.listeners.delete(fn);
   }
 
+  /**
+   * Subscribes to every raw WebHID inputreport frame at native hardware polling rate (e.g. 60–1000 Hz)
+   * with the exact arrival timestamp. Ideal for micro-switch bounce and 360° circularity capture without
+   * 60 Hz requestAnimationFrame sub-sampling loss.
+   */
+  public onRawInput(fn: (evt: HidRawSampleEvent) => void): () => void {
+    this.rawInputListeners.add(fn);
+    return () => this.rawInputListeners.delete(fn);
+  }
+
+  private emitRawInput(session: HidDeviceSession, now: number): void {
+    if (this.rawInputListeners.size === 0) return;
+    const inp = session.input;
+    const evt: HidRawSampleEvent = {
+      slotId: session.id,
+      now,
+      lx: inp.lx,
+      ly: inp.ly,
+      rx: inp.rx,
+      ry: inp.ry,
+      l2: inp.l2,
+      r2: inp.r2,
+      buttons: { ...inp.buttons },
+    };
+    for (const fn of this.rawInputListeners) {
+      try {
+        fn(evt);
+      } catch (err) {
+        console.error('[core-hid] raw input listener error:', err);
+      }
+    }
+  }
+
+  private recordReportTimestamp(session: HidDeviceSession, now: number): void {
+    if (session.lastReportAt > 0 && now - session.lastReportAt > REPORT_RATE_GAP_RESET_MS) {
+      // Reset window after sleep/tab-background gaps so burst catch-ups or idle pauses do not skew Hz
+      session.reportTimes.length = 0;
+      session.reportTimesHead = 0;
+    }
+    session.lastReportAt = now;
+    session.reportTimes.push(now);
+
+    while (
+      session.reportTimesHead < session.reportTimes.length &&
+      now - session.reportTimes[session.reportTimesHead] > REPORT_RATE_WINDOW_MS
+    ) {
+      session.reportTimesHead++;
+    }
+    if (session.reportTimes.length - session.reportTimesHead > REPORT_RATE_MAX_SAMPLES) {
+      session.reportTimesHead = session.reportTimes.length - REPORT_RATE_MAX_SAMPLES;
+    }
+    if (session.reportTimesHead >= 64) {
+      session.reportTimes = session.reportTimes.slice(session.reportTimesHead);
+      session.reportTimesHead = 0;
+    }
+
+    const count = session.reportTimes.length - session.reportTimesHead;
+    if (count >= REPORT_RATE_MIN_SAMPLES) {
+      const spanMs = now - session.reportTimes[session.reportTimesHead];
+      if (spanMs >= REPORT_RATE_MIN_SPAN_MS) {
+        const hz = Math.round(((count - 1) * 1000) / spanMs);
+        if (hz > 0 && hz <= 2000) {
+          session.input.observedReportHz = hz;
+        }
+      }
+    }
+  }
+
+  private refreshReportRateFreshness(session: HidDeviceSession, now = performance.now()): void {
+    if (session.lastReportAt > 0 && now - session.lastReportAt > IMU_REPORT_STALE_MS) {
+      session.input.observedReportHz = null;
+    }
+  }
+
   private emit(evt: HIDStatusEvent): void {
     for (const fn of this.listeners) {
       try {
@@ -820,21 +955,43 @@ export class DualSenseControllerManager {
     return this.gamepadLastActivity.get(pad.index) ?? 0;
   }
 
+  private computeHidGamepadDistance(session: HidDeviceSession, pad: ExtendedGamepad): number {
+    const h = session.input;
+    const ax0 = Number.isFinite(pad.axes[0]) ? pad.axes[0] : 0;
+    const ax1 = Number.isFinite(pad.axes[1]) ? pad.axes[1] : 0;
+    const ax2 = Number.isFinite(pad.axes[2]) ? pad.axes[2] : 0;
+    const ax3 = Number.isFinite(pad.axes[3]) ? pad.axes[3] : 0;
+    let dist =
+      Math.hypot(h.lx - ax0, h.ly - ax1) +
+      Math.hypot(h.rx - ax2, h.ry - ax3) +
+      Math.abs(h.l2 - (pad.buttons[6]?.value ?? 0)) +
+      Math.abs(h.r2 - (pad.buttons[7]?.value ?? 0));
+    for (const [name, index] of STANDARD_GAMEPAD_BUTTON_INDEX) {
+      const gpPressed = Boolean(pad.buttons[index]?.pressed);
+      if (h.buttons[name] !== gpPressed) dist += 2.0;
+    }
+    return dist;
+  }
+
   /**
    * Returns all connected controllers across WebHID and Gamepad API, automatically
    * deduplicating DualSense and Switch Pro controllers that appear in both APIs simultaneously.
    */
   public getConnectedControllers(): ControllerSlotInfo[] {
+    const now = performance.now();
     const slots: ControllerSlotInfo[] = [];
-    let edgeHidCount = 0;
-    let stdHidCount = 0;
-    let switchProHidCount = 0;
+    const hidByModel = new Map<ControllerModel, HidDeviceSession[]>();
 
     for (const session of this.hidSessions.values()) {
       if (!session.device.opened) continue;
-      if (session.input.identity.model === 'dualsense_edge') edgeHidCount++;
-      else if (session.input.identity.model === 'switch_pro') switchProHidCount++;
-      else stdHidCount++;
+      this.refreshReportRateFreshness(session, now);
+      const model = session.input.identity.model;
+      let list = hidByModel.get(model);
+      if (!list) {
+        list = [];
+        hidByModel.set(model, list);
+      }
+      list.push(session);
 
       slots.push({
         id: session.id,
@@ -849,22 +1006,89 @@ export class DualSenseControllerManager {
 
     const rawPads = this.getAllRawGamepads();
     const activePadIndices = new Set<number>();
-
-    for (const pad of rawPads) {
+    const padEntries = rawPads.map((pad) => {
       activePadIndices.add(pad.index);
-      const baseId = identifyGamepadFromId(pad.id || '');
-      if (baseId.model === 'dualsense_edge' && edgeHidCount > 0) {
-        edgeHidCount--;
+      return { pad, baseId: identifyGamepadFromId(pad.id || '') };
+    });
+
+    // Match each open WebHID session to the closest same-model Gamepad API entry so partial WebHID
+    // authorization across two identical controllers hides the authorized pad instead of the wrong one.
+    // Once a session establishes a clear distance margin, keep its Gamepad index binding sticky so
+    // releasing buttons back to rest never flickers slot IDs or resets activeSlotId.
+    const suppressedPadIndices = new Set<number>();
+    const STICKY_MARGIN = 0.35;
+    for (const [model, hidList] of hidByModel.entries()) {
+      if (model !== 'dualsense' && model !== 'dualsense_edge' && model !== 'switch_pro') continue;
+      const candidates = padEntries.filter((e) => e.baseId.model === model);
+      if (candidates.length === 0) {
+        for (const s of hidList) s.matchedGamepadIndex = null;
         continue;
       }
-      if (baseId.model === 'dualsense' && stdHidCount > 0) {
-        stdHidCount--;
+      const candidateIndices = new Set(candidates.map((c) => c.pad.index));
+      for (const s of hidList) {
+        if (s.matchedGamepadIndex !== null && !candidateIndices.has(s.matchedGamepadIndex)) {
+          s.matchedGamepadIndex = null;
+        }
+      }
+      if (candidates.length <= hidList.length) {
+        for (const c of candidates) suppressedPadIndices.add(c.pad.index);
+        if (candidates.length === 1 && hidList.length === 1) {
+          hidList[0].matchedGamepadIndex = candidates[0].pad.index;
+        }
         continue;
       }
-      if (baseId.model === 'switch_pro' && switchProHidCount > 0) {
-        switchProHidCount--;
-        continue;
+
+      const distMatrix = hidList.map((s) =>
+        candidates.map((c) => ({ padIndex: c.pad.index, dist: this.computeHidGamepadDistance(s, c.pad) }))
+      );
+
+      // Preserve existing sticky bindings unless another candidate strongly outperforms the sticky pad
+      const usedHid = new Set<number>();
+      for (let hi = 0; hi < hidList.length; hi++) {
+        const stickyIdx = hidList[hi].matchedGamepadIndex;
+        if (stickyIdx === null || suppressedPadIndices.has(stickyIdx)) continue;
+        const row = distMatrix[hi];
+        const stickyEntry = row.find((r) => r.padIndex === stickyIdx);
+        const bestOther = row
+          .filter((r) => r.padIndex !== stickyIdx && !suppressedPadIndices.has(r.padIndex))
+          .reduce<{ padIndex: number; dist: number } | null>(
+            (acc, cur) => (!acc || cur.dist < acc.dist ? cur : acc),
+            null
+          );
+        if (stickyEntry && (!bestOther || stickyEntry.dist - bestOther.dist <= STICKY_MARGIN || bestOther.dist >= 0.25)) {
+          usedHid.add(hi);
+          suppressedPadIndices.add(stickyIdx);
+        } else {
+          hidList[hi].matchedGamepadIndex = null;
+        }
       }
+
+      const pairs: Array<{ hidIdx: number; padIndex: number; dist: number }> = [];
+      for (let hi = 0; hi < hidList.length; hi++) {
+        if (usedHid.has(hi)) continue;
+        for (const entry of distMatrix[hi]) {
+          if (suppressedPadIndices.has(entry.padIndex)) continue;
+          pairs.push({ hidIdx: hi, padIndex: entry.padIndex, dist: entry.dist });
+        }
+      }
+      pairs.sort((a, b) => a.dist - b.dist);
+      for (const pair of pairs) {
+        if (usedHid.has(pair.hidIdx) || suppressedPadIndices.has(pair.padIndex)) continue;
+        usedHid.add(pair.hidIdx);
+        suppressedPadIndices.add(pair.padIndex);
+        // Lock sticky pairing once this candidate clearly beats the next-closest unmatched candidate
+        const runnerUp = distMatrix[pair.hidIdx]
+          .filter((r) => r.padIndex !== pair.padIndex)
+          .reduce<number>((min, r) => (r.dist < min ? r.dist : min), Infinity);
+        if (runnerUp - pair.dist > STICKY_MARGIN) {
+          hidList[pair.hidIdx].matchedGamepadIndex = pair.padIndex;
+        }
+        if (usedHid.size === hidList.length) break;
+      }
+    }
+
+    for (const { pad, baseId } of padEntries) {
+      if (suppressedPadIndices.has(pad.index)) continue;
       const lastActivityAt = this.pollGamepadActivity(pad);
       slots.push({
         id: `gp-${pad.index}`,
@@ -989,16 +1213,23 @@ export class DualSenseControllerManager {
    * Opens the browser WebHID device picker to connect (or append) a DualSense / DualSense Edge
    * or Nintendo Switch Pro controller. Existing connected controllers remain active and untouched.
    */
-  public async connect(): Promise<boolean> {
+  public async connect(options?: ConnectWebHidOptions): Promise<boolean> {
     if (!DualSenseControllerManager.isWebHIDSupported()) {
       throw new Error('WebHID requires a Chromium browser (Chrome or Edge on desktop).');
     }
-    const devices = await navigator.hid.requestDevice({
-      filters: [
-        ...DUALSENSE_PIDS.map((productId) => ({ vendorId: SONY_VENDOR_ID, productId })),
-        ...SWITCH_PRO_PIDS.map((productId) => ({ vendorId: NINTENDO_VENDOR_ID, productId })),
-      ],
-    });
+    const brand = options?.brand;
+    const filters: HIDDeviceFilter[] = [];
+    if (!brand || brand === 'sony') {
+      for (const productId of DUALSENSE_PIDS) {
+        filters.push({ vendorId: SONY_VENDOR_ID, productId });
+      }
+    }
+    if (!brand || brand === 'nintendo') {
+      for (const productId of SWITCH_PRO_PIDS) {
+        filters.push({ vendorId: NINTENDO_VENDOR_ID, productId });
+      }
+    }
+    const devices = await navigator.hid.requestDevice({ filters });
     if (!devices.length) return false;
 
     let attachedId: string | null = null;
@@ -1047,11 +1278,14 @@ export class DualSenseControllerManager {
         }
         return s.trim();
       };
+      // Feature Report 0x20 payload layout (after report ID byte):
+      // [0..10] build_date (11B), [11..18] build_time (8B), [19..20] fw_type, [21..22] sw_series,
+      // [23..26] hardware_info (LE32), [27..30] main_fw_version (LE32)
       const buildDate = decodeAscii(offset + 0, 11);
       const buildTime = decodeAscii(offset + 11, 8);
-      const dv = new DataView(view.buffer, view.byteOffset + offset);
-      const hwInfo = dv.byteLength >= 28 ? dv.getUint32(24, true) : 0;
-      const fwVersion = dv.byteLength >= 32 ? dv.getUint32(28, true) : 0;
+      const dv = new DataView(view.buffer, view.byteOffset + offset, view.byteLength - offset);
+      const hwInfo = dv.byteLength >= 27 ? dv.getUint32(23, true) : 0;
+      const fwVersion = dv.byteLength >= 31 ? dv.getUint32(27, true) : 0;
       if (!buildDate && !hwInfo) return undefined;
       return {
         buildDate: buildDate || 'Unknown',
@@ -1061,6 +1295,54 @@ export class DualSenseControllerManager {
       };
     } catch {
       return undefined;
+    }
+  }
+
+  /**
+   * Reads DualSense factory IMU calibration (Feature Report 0x05) to calibrate per-axis gyro sensitivity
+   * per Linux hid-playstation.c (bias stays 0; gyro_*_bias enters the sensitivity denominator).
+   * Over Bluetooth, requesting report 0x05 also transitions the controller into full 0x31 input reports.
+   */
+  private async readDualSenseGyroScaleSafe(device: HIDDevice): Promise<{ x: number; y: number; z: number }> {
+    const defScale = 1 / DUALSENSE_GYRO_DEFAULT_LSB_PER_NORM;
+    const fallback = { x: defScale, y: defScale, z: defScale };
+    try {
+      if (typeof device.receiveFeatureReport !== 'function') return fallback;
+      const view = await device.receiveFeatureReport(0x05);
+      // Full DualSense Feature Report 0x05 is 40 bytes of payload (41 bytes when report ID 0x05 is prepended).
+      // Use report length rather than byte-value heuristics alone so gyro_pitch_bias === 5 never shifts offsets.
+      if (view.byteLength < 40) return fallback;
+      const offset = view.byteLength >= 41 && view.getUint8(0) === 0x05 ? 1 : 0;
+      if (view.byteLength < offset + 22) return fallback;
+      const dv = new DataView(view.buffer, view.byteOffset + offset, view.byteLength - offset);
+      const pitchBias = dv.getInt16(0, true);
+      const yawBias = dv.getInt16(2, true);
+      const rollBias = dv.getInt16(4, true);
+      const pitchPlus = dv.getInt16(6, true);
+      const pitchMinus = dv.getInt16(8, true);
+      const yawPlus = dv.getInt16(10, true);
+      const yawMinus = dv.getInt16(12, true);
+      const rollPlus = dv.getInt16(14, true);
+      const rollMinus = dv.getInt16(16, true);
+      const speedPlus = dv.getInt16(18, true);
+      const speedMinus = dv.getInt16(20, true);
+      const speed2x = speedPlus + speedMinus;
+      if (speed2x <= 0 || speed2x > 10000) return fallback;
+      const axisScale = (plus: number, minus: number, bias: number): number => {
+        const denom = Math.abs(plus - bias) + Math.abs(minus - bias);
+        if (denom <= 0) return defScale;
+        const lsbPerDeg = denom / speed2x;
+        // BMI055/BMI270 ±2000 deg/s is nominally 16 LSB/(deg/s); reject implausible calibration blocks
+        if (lsbPerDeg < 10 || lsbPerDeg > 24) return defScale;
+        return 1 / (lsbPerDeg * GYRO_NORM_DEG_PER_SEC);
+      };
+      return {
+        x: axisScale(pitchPlus, pitchMinus, pitchBias),
+        y: axisScale(yawPlus, yawMinus, yawBias),
+        z: axisScale(rollPlus, rollMinus, rollBias),
+      };
+    } catch {
+      return fallback;
     }
   }
 
@@ -1115,6 +1397,7 @@ export class DualSenseControllerManager {
     const transport: TransportType = hasUsb02 ? 'usb' : hasBt31 ? 'bluetooth' : 'usb';
     const isEdge = device.productId === 0x0df2;
     const firmwareInfo = await this.readFirmwareInfoSafe(device);
+    const gyroScale = await this.readDualSenseGyroScaleSafe(device);
 
     const slotId = `hid-${this.nextHidSeq++}`;
     const displayName = isEdge ? 'DualSense Edge' : 'PlayStation DualSense';
@@ -1145,14 +1428,23 @@ export class DualSenseControllerManager {
       usbPayloadLength,
       btPayloadLength,
       btSeq: 0,
+      gyroBias: { x: 0, y: 0, z: 0 },
+      gyroScale,
+      matchedGamepadIndex: null,
       switchSubcmdLength: 48,
       switchRumbleLength: 9,
       switchUsb80Length: 1,
       switchPacketNum: 0,
       switchCal: createDefaultSwitchCal(),
+      switchUserCalLeft: false,
+      switchUserCalRight: false,
+      switchFactoryCalApplied: false,
+      switchPendingAck: null,
       switchRumbleTimer: null,
       switchSeqTimers: [],
       reportTimes: [],
+      reportTimesHead: 0,
+      lastReportAt: 0,
       input,
       outState: createDefaultOutState(this.hidSessions.size),
       legacyTimer: null,
@@ -1231,9 +1523,11 @@ export class DualSenseControllerManager {
       productId: device.productId,
       transport,
       source: 'webhid',
+      calibrationSource: 'default',
     };
 
     const playerIndex = this.hidSessions.size;
+    const defaultSwGyroScale = 1 / SWITCH_PRO_GYRO_DEFAULT_LSB_PER_NORM;
     const session: HidDeviceSession = {
       id: slotId,
       kind: 'switch_pro',
@@ -1243,14 +1537,23 @@ export class DualSenseControllerManager {
       usbPayloadLength: 47,
       btPayloadLength: 77,
       btSeq: 0,
+      gyroBias: { x: 0, y: 0, z: 0 },
+      gyroScale: { x: defaultSwGyroScale, y: defaultSwGyroScale, z: defaultSwGyroScale },
+      matchedGamepadIndex: null,
       switchSubcmdLength,
       switchRumbleLength,
       switchUsb80Length,
       switchPacketNum: 0,
       switchCal: createDefaultSwitchCal(),
+      switchUserCalLeft: false,
+      switchUserCalRight: false,
+      switchFactoryCalApplied: false,
+      switchPendingAck: null,
       switchRumbleTimer: null,
       switchSeqTimers: [],
       reportTimes: [],
+      reportTimesHead: 0,
+      lastReportAt: 0,
       input,
       outState: createDefaultOutState(playerIndex),
       legacyTimer: null,
@@ -1341,6 +1644,14 @@ export class DualSenseControllerManager {
     }
   }
 
+  private clearSwitchPendingAck(session: HidDeviceSession, result = false): void {
+    const pending = session.switchPendingAck;
+    if (!pending) return;
+    session.switchPendingAck = null;
+    clearTimeout(pending.timer);
+    pending.resolve(result);
+  }
+
   private clearSwitchRumbleTimers(session: HidDeviceSession): void {
     if (session.switchRumbleTimer) {
       clearTimeout(session.switchRumbleTimer);
@@ -1352,34 +1663,87 @@ export class DualSenseControllerManager {
     session.switchSeqTimers = [];
   }
 
+  private async sendSwitchSubcommandWithAck(
+    session: HidDeviceSession,
+    subcmd: number,
+    args: number[] = [],
+    opts: { retries?: number; timeoutMs?: number; expectedSpiAddr?: number } = {}
+  ): Promise<boolean> {
+    const retries = Math.max(1, opts.retries ?? 2);
+    const timeoutMs = Math.max(20, opts.timeoutMs ?? (session.transport === 'bluetooth' ? 180 : 80));
+    for (let attempt = 0; attempt < retries; attempt++) {
+      if (!session.device.opened || this.hidSessions.get(session.id) !== session) return false;
+      this.clearSwitchPendingAck(session, false);
+      const ackPromise = new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => {
+          if (session.switchPendingAck?.resolve === resolve) {
+            session.switchPendingAck = null;
+          }
+          resolve(false);
+        }, timeoutMs);
+        session.switchPendingAck = {
+          subcmd,
+          expectedSpiAddr: opts.expectedSpiAddr,
+          resolve,
+          timer,
+        };
+      });
+      try {
+        await this.sendSwitchSubcommand(session, subcmd, args);
+      } catch {
+        this.clearSwitchPendingAck(session, false);
+        return false;
+      }
+      if (await ackPromise) return true;
+    }
+    return false;
+  }
+
   private async initSwitchProSession(session: HidDeviceSession, playerIndex: number): Promise<void> {
     try {
       if (session.transport === 'usb') {
         await this.sendSwitchUsbCmd(session, 0x02).catch(() => {});
-        await sleepMs(25);
+        await sleepMs(20);
         await this.sendSwitchUsbCmd(session, 0x04).catch(() => {});
-        await sleepMs(25);
+        await sleepMs(20);
       }
 
+      const ackTimeout = session.transport === 'bluetooth' ? 180 : 80;
       // Standard full 60Hz input mode (buttons + 12-bit sticks + 3x 6-axis IMU frames)
-      await this.sendSwitchSubcommand(session, 0x03, [0x30]);
-      await sleepMs(20);
+      await this.sendSwitchSubcommandWithAck(session, 0x03, [0x30], { retries: 3, timeoutMs: ackTimeout });
       // Enable 6-axis IMU (gyroscope + accelerometer)
-      await this.sendSwitchSubcommand(session, 0x40, [0x01]);
-      await sleepMs(20);
+      await this.sendSwitchSubcommandWithAck(session, 0x40, [0x01], { retries: 2, timeoutMs: ackTimeout });
       // Enable dual-band HD Rumble LRAs
-      await this.sendSwitchSubcommand(session, 0x48, [0x01]);
-      await sleepMs(20);
+      await this.sendSwitchSubcommandWithAck(session, 0x48, [0x01], { retries: 2, timeoutMs: ackTimeout });
       // Set player indicator LEDs (P1..P4)
-      await this.sendSwitchSubcommand(session, 0x30, [
-        SWITCH_PLAYER_LED_PATTERNS[playerIndex % SWITCH_PLAYER_LED_PATTERNS.length],
-      ]);
-      await sleepMs(20);
-      // Read-only SPI factory calibration for left & right sticks (0x603D, 18 bytes)
-      await this.sendSwitchSubcommand(session, 0x10, [0x3d, 0x60, 0x00, 0x00, 18]).catch(() => {});
-      await sleepMs(20);
+      await this.sendSwitchSubcommandWithAck(
+        session,
+        0x30,
+        [SWITCH_PLAYER_LED_PATTERNS[playerIndex % SWITCH_PLAYER_LED_PATTERNS.length]],
+        { retries: 2, timeoutMs: ackTimeout }
+      );
+      // Read-only SPI user stick calibration (0x8010, 22 bytes) - takes priority when console-calibrated
+      await this.sendSwitchSubcommandWithAck(session, 0x10, [0x10, 0x80, 0x00, 0x00, 22], {
+        retries: 2,
+        timeoutMs: ackTimeout,
+        expectedSpiAddr: 0x8010,
+      }).catch(() => false);
+      // Read-only SPI factory stick calibration (0x603D, 18 bytes) - fallback for uncalibrated stick(s)
+      if (!session.switchUserCalLeft || !session.switchUserCalRight) {
+        await this.sendSwitchSubcommandWithAck(session, 0x10, [0x3d, 0x60, 0x00, 0x00, 18], {
+          retries: 3,
+          timeoutMs: ackTimeout,
+          expectedSpiAddr: 0x603d,
+        }).catch(() => false);
+      }
+      // Read-only SPI factory IMU calibration (0x6020, 24 bytes) for resting gyro zero-bias & scale
+      await this.sendSwitchSubcommandWithAck(session, 0x10, [0x20, 0x60, 0x00, 0x00, 24], {
+        retries: 2,
+        timeoutMs: ackTimeout,
+        expectedSpiAddr: 0x6020,
+      }).catch(() => false);
       // Read-only device info (firmware major/minor version)
-      await this.sendSwitchSubcommand(session, 0x02).catch(() => {});
+      await this.sendSwitchSubcommandWithAck(session, 0x02, [], { retries: 2, timeoutMs: ackTimeout }).catch(() => false);
     } catch {
       // Allow partial init if a third-party Pro-compatible pad rejects an optional subcommand
     }
@@ -1387,9 +1751,9 @@ export class DualSenseControllerManager {
 
   private parseSwitchDeviceInfo(session: HidDeviceSession, data: DataView): void {
     // WebHID report 0x21 (without reportId byte):
-    // byte 12 = ACK (0x82), byte 13 = subcmd 0x02, byte 14 = fw major, byte 15 = fw minor
+    // byte 12 = ACK (bit 7 set, e.g. 0x82), byte 13 = subcmd 0x02, byte 14 = fw major, byte 15 = fw minor
     if (data.byteLength < 17) return;
-    if (data.getUint8(13) !== 0x02) return;
+    if ((data.getUint8(12) & 0x80) === 0 || data.getUint8(13) !== 0x02) return;
     const major = data.getUint8(14);
     const minor = data.getUint8(15);
     if (major === 0 && minor === 0) return;
@@ -1403,13 +1767,23 @@ export class DualSenseControllerManager {
     session.input.identity.firmwareInfo = fw;
   }
 
-  private parseSwitchStickCalibration(session: HidDeviceSession, data: DataView): void {
+  private updateSwitchCalSource(session: HidDeviceSession): void {
+    if (session.switchUserCalLeft || session.switchUserCalRight) {
+      session.input.identity.calibrationSource = 'user_spi';
+    } else if (session.switchFactoryCalApplied) {
+      session.input.identity.calibrationSource = 'factory_spi';
+    } else {
+      session.input.identity.calibrationSource = 'default';
+    }
+  }
+
+  private parseSwitchSpiCalibration(session: HidDeviceSession, data: DataView): void {
     // WebHID report 0x21 (without reportId byte):
-    // byte 12 = ACK, byte 13 = subcmd 0x10, bytes 14..17 = SPI addr LE (0x603d), byte 18 = len 18, bytes 19..36 = cal
-    if (data.byteLength < 37) return;
-    if (data.getUint8(13) !== 0x10) return;
+    // byte 12 = ACK (bit 7 set), byte 13 = subcmd 0x10, bytes 14..17 = SPI addr LE, byte 18 = len, bytes 19.. = payload
+    if (data.byteLength < 20) return;
+    if ((data.getUint8(12) & 0x80) === 0 || data.getUint8(13) !== 0x10) return;
     const addr = data.getUint32(14, true);
-    if (addr !== 0x603d) return;
+    const spiLen = data.getUint8(18);
 
     const u12Pair = (o: number): [number, number] => {
       const b0 = data.getUint8(o);
@@ -1417,35 +1791,104 @@ export class DualSenseControllerManager {
       const b2 = data.getUint8(o + 2);
       return [b0 | ((b1 & 0x0f) << 8), ((b1 >> 4) & 0x0f) | (b2 << 4)];
     };
-
-    // Left stick factory order at 0x603D: [max_above, center, min_below]
-    const [lxMax, lyMax] = u12Pair(19);
-    const [lxCtr, lyCtr] = u12Pair(22);
-    const [lxMin, lyMin] = u12Pair(25);
-
-    // Right stick factory order at 0x6046: [center, min_below, max_above]
-    const [rxCtr, ryCtr] = u12Pair(28);
-    const [rxMin, ryMin] = u12Pair(31);
-    const [rxMax, ryMax] = u12Pair(34);
-
     const validAxis = (center: number, minD: number, maxD: number) =>
       center >= 900 && center <= 3200 && minD >= 400 && minD <= 2400 && maxD >= 400 && maxD <= 2400;
 
-    if (validAxis(lxCtr, lxMin, lxMax) && validAxis(lyCtr, lyMin, lyMax)) {
-      session.switchCal.lx = { center: lxCtr, minDelta: lxMin, maxDelta: lxMax };
-      session.switchCal.ly = { center: lyCtr, minDelta: lyMin, maxDelta: lyMax };
+    if (addr === 0x8010 && spiLen >= 22 && data.byteLength >= 41) {
+      // User stick calibration at 0x8010: left magic 0xB2 0xA1 at [19..20] + 9B [21..29];
+      // right magic 0xB2 0xA1 at [30..31] + 9B [32..40].
+      if (data.getUint8(19) === 0xb2 && data.getUint8(20) === 0xa1) {
+        const [lxMax, lyMax] = u12Pair(21);
+        const [lxCtr, lyCtr] = u12Pair(24);
+        const [lxMin, lyMin] = u12Pair(27);
+        if (validAxis(lxCtr, lxMin, lxMax) && validAxis(lyCtr, lyMin, lyMax)) {
+          session.switchCal.lx = { center: lxCtr, minDelta: lxMin, maxDelta: lxMax };
+          session.switchCal.ly = { center: lyCtr, minDelta: lyMin, maxDelta: lyMax };
+          session.switchUserCalLeft = true;
+        }
+      }
+      if (data.getUint8(30) === 0xb2 && data.getUint8(31) === 0xa1) {
+        const [rxCtr, ryCtr] = u12Pair(32);
+        const [rxMin, ryMin] = u12Pair(35);
+        const [rxMax, ryMax] = u12Pair(38);
+        if (validAxis(rxCtr, rxMin, rxMax) && validAxis(ryCtr, ryMin, ryMax)) {
+          session.switchCal.rx = { center: rxCtr, minDelta: rxMin, maxDelta: rxMax };
+          session.switchCal.ry = { center: ryCtr, minDelta: ryMin, maxDelta: ryMax };
+          session.switchUserCalRight = true;
+        }
+      }
+      this.updateSwitchCalSource(session);
+      return;
     }
-    if (validAxis(rxCtr, rxMin, rxMax) && validAxis(ryCtr, ryMin, ryMax)) {
-      session.switchCal.rx = { center: rxCtr, minDelta: rxMin, maxDelta: rxMax };
-      session.switchCal.ry = { center: ryCtr, minDelta: ryMin, maxDelta: ryMax };
+
+    if (addr === 0x603d && spiLen >= 18 && data.byteLength >= 37) {
+      // Factory stick calibration at 0x603D: only populate sticks not overridden by user SPI 0x8010
+      const [lxMax, lyMax] = u12Pair(19);
+      const [lxCtr, lyCtr] = u12Pair(22);
+      const [lxMin, lyMin] = u12Pair(25);
+      const [rxCtr, ryCtr] = u12Pair(28);
+      const [rxMin, ryMin] = u12Pair(31);
+      const [rxMax, ryMax] = u12Pair(34);
+
+      if (!session.switchUserCalLeft && validAxis(lxCtr, lxMin, lxMax) && validAxis(lyCtr, lyMin, lyMax)) {
+        session.switchCal.lx = { center: lxCtr, minDelta: lxMin, maxDelta: lxMax };
+        session.switchCal.ly = { center: lyCtr, minDelta: lyMin, maxDelta: lyMax };
+        session.switchFactoryCalApplied = true;
+      }
+      if (!session.switchUserCalRight && validAxis(rxCtr, rxMin, rxMax) && validAxis(ryCtr, ryMin, ryMax)) {
+        session.switchCal.rx = { center: rxCtr, minDelta: rxMin, maxDelta: rxMax };
+        session.switchCal.ry = { center: ryCtr, minDelta: ryMin, maxDelta: ryMax };
+        session.switchFactoryCalApplied = true;
+      }
+      this.updateSwitchCalSource(session);
+      return;
+    }
+
+    if (addr === 0x6020 && spiLen >= 18 && data.byteLength >= 37) {
+      // Factory IMU calibration at 0x6020:
+      // gyro raw offset (X, Y, Z) at 0x602C..0x6031 -> bytes 31..36
+      // gyro sensitivity coeff (X, Y, Z at 936 deg/s) at 0x6032..0x6037 -> bytes 37..42
+      const gxOff = data.getInt16(31, true);
+      const gyOff = data.getInt16(33, true);
+      const gzOff = data.getInt16(35, true);
+      const validBias = (v: number) => Math.abs(v) <= 2048;
+      const bx = validBias(gxOff) ? gxOff : 0;
+      const by = validBias(gyOff) ? gyOff : 0;
+      const bz = validBias(gzOff) ? gzOff : 0;
+      session.gyroBias = { x: bx, y: by, z: bz };
+
+      if (spiLen >= 24 && data.byteLength >= 43) {
+        const defScale = 1 / SWITCH_PRO_GYRO_DEFAULT_LSB_PER_NORM;
+        const axisScale = (coeff: number, bias: number): number => {
+          const denom = coeff - bias;
+          if (denom < 8000 || denom > 20000) return defScale;
+          return 936 / denom / GYRO_NORM_DEG_PER_SEC;
+        };
+        session.gyroScale = {
+          x: axisScale(data.getInt16(37, true), bx),
+          y: axisScale(data.getInt16(39, true), by),
+          z: axisScale(data.getInt16(41, true), bz),
+        };
+      }
     }
   }
 
   private handleSwitchProInputReport(session: HidDeviceSession, event: HIDInputReportEvent): void {
     const { reportId, data } = event;
     if (reportId === 0x21) {
-      this.parseSwitchStickCalibration(session, data);
+      this.parseSwitchSpiCalibration(session, data);
       this.parseSwitchDeviceInfo(session, data);
+      const pending = session.switchPendingAck;
+      if (pending && data.byteLength >= 14) {
+        const ack = data.getUint8(12);
+        const sub = data.getUint8(13);
+        const addrMatch =
+          pending.expectedSpiAddr === undefined ||
+          (data.byteLength >= 18 && data.getUint32(14, true) === pending.expectedSpiAddr);
+        if ((ack & 0x80) !== 0 && sub === pending.subcmd && addrMatch) {
+          this.clearSwitchPendingAck(session, true);
+        }
+      }
     }
     if ((reportId !== 0x30 && reportId !== 0x21) || data.byteLength < 11) {
       return;
@@ -1455,14 +1898,7 @@ export class DualSenseControllerManager {
     const now = performance.now();
 
     if (reportId === 0x30) {
-      session.reportTimes.push(now);
-      if (session.reportTimes.length > 33) session.reportTimes.shift();
-      if (session.reportTimes.length >= 6) {
-        const spanMs = session.reportTimes[session.reportTimes.length - 1] - session.reportTimes[0];
-        if (spanMs > 10) {
-          input.observedReportHz = Math.round(((session.reportTimes.length - 1) * 1000) / spanMs);
-        }
-      }
+      this.recordReportTimestamp(session, now);
     }
 
     // Battery (byte 1 in WebHID DataView): upper 3 bits = 0..4 bars, bit 4 (0x10) = charging
@@ -1550,21 +1986,25 @@ export class DualSenseControllerManager {
       const avgAx = sumAx / 3;
       const avgAy = sumAy / 3;
       const avgAz = sumAz / 3;
-      const avgGx = sumGx / 3;
-      const avgGy = sumGy / 3;
-      const avgGz = sumGz / 3;
+      const avgGx = sumGx / 3 - session.gyroBias.x;
+      const avgGy = sumGy / 3 - session.gyroBias.y;
+      const avgGz = sumGz / 3 - session.gyroBias.z;
 
-      const clamp1 = (v: number) => Math.max(-1, Math.min(1, v));
+      const clampAcc = (v: number) => Math.max(-8, Math.min(8, v)) + 0;
+      const clampGyro = (v: number) => Math.max(-4, Math.min(4, v)) + 0;
       // Normalized to Gamepadly's canonical frame (+X right, +Y up, +Z toward player, matching DualSense & SDL3).
       // Native Switch Pro 1 (057E:2009) hardware IMU is (+X forward, +Y left, +Z up), so both accel and gyro
       // share the exact proper right-handed basis change: (-Pro1.Y, +Pro1.Z, -Pro1.X), det = +1.
-      input.accel.x = clamp1(-avgAy / 4096);
-      input.accel.y = clamp1(avgAz / 4096);
-      input.accel.z = clamp1(-avgAx / 4096);
-      input.gyro.x = clamp1(-avgGy / 8192);
-      input.gyro.y = clamp1(avgGz / 8192);
-      input.gyro.z = clamp1(-avgGx / 8192);
+      // Accel is in g (±8g); gyro is normalized to GYRO_NORM_DEG_PER_SEC (1.0 = 500 °/s, full scale ±2000 °/s).
+      input.accel.x = clampAcc(-avgAy / 4096);
+      input.accel.y = clampAcc(avgAz / 4096);
+      input.accel.z = clampAcc(-avgAx / 4096);
+      input.gyro.x = clampGyro(-avgGy * session.gyroScale.y);
+      input.gyro.y = clampGyro(avgGz * session.gyroScale.z);
+      input.gyro.z = clampGyro(-avgGx * session.gyroScale.x);
     }
+
+    this.emitRawInput(session, now);
   }
 
   /**
@@ -1583,6 +2023,7 @@ export class DualSenseControllerManager {
     if (!session) return;
 
     this.clearLegacyRumbleTimer(session, false);
+    this.clearSwitchPendingAck(session, false);
     this.clearSwitchRumbleTimers(session);
 
     try {
@@ -1642,6 +2083,7 @@ export class DualSenseControllerManager {
     for (const [slotId, session] of this.hidSessions.entries()) {
       if (session.device === e.device) {
         this.clearLegacyRumbleTimer(session, false);
+        this.clearSwitchPendingAck(session, false);
         this.clearSwitchRumbleTimers(session);
         session.device.removeEventListener('inputreport', session.boundInputReport);
         this.hidSessions.delete(slotId);
@@ -1669,16 +2111,9 @@ export class DualSenseControllerManager {
 
     const input = session.input;
 
-    // Track browser-observed WebHID report rate (rolling 32-sample window)
+    // Track browser-observed WebHID report rate (time-windowed with gap & burst guards)
     const now = performance.now();
-    session.reportTimes.push(now);
-    if (session.reportTimes.length > 33) session.reportTimes.shift();
-    if (session.reportTimes.length >= 6) {
-      const spanMs = session.reportTimes[session.reportTimes.length - 1] - session.reportTimes[0];
-      if (spanMs > 10) {
-        input.observedReportHz = Math.round(((session.reportTimes.length - 1) * 1000) / spanMs);
-      }
-    }
+    this.recordReportTimestamp(session, now);
 
     // Raw 8-bit axis normalization with ZERO hidden deadzone: 0 -> -1, 128 -> 0, 255 -> +1
     const normRaw = (v: number) => {
@@ -1732,14 +2167,18 @@ export class DualSenseControllerManager {
     }
     session.prevBtnMask = btnMask;
 
-    // Gyroscope & Accelerometer (signed 16-bit LE, USB offsets 15..26)
+    // Gyroscope & Accelerometer (signed 16-bit LE, USB offsets 15..26).
+    // Gyro normalized to GYRO_NORM_DEG_PER_SEC (1.0 = 500 °/s, full scale ±2000 °/s = ±4.0, matching Switch Pro).
+    // Accel normalized to g (8192 LSB/g, ±4g hardware range without ±1g clipping).
     if (data.byteLength > offset + 26) {
-      input.gyro.x = Math.max(-1, Math.min(1, data.getInt16(offset + 15, true) / 16384));
-      input.gyro.y = Math.max(-1, Math.min(1, data.getInt16(offset + 17, true) / 16384));
-      input.gyro.z = Math.max(-1, Math.min(1, data.getInt16(offset + 19, true) / 16384));
-      input.accel.x = Math.max(-1, Math.min(1, data.getInt16(offset + 21, true) / 8192));
-      input.accel.y = Math.max(-1, Math.min(1, data.getInt16(offset + 23, true) / 8192));
-      input.accel.z = Math.max(-1, Math.min(1, data.getInt16(offset + 25, true) / 8192));
+      const clampGyro = (v: number) => Math.max(-4, Math.min(4, v)) + 0;
+      const clampAcc = (v: number) => Math.max(-4, Math.min(4, v)) + 0;
+      input.gyro.x = clampGyro((data.getInt16(offset + 15, true) - session.gyroBias.x) * session.gyroScale.x);
+      input.gyro.y = clampGyro((data.getInt16(offset + 17, true) - session.gyroBias.y) * session.gyroScale.y);
+      input.gyro.z = clampGyro((data.getInt16(offset + 19, true) - session.gyroBias.z) * session.gyroScale.z);
+      input.accel.x = clampAcc(data.getInt16(offset + 21, true) / 8192);
+      input.accel.y = clampAcc(data.getInt16(offset + 23, true) / 8192);
+      input.accel.z = clampAcc(data.getInt16(offset + 25, true) / 8192);
     }
 
     // Touchpad finger 0 (offsets 32..35) & finger 1 (offsets 36..39)
@@ -1761,17 +2200,27 @@ export class DualSenseControllerManager {
     parseFinger(offset + 32, input.touch);
     parseFinger(offset + 36, input.touch2);
 
-    // Battery telemetry (USB offset 52)
+    // Battery telemetry (USB offset 52): state 0 = discharging, 1 = charging, 2 = full;
+    // error codes (0xa/0xb/0xf) mark battery status unknown rather than reporting bogus percentages.
     if (data.byteLength > offset + 52) {
       const battByte = data.getUint8(offset + 52);
       const level = battByte & 0x0f; // 0..10
       const state = (battByte >> 4) & 0x0f;
-      input.battery.charging = state === 1;
-      input.battery.full = state === 2;
-      input.battery.percent =
-        state === 2 ? 100 : Math.min(100, Math.round(((level + 0.5) / 10) * 100));
-      input.battery.known = true;
+      if (state <= 2) {
+        input.battery.charging = state === 1;
+        input.battery.full = state === 2;
+        input.battery.percent =
+          state === 2 ? 100 : Math.min(100, Math.round(((level + 0.5) / 10) * 100));
+        input.battery.known = true;
+      } else {
+        input.battery.percent = 0;
+        input.battery.charging = false;
+        input.battery.full = false;
+        input.battery.known = false;
+      }
     }
+
+    this.emitRawInput(session, now);
   }
 
   private populateGamepadInput(pad: ExtendedGamepad, out: UnifiedInputState): UnifiedInputState {
@@ -1839,7 +2288,10 @@ export class DualSenseControllerManager {
    */
   public getInputStateForSlot(slotId: string): UnifiedInputState {
     const hidSession = this.getHidSessionForSlot(slotId);
-    if (hidSession) return hidSession.input;
+    if (hidSession) {
+      this.refreshReportRateFreshness(hidSession);
+      return hidSession.input;
+    }
 
     const pad = this.getGamepadForSlot(slotId);
     if (pad) {
@@ -1860,6 +2312,7 @@ export class DualSenseControllerManager {
     }
     const activeHid = this.getActiveHidSession();
     if (activeHid) {
+      this.refreshReportRateFreshness(activeHid);
       return activeHid.input;
     }
 
@@ -2470,13 +2923,16 @@ export class DualSenseControllerManager {
     return this.flushSessionOutput(session, opts);
   }
 
-  public async setAudioConfig(cfg: {
-    speakerVolume?: number;
-    headphoneVolume?: number;
-    audioRoute?: AudioRouteMode;
-    speakerPreamp?: number;
-  }): Promise<boolean> {
-    const session = this.getActiveHidSession();
+  public async setAudioConfig(
+    cfg: {
+      speakerVolume?: number;
+      headphoneVolume?: number;
+      audioRoute?: AudioRouteMode;
+      speakerPreamp?: number;
+    },
+    slotId?: string
+  ): Promise<boolean> {
+    const session = this.getHidSessionForSlot(slotId);
     if (!session || session.kind !== 'dualsense') return false;
     if (cfg.speakerVolume !== undefined) session.outState.speakerVolume = cfg.speakerVolume;
     if (cfg.headphoneVolume !== undefined) session.outState.headphoneVolume = cfg.headphoneVolume;

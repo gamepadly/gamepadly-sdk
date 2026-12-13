@@ -56,4 +56,48 @@ describe('360° circularity measurement', () => {
     expect(path.startsWith('M')).toBe(true);
     expect(path.endsWith('Z')).toBe(true);
   });
+
+  it('splits non-contiguous swept arcs into separate subpaths without false chords and merges wrap-around across 0 deg', () => {
+    const c = createCircularity();
+    // Sweep two opposite quadrants only (sectors 0..10 and 36..46)
+    for (const range of [
+      [0, 10],
+      [36, 46],
+    ] as const) {
+      for (let i = range[0]; i <= range[1]; i++) {
+        const a = ((i + 0.5) / SECTORS) * Math.PI * 2;
+        updateCircularity(c, Math.cos(a), Math.sin(a));
+      }
+    }
+    const splitPath = buildSectorPath(c.sectors, 80, 80, 58);
+    expect(splitPath.endsWith('Z')).toBe(false);
+    expect(splitPath.match(/M/g)).toHaveLength(2);
+
+    // Wrap-around single arc across sector 71 -> 0 (sectors 68..71 and 0..4) merges into 1 subpath
+    const wrap = createCircularity();
+    for (const i of [68, 69, 70, 71, 0, 1, 2, 3, 4]) {
+      const a = ((i + 0.5) / SECTORS) * Math.PI * 2;
+      updateCircularity(wrap, Math.cos(a), Math.sin(a));
+    }
+    const wrapPath = buildSectorPath(wrap.sectors, 80, 80, 58);
+    expect(wrapPath.endsWith('Z')).toBe(false);
+    expect(wrapPath.match(/M/g)).toHaveLength(1);
+
+    // 4-sector (20 deg) contiguous gap straddling 71 -> 0 ([70, 71, 0, 1]) MUST NOT falsely close with Z
+    const gapAtZero = createCircularity();
+    for (let i = 2; i <= 69; i++) {
+      const a = ((i + 0.5) / SECTORS) * Math.PI * 2;
+      updateCircularity(gapAtZero, Math.cos(a), Math.sin(a));
+    }
+    const gapPath = buildSectorPath(gapAtZero.sectors, 80, 80, 58);
+    expect(gapPath.endsWith('Z')).toBe(false);
+    expect(gapPath.match(/M/g)).toHaveLength(1);
+
+    // Isolated single-sector hit emits M x,y L x,y so round linecaps draw a visible point
+    const single = createCircularity();
+    const a10 = ((10 + 0.5) / SECTORS) * Math.PI * 2;
+    updateCircularity(single, Math.cos(a10), Math.sin(a10));
+    const dotPath = buildSectorPath(single.sectors, 80, 80, 58);
+    expect(dotPath).toMatch(/^M[\d.]+,[\d.]+ L[\d.]+,[\d.]+$/);
+  });
 });

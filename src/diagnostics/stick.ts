@@ -43,6 +43,16 @@ export interface StickDriftTrackerOptions {
    * separated by many seconds do not inflate jitter. Default `1000` ms.
    */
   jitterWindowMs?: number;
+  /**
+   * Continuous duration (ms) a stick must stay steadily pegged outside `restMaxMagnitude`
+   * (within `severeStuckMaxDelta`) before reporting `'severe_stuck'`. Default `3500` ms.
+   */
+  severeStuckMs?: number;
+  /**
+   * Max per-axis delta around the stuck anchor to classify an out-of-band stick as
+   * mechanically stuck rather than actively steered. Default `0.035`.
+   */
+  severeStuckMaxDelta?: number;
   /** Verdict thresholds (partial overrides merge with `DEFAULT_DRIFT_THRESHOLDS`). */
   thresholds?: Partial<DriftThresholds>;
 }
@@ -54,7 +64,7 @@ export interface ButtonBounceTrackerOptions {
   pressIntervalMaxMs?: number;
 }
 
-export type StickDriftVerdict = 'waiting' | 'normal' | 'mild' | 'drift';
+export type StickDriftVerdict = 'waiting' | 'normal' | 'mild' | 'drift' | 'severe_stuck';
 
 /** Minimum inward radial drop while returning from an active push that defers settle completion. */
 const SETTLE_PROGRESS_EPS = 0.015;
@@ -86,6 +96,11 @@ interface StickRestState {
   settled: boolean;
   peakOffset: number;
   peakJitter: number;
+  stuckAnchorX: number;
+  stuckAnchorY: number;
+  stuckSince: number | null;
+  stuckMaxMag: number;
+  severeStuck: boolean;
 }
 
 function createRestState(): StickRestState {
@@ -100,6 +115,11 @@ function createRestState(): StickRestState {
     settled: false,
     peakOffset: 0,
     peakJitter: 0,
+    stuckAnchorX: 0,
+    stuckAnchorY: 0,
+    stuckSince: null,
+    stuckMaxMag: 0,
+    severeStuck: false,
   };
 }
 
@@ -126,6 +146,8 @@ export class StickDriftTracker {
   private readonly settleMs: number;
   private readonly exitGuardMs: number;
   private readonly jitterWindowMs: number;
+  private readonly severeStuckMs: number;
+  private readonly severeStuckMaxDelta: number;
   private readonly thresholds: DriftThresholds;
 
   constructor(options: StickDriftTrackerOptions = {}) {
@@ -133,11 +155,15 @@ export class StickDriftTracker {
     this.settleMs = Math.max(0, options.settleMs ?? 350);
     this.exitGuardMs = Math.max(0, options.exitGuardMs ?? 550);
     this.jitterWindowMs = Math.max(0, options.jitterWindowMs ?? 1000);
+    this.severeStuckMs = Math.max(200, options.severeStuckMs ?? 3500);
+    this.severeStuckMaxDelta = Math.max(0.005, options.severeStuckMaxDelta ?? 0.035);
     this.thresholds = { ...DEFAULT_DRIFT_THRESHOLDS, ...options.thresholds };
   }
 
   private commitSample(state: StickRestState, sample: RestSample): void {
     state.returningFromActive = false;
+    state.severeStuck = false;
+    state.stuckMaxMag = 0;
     state.settled = true;
     if (sample.mag > state.peakOffset) state.peakOffset = sample.mag;
 
@@ -178,8 +204,43 @@ export class StickDriftTracker {
       state.pendingHead = 0;
       state.jitterWindow.length = 0;
       state.jitterWindowHead = 0;
+
+      // Detect sticks mechanically pegged outside the rest band without intentional steering motion
+      if (state.stuckSince === null) {
+        state.stuckAnchorX = x;
+        state.stuckAnchorY = y;
+        state.stuckSince = now;
+        state.stuckMaxMag = mag;
+      } else if (
+        Math.abs(x - state.stuckAnchorX) > this.severeStuckMaxDelta ||
+        Math.abs(y - state.stuckAnchorY) > this.severeStuckMaxDelta
+      ) {
+        const moveDist = Math.hypot(x - state.stuckAnchorX, y - state.stuckAnchorY);
+        state.stuckAnchorX = x;
+        state.stuckAnchorY = y;
+        state.stuckSince = now;
+        if (state.severeStuck) {
+          // Large deliberate steering away from the pegged point proves the stick is actively controlled;
+          // smaller anchor creep preserves the highest observed pegged offset without shrinking it.
+          if (moveDist > Math.max(0.12, this.severeStuckMaxDelta * 3)) {
+            state.severeStuck = false;
+            state.stuckMaxMag = mag;
+          } else if (mag > state.stuckMaxMag) {
+            state.stuckMaxMag = mag;
+          }
+        } else {
+          state.stuckMaxMag = mag;
+        }
+      } else {
+        if (mag > state.stuckMaxMag) state.stuckMaxMag = mag;
+        if (now - state.stuckSince >= this.severeStuckMs) {
+          state.severeStuck = true;
+        }
+      }
       return;
     }
+
+    state.stuckSince = null;
 
     if (state.inRestSince === null) {
       state.inRestSince = now;
@@ -227,6 +288,16 @@ export class StickDriftTracker {
   }
 
   private snapshotAxis(state: StickRestState): StickRestMetrics {
+    if (state.severeStuck) {
+      const peakOffset = Number(Math.max(state.peakOffset, state.stuckMaxMag).toFixed(4));
+      const peakJitter = Number(state.peakJitter.toFixed(4));
+      return {
+        settled: true,
+        peakOffset,
+        peakJitter,
+        verdict: 'severe_stuck',
+      };
+    }
     const peakOffset = Number(state.peakOffset.toFixed(4));
     const peakJitter = Number(state.peakJitter.toFixed(4));
     return {

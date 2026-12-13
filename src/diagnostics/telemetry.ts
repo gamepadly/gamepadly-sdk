@@ -9,6 +9,7 @@ import {
   type ButtonName,
   type ControllerBrand,
   type ControllerSlotInfo,
+  type HidRawSampleEvent,
   type UnifiedInputState,
 } from '../hid/index.js';
 import { SlotAutoSwitcher, type SlotMotionSample } from '../input/slotSwitcher.js';
@@ -26,6 +27,8 @@ export interface TelemetrySource {
   getActiveSlotId(): string | null;
   getInputState(slotId?: string): UnifiedInputState;
   setActiveSlot(slotId: string): boolean;
+  /** Optional native-rate WebHID packet stream used for bounce & circularity capture without 60 Hz loss. */
+  onRawInput?: (fn: (evt: HidRawSampleEvent) => void) => () => void;
 }
 
 export interface ControllerTelemetryOptions {
@@ -74,6 +77,8 @@ export interface ControllerTelemetry {
   resetActive(): void;
   /** Returns (creating if needed) the stored measurements for a controller key. */
   getDiagnostics(slotKey: string): SlotDiagnostics;
+  /** Unsubscribes from any native-rate WebHID raw input stream. */
+  dispose(): void;
 }
 
 export function createControllerTelemetry(options: ControllerTelemetryOptions): ControllerTelemetry {
@@ -99,6 +104,24 @@ export function createControllerTelemetry(options: ControllerTelemetryOptions): 
     }
     return d;
   };
+
+  // Feed circularity, micro-switch bounce, and tested-button state at native WebHID packet rate
+  // (up to 1000 Hz) so 1-15 ms contact bounces and fast rim sweeps are never dropped between 60 Hz rAF frames.
+  let unsubRaw: (() => void) | null =
+    typeof source.onRawInput === 'function'
+      ? source.onRawInput((evt) => {
+          if (brandFilter && source.getInputState(evt.slotId).identity.brand !== brandFilter) {
+            return;
+          }
+          const d = getDiagnostics(evt.slotId);
+          updateCircularity(d.circularity.left, evt.lx, evt.ly);
+          updateCircularity(d.circularity.right, evt.rx, evt.ry);
+          d.bounce.update(evt.buttons as Record<ButtonName, boolean>, evt.now);
+          for (const [btn, pressed] of Object.entries(evt.buttons) as Array<[ButtonName, boolean]>) {
+            if (pressed) d.tested.add(btn);
+          }
+        })
+      : null;
 
   return {
     update(now) {
@@ -153,10 +176,14 @@ export function createControllerTelemetry(options: ControllerTelemetryOptions): 
           : source.getInputState();
 
       if (input.connected) {
+        diagnostics.drift.update(input.lx, input.ly, input.rx, input.ry, now);
         updateCircularity(diagnostics.circularity.left, input.lx, input.ly);
         updateCircularity(diagnostics.circularity.right, input.rx, input.ry);
-        diagnostics.drift.update(input.lx, input.ly, input.rx, input.ry, now);
-        diagnostics.bounce.update(input.buttons, now);
+        // When WebHID raw packets are actively subscribed, skip frame-rate bounce polling
+        // so 60 Hz rAF timing cannot mask sub-frame contact edges.
+        if (!unsubRaw || input.source !== 'webhid') {
+          diagnostics.bounce.update(input.buttons, now);
+        }
         for (const [btn, pressed] of Object.entries(input.buttons) as Array<[ButtonName, boolean]>) {
           if (pressed) diagnostics.tested.add(btn);
         }
@@ -175,5 +202,10 @@ export function createControllerTelemetry(options: ControllerTelemetryOptions): 
     },
 
     getDiagnostics,
+
+    dispose() {
+      unsubRaw?.();
+      unsubRaw = null;
+    },
   };
 }

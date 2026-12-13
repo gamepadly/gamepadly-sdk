@@ -88,4 +88,101 @@ describe('@gamepadly/sdk/diagnostics createControllerTelemetry', () => {
     expect(frame.slotKey).toBe('__none_sony__');
     expect(frame.input.connected).toBe(false);
   });
+
+  it('captures sub-frame micro-switch bounce and circularity peaks from onRawInput and cleans up on dispose()', () => {
+    const hidSlot: ControllerSlotInfo = {
+      ...slot('hid-1', 'sony'),
+      source: 'webhid',
+    };
+    const listeners = new Set<
+      (ev: {
+        slotId: string;
+        now: number;
+        lx: number;
+        ly: number;
+        rx: number;
+        ry: number;
+        l2: number;
+        r2: number;
+        buttons: UnifiedInputState['buttons'];
+      }) => void
+    >();
+    const source = makeSource([hidSlot], 'hid-1');
+    const hidState = source.states.get('hid-1')!;
+    hidState.source = 'webhid';
+    source.onRawInput = (fn) => {
+      listeners.add(fn);
+      return () => {
+        listeners.delete(fn);
+      };
+    };
+
+    const telemetry = createControllerTelemetry({ source });
+    expect(listeners.size).toBe(1);
+
+    // Emit a 4ms micro-switch drop + re-press completely between two 60Hz animation frames (t=100 -> t=116.7)
+    const emit = (r1: boolean, lx: number, now: number) => {
+      const buttons = { ...createEmptyInput().buttons, r1 };
+      for (const fn of listeners) {
+        fn({ slotId: 'hid-1', now, lx, ly: 0, rx: 0, ry: 0, l2: 0, r2: 0, buttons });
+      }
+    };
+
+    emit(true, 1.0, 100);
+    emit(false, 0.95, 104);
+    emit(true, 0.9, 108);
+    hidState.buttons.r1 = true;
+
+    const frame = telemetry.update(116.7);
+    expect(frame.diagnostics.bounce.getBouncedButtons()).toEqual(['r1']);
+    expect(frame.diagnostics.tested.has('r1')).toBe(true);
+    expect(frame.diagnostics.circularity.left.coveragePct).toBeGreaterThan(0);
+
+    telemetry.dispose();
+    expect(listeners.size).toBe(0);
+
+    // After dispose(), frame-rate bounce fallback works again instead of staying permanently disabled
+    hidState.buttons.l1 = true;
+    telemetry.update(200);
+    hidState.buttons.l1 = false;
+    telemetry.update(220);
+    hidState.buttons.l1 = true;
+    const afterDispose = telemetry.update(240);
+    expect(afterDispose.diagnostics.bounce.getBouncedButtons()).toContain('l1');
+  });
+
+  it('filters out non-matching brands in onRawInput when brandFilter is set', () => {
+    const sonySlot: ControllerSlotInfo = { ...slot('hid-1', 'sony'), source: 'webhid' };
+    const nintendoSlot: ControllerSlotInfo = { ...slot('hid-2', 'nintendo'), source: 'webhid' };
+    const listeners = new Set<
+      (ev: {
+        slotId: string;
+        now: number;
+        lx: number;
+        ly: number;
+        rx: number;
+        ry: number;
+        l2: number;
+        r2: number;
+        buttons: UnifiedInputState['buttons'];
+      }) => void
+    >();
+    const source = makeSource([sonySlot, nintendoSlot], 'hid-1');
+    source.states.get('hid-1')!.identity.brand = 'sony';
+    source.states.get('hid-2')!.identity.brand = 'nintendo';
+    source.onRawInput = (fn) => {
+      listeners.add(fn);
+      return () => {
+        listeners.delete(fn);
+      };
+    };
+
+    const telemetry = createControllerTelemetry({ source, brandFilter: 'sony' });
+    const buttons = { ...createEmptyInput().buttons, cross: true };
+    for (const fn of listeners) {
+      fn({ slotId: 'hid-2', now: 100, lx: 1, ly: 0, rx: 0, ry: 0, l2: 0, r2: 0, buttons });
+    }
+    expect(telemetry.getDiagnostics('hid-2').tested.size).toBe(0);
+    telemetry.dispose();
+  });
 });

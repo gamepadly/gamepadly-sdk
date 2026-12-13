@@ -8,6 +8,7 @@ import {
   encodeSwitchHdRumbleSide,
   encodeTriggerEffect,
   identifyGamepadFromId,
+  GYRO_NORM_DEG_PER_SEC,
 } from '../hid/index.js';
 
 function referenceCrc32(bytes: number[]): number {
@@ -113,7 +114,10 @@ describe('identifyGamepadFromId', () => {
     ['DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)', 'sony', 'dualsense'],
     ['DualSense Edge Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0df2)', 'sony', 'dualsense_edge'],
     ['Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 09cc)', 'sony', 'dualshock4'],
+    ['DUALSHOCK 4 USB Wireless Adaptor (STANDARD GAMEPAD Vendor: 054c Product: 0ba0)', 'sony', 'dualshock4'],
+    ['Sony Unknown Pad (STANDARD GAMEPAD Vendor: 054c Product: 9999)', 'sony', 'generic'],
     ['Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)', 'xbox', 'xbox_series'],
+    ['Xbox One S Controller (STANDARD GAMEPAD Vendor: 045e Product: 02ea)', 'xbox', 'xbox_one'],
     ['Xbox Wireless Controller (STANDARD GAMEPAD)', 'xbox', 'xbox_series'],
     ['045e-0b13-Xbox Wireless Controller', 'xbox', 'xbox_series'],
     ['054c-0ce6-DualSense Wireless Controller', 'sony', 'dualsense'],
@@ -383,7 +387,8 @@ describe('DualSenseControllerManager multi-slot & resetTriggers', () => {
 
     // Verify Switch Pro 0x30 6-axis IMU maps (+X forward, +Y left, +Z up) into canonical
     // DualSense/SDL3 frame (+X right, +Y up, +Z toward player): (-Pro1.Y, +Pro1.Z, -Pro1.X).
-    // Simulate tilting right (+Pro1.Ay, +Pro1.Gx) + pitching nose up (-Pro1.Ax, -Pro1.Gy) + yaw CCW (+Pro1.Gz)
+    // Gyro uses LSM6DS3 70 mdps/LSB (13371 / 936 ≈ 14.2842 LSB/(°/s) -> ~7142.1 LSB per 500 °/s).
+    const swLsbPer500 = 500 * (13371 / 936);
     const report30 = new Uint8Array(48);
     const dv = new DataView(report30.buffer);
     for (let s = 0; s < 3; s++) {
@@ -391,18 +396,18 @@ describe('DualSenseControllerManager multi-slot & resetTriggers', () => {
       dv.setInt16(base + 0, -2048, true); // Pro1 Ax = -0.5g (nose up -> canonical +az = +0.5)
       dv.setInt16(base + 2, 2048, true);  // Pro1 Ay = +0.5g (tilted right -> canonical -ax = -0.5)
       dv.setInt16(base + 4, 4096, true);  // Pro1 Az = +1.0g (up -> canonical +ay = +1.0)
-      dv.setInt16(base + 6, 4096, true);  // Pro1 Gx = +0.5 (tilt right -> canonical -gz = -0.5)
-      dv.setInt16(base + 8, -4096, true); // Pro1 Gy = -0.5 (nose up -> canonical +gx = +0.5)
-      dv.setInt16(base + 10, 2048, true); // Pro1 Gz = +0.25 (yaw CCW -> canonical +gy = +0.25)
+      dv.setInt16(base + 6, Math.round(swLsbPer500 * 0.5), true);   // Pro1 Gx = +250°/s -> canonical -gz = -0.5
+      dv.setInt16(base + 8, -Math.round(swLsbPer500 * 0.5), true);  // Pro1 Gy = -250°/s -> canonical +gx = +0.5
+      dv.setInt16(base + 10, Math.round(swLsbPer500 * 0.25), true); // Pro1 Gz = +125°/s -> canonical +gy = +0.25
     }
     inputCb!({ reportId: 0x30, data: dv });
     const imuState = mgr.getInputState();
     expect(imuState.accel.x).toBeCloseTo(-0.5, 4);
     expect(imuState.accel.y).toBeCloseTo(1.0, 4);
     expect(imuState.accel.z).toBeCloseTo(0.5, 4);
-    expect(imuState.gyro.x).toBeCloseTo(0.5, 4);
-    expect(imuState.gyro.y).toBeCloseTo(0.25, 4);
-    expect(imuState.gyro.z).toBeCloseTo(-0.5, 4);
+    expect(imuState.gyro.x).toBeCloseTo(0.5, 3);
+    expect(imuState.gyro.y).toBeCloseTo(0.25, 3);
+    expect(imuState.gyro.z).toBeCloseTo(-0.5, 3);
   });
 
   it('uses balanced DualSense speaker volume & preamp defaults on setAudioConfig()', async () => {
@@ -540,5 +545,496 @@ describe('DualSenseControllerManager multi-slot & resetTriggers', () => {
     await mgr.disconnect();
     expect(mgr.hidDeviceCount).toBe(0);
     expect(device.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('parses DualSense Feature 0x20 at offsets 23/27, calibrates gyro via Feature 0x05, keeps accel unclipped, and filters battery error states', async () => {
+    const usb = createMockDualSenseDevice('usb');
+    let inputCb: ((evt: { reportId: number; data: DataView }) => void) | null = null;
+    usb.device.addEventListener = vi.fn((type: string, cb: (evt: { reportId: number; data: DataView }) => void) => {
+      if (type === 'inputreport') inputCb = cb;
+    });
+
+    // Feature 0x20 layout after report ID (64B total USB report): [0..10] date, [11..18] time, [19..20] fw_type, [21..22] sw_series, [23..26] hw_info, [27..30] fw_ver
+    const feat20 = new Uint8Array(64);
+    feat20[0] = 0x20;
+    const enc = new TextEncoder();
+    feat20.set(enc.encode('Jul 04 2025'), 1);
+    feat20.set(enc.encode('12:34:56'), 12);
+    const dv20 = new DataView(feat20.buffer);
+    dv20.setUint32(1 + 23, 0x03110011, true);
+    dv20.setUint32(1 + 27, 0x00040520, true);
+
+    // Feature 0x05 layout (41B with report ID 0x05, per Linux hid-playstation.c):
+    // [0..5] bias (enters sensitivity denominator only, bias stays 0), [6..17] +/-, [18..21] speed +/-
+    // Include gyro_pitch_bias = 5 to verify both 41B (with ID) and 40B (without ID) avoid byte-shift collision.
+    const feat05 = new Uint8Array(41);
+    feat05[0] = 0x05;
+    const dv05 = new DataView(feat05.buffer);
+    dv05.setInt16(1 + 0, 5, true);      // pitch bias = 5
+    dv05.setInt16(1 + 2, -10, true);    // yaw bias = -10
+    dv05.setInt16(1 + 4, 15, true);     // roll bias = 15
+    dv05.setInt16(1 + 6, 8645, true);   // pitch plus -> |8645-5|+|−8635-5| = 17280 (16 LSB/deg/s)
+    dv05.setInt16(1 + 8, -8635, true);  // pitch minus
+    dv05.setInt16(1 + 10, 9170, true);  // yaw plus -> |9170-(-10)|+|-9190-(-10)| = 18360 (17 LSB/deg/s)
+    dv05.setInt16(1 + 12, -9190, true); // yaw minus
+    dv05.setInt16(1 + 14, 8655, true);  // roll plus -> 17280 (16 LSB/deg/s)
+    dv05.setInt16(1 + 16, -8625, true); // roll minus
+    dv05.setInt16(1 + 18, 540, true);   // speed plus (540 deg/s)
+    dv05.setInt16(1 + 20, 540, true);   // speed minus (540 deg/s) -> speed2x = 1080
+
+    usb.device.receiveFeatureReport = vi.fn(async (id: number) => {
+      if (id === 0x20) return new DataView(feat20.buffer);
+      if (id === 0x05) return new DataView(feat05.buffer);
+      throw new Error('unexpected feature report');
+    });
+
+    vi.stubGlobal('navigator', {
+      hid: {
+        getDevices: vi.fn(async () => [usb.device]),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      },
+    });
+
+    const mgr = new DualSenseControllerManager();
+    await mgr.reconnectAuthorized();
+
+    expect(mgr.firmwareInfo?.buildDate).toBe('Jul 04 2025');
+    expect(mgr.firmwareInfo?.buildTime).toBe('12:34:56');
+    expect(mgr.firmwareInfo?.hwInfoHex).toBe('0x03110011');
+    expect(mgr.firmwareInfo?.fwVersionHex).toBe('0x00040520');
+    expect(GYRO_NORM_DEG_PER_SEC).toBe(500);
+
+    // First send valid 80% battery, then an error code 0x0a -> percent must reset to 0 and known to false
+    const raw = new Uint8Array(63);
+    raw[0] = 128;
+    raw[1] = 128;
+    raw[2] = 128;
+    raw[3] = 128;
+    raw[7] = 0x08;
+    const dv = new DataView(raw.buffer);
+    raw[52] = (0 << 4) | 7; // discharging 75%
+    inputCb!({ reportId: 0x01, data: dv });
+    expect(mgr.getInputState().battery.known).toBe(true);
+    expect(mgr.getInputState().battery.percent).toBe(75);
+
+    // Gyro: raw 0 stays 0 (no phantom -bias offset), raw 8500 on yaw (17 LSB/deg/s) -> +1.0 (500 deg/s)
+    dv.setInt16(15, 0, true);
+    dv.setInt16(17, 8500, true);
+    dv.setInt16(19, 8000, true); // 16 LSB/deg/s -> +1.0 (500 deg/s)
+    dv.setInt16(21, 0, true);
+    dv.setInt16(23, 16384, true); // accelY = +2.0g (must NOT clip to 1.0)
+    dv.setInt16(25, -12288, true); // accelZ = -1.5g
+    raw[52] = (0x0a << 4) | 7; // battery voltage/temp error state -> known: false, percent: 0
+
+    const rawEvents: Array<{ slotId: string; now: number; buttons: Record<string, boolean> }> = [];
+    const unsub = mgr.onRawInput((ev) => rawEvents.push({ slotId: ev.slotId, now: ev.now, buttons: { ...ev.buttons } }));
+    const rawRefs: Array<Readonly<Record<string, boolean>>> = [];
+    const unsubRef = mgr.onRawInput((ev) => rawRefs.push(ev.buttons));
+    raw[8] = 0x02; // R1 pressed
+    inputCb!({ reportId: 0x01, data: dv });
+    raw[8] = 0x00; // R1 released -> prior rawRefs[0].r1 must stay true (shallow copy, not mutated in place)
+    inputCb!({ reportId: 0x01, data: dv });
+    unsub();
+    unsubRef();
+
+    const snap = mgr.getInputState();
+    expect(snap.gyro.x).toBe(0);
+    expect(snap.gyro.y).toBeCloseTo(1.0, 4);
+    expect(snap.gyro.z).toBeCloseTo(1.0, 4);
+    expect(snap.accel.y).toBeCloseTo(2.0, 5);
+    expect(snap.accel.z).toBeCloseTo(-1.5, 5);
+    expect(snap.battery).toEqual({ percent: 0, charging: false, full: false, known: false });
+    expect(rawEvents).toHaveLength(2);
+    expect(rawEvents[0].buttons.r1).toBe(true);
+    expect(rawRefs[0].r1).toBe(true);
+
+    // Also verify a 40-byte Feature 0x05 (ID stripped) starting with gyro_pitch_bias === 5 (0x05 0x00) does NOT shift offsets
+    const usbNoId = createMockDualSenseDevice('usb');
+    let inputCb2: ((evt: { reportId: number; data: DataView }) => void) | null = null;
+    usbNoId.device.addEventListener = vi.fn((type: string, cb: (evt: { reportId: number; data: DataView }) => void) => {
+      if (type === 'inputreport') inputCb2 = cb;
+    });
+    const feat05NoId = feat05.slice(1); // 40 bytes, byte[0] === 0x05 (low byte of pitchBias=5)
+    usbNoId.device.receiveFeatureReport = vi.fn(async (id: number) => {
+      if (id === 0x05) return new DataView(feat05NoId.buffer);
+      throw new Error('unexpected');
+    });
+    vi.stubGlobal('navigator', {
+      hid: {
+        getDevices: vi.fn(async () => [usbNoId.device]),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      },
+    });
+    const mgr2 = new DualSenseControllerManager();
+    await mgr2.reconnectAuthorized();
+    inputCb2!({ reportId: 0x01, data: dv });
+    expect(mgr2.getInputState().gyro.y).toBeCloseTo(1.0, 4);
+    expect(mgr2.getInputState().gyro.z).toBeCloseTo(1.0, 4);
+  });
+
+  it('computes time-windowed observedReportHz, resets cleanly across gaps, and nulls stale rate after 600ms', async () => {
+    const usb = createMockDualSenseDevice('usb');
+    let inputCb: ((evt: { reportId: number; data: DataView }) => void) | null = null;
+    usb.device.addEventListener = vi.fn((type: string, cb: (evt: { reportId: number; data: DataView }) => void) => {
+      if (type === 'inputreport') inputCb = cb;
+    });
+
+    vi.stubGlobal('navigator', {
+      hid: {
+        getDevices: vi.fn(async () => [usb.device]),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      },
+    });
+
+    let fakeNow = 1000;
+    const nowSpy = vi.spyOn(performance, 'now').mockImplementation(() => fakeNow);
+    try {
+      const mgr = new DualSenseControllerManager();
+      await mgr.reconnectAuthorized();
+
+      const raw = new Uint8Array(48);
+      raw[0] = 128;
+      raw[1] = 128;
+      raw[2] = 128;
+      raw[3] = 128;
+      raw[7] = 0x08;
+      const dv = new DataView(raw.buffer);
+
+      // Feed 21 packets spaced 4ms apart (250 Hz over 80ms)
+      for (let i = 0; i <= 20; i++) {
+        fakeNow = 1000 + i * 4;
+        inputCb!({ reportId: 0x01, data: dv });
+      }
+      expect(mgr.getInputState().observedReportHz).toBe(250);
+
+      // Silence for 700ms (> 600ms stale threshold) -> observedReportHz resets to null
+      fakeNow += 700;
+      expect(mgr.getInputState().observedReportHz).toBeNull();
+      expect(mgr.getConnectedControllers()[0].observedReportHz).toBeNull();
+
+      // Resuming after a >250ms gap starts a fresh window without dragging down the rate
+      for (let i = 0; i <= 10; i++) {
+        fakeNow += 8; // 125 Hz over 80ms
+        inputCb!({ reportId: 0x01, data: dv });
+      }
+      expect(mgr.getInputState().observedReportHz).toBe(125);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it('prefers Switch Pro user SPI 0x8010 over factory 0x603D per stick, applies 0x6020 IMU bias, and resolves via 0x21 ACK', async () => {
+    let inputCb: ((evt: { reportId: number; data: DataView }) => void) | null = null;
+    const packStick = (
+      xMaxAbove: number,
+      yMaxAbove: number,
+      xCenter: number,
+      yCenter: number,
+      xMinBelow: number,
+      yMinBelow: number
+    ) => [
+      xMaxAbove & 0xff,
+      ((yMaxAbove & 0x0f) << 4) | ((xMaxAbove >> 8) & 0x0f),
+      (yMaxAbove >> 4) & 0xff,
+      xCenter & 0xff,
+      ((yCenter & 0x0f) << 4) | ((xCenter >> 8) & 0x0f),
+      (yCenter >> 4) & 0xff,
+      xMinBelow & 0xff,
+      ((yMinBelow & 0x0f) << 4) | ((xMinBelow >> 8) & 0x0f),
+      (yMinBelow >> 4) & 0xff,
+    ];
+    const packRightStick = (
+      xCenter: number,
+      yCenter: number,
+      xMinBelow: number,
+      yMinBelow: number,
+      xMaxAbove: number,
+      yMaxAbove: number
+    ) => [
+      xCenter & 0xff,
+      ((yCenter & 0x0f) << 4) | ((xCenter >> 8) & 0x0f),
+      (yCenter >> 4) & 0xff,
+      xMinBelow & 0xff,
+      ((yMinBelow & 0x0f) << 4) | ((xMinBelow >> 8) & 0x0f),
+      (yMinBelow >> 4) & 0xff,
+      xMaxAbove & 0xff,
+      ((yMaxAbove & 0x0f) << 4) | ((xMaxAbove >> 8) & 0x0f),
+      (yMaxAbove >> 4) & 0xff,
+    ];
+
+    const swDevice = {
+      vendorId: 0x057e,
+      productId: 0x2009,
+      productName: 'Pro Controller',
+      opened: false,
+      collections: [
+        {
+          outputReports: [
+            { reportId: 0x01, items: [{ reportSize: 8, reportCount: 48 }] },
+            { reportId: 0x10, items: [{ reportSize: 8, reportCount: 9 }] },
+            { reportId: 0x80, items: [{ reportSize: 8, reportCount: 1 }] },
+          ],
+          inputReports: [{ reportId: 0x30 }, { reportId: 0x21 }],
+          featureReports: [],
+        },
+      ],
+      open: vi.fn(async () => {
+        swDevice.opened = true;
+      }),
+      close: vi.fn(async () => {
+        swDevice.opened = false;
+      }),
+      sendReport: vi.fn(async (reportId: number, data: BufferSource) => {
+        if (reportId !== 0x01 || !inputCb) return;
+        const bytes = ArrayBuffer.isView(data)
+          ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+          : new Uint8Array(data);
+        const subcmd = bytes[9];
+        const reply = new Uint8Array(48);
+        reply[12] = 0x80;
+        reply[13] = subcmd;
+        if (subcmd === 0x02) {
+          reply[14] = 3;
+          reply[15] = 48;
+        } else if (subcmd === 0x10) {
+          const addr = bytes[10] | (bytes[11] << 8);
+          const len = bytes[14];
+          reply[12] = 0x90;
+          reply[14] = bytes[10];
+          reply[15] = bytes[11];
+          reply[16] = bytes[12];
+          reply[17] = bytes[13];
+          reply[18] = len;
+          if (addr === 0x8010) {
+            // Valid user calibration on LEFT stick only (center 2200, range 1000); right magic is 0xFF
+            reply[19] = 0xb2;
+            reply[20] = 0xa1;
+            reply.set(packStick(1000, 1000, 2200, 2000, 1000, 1000), 21);
+            reply.fill(0xff, 30, 41);
+          } else if (addr === 0x603d) {
+            // Factory calibration: left center 2048, right center 1900 (range 1000)
+            reply.set(packStick(1000, 1000, 2048, 2048, 1000, 1000), 19);
+            reply.set(packRightStick(1900, 2048, 1000, 1000, 1000, 1000), 28);
+          } else if (addr === 0x6020) {
+            // Factory IMU gyro offset at bytes 31..36 (SPI 0x602C..0x6031) & scale coeff at bytes 37..42 (SPI 0x6032..0x6037)
+            const rdv = new DataView(reply.buffer);
+            rdv.setInt16(31, 40, true);
+            rdv.setInt16(33, -60, true);
+            rdv.setInt16(35, 80, true);
+            rdv.setInt16(37, 14040, true); // denom = 14000 -> 936/14000 deg/s/LSB -> 500 deg/s = 7478.63 LSB
+            rdv.setInt16(39, 13311, true); // denom = 13371 -> default 7142.1 LSB
+            rdv.setInt16(41, 13451, true); // denom = 13371 -> default 7142.1 LSB
+          }
+        }
+        queueMicrotask(() => inputCb?.({ reportId: 0x21, data: new DataView(reply.buffer) }));
+      }),
+      addEventListener: vi.fn((type: string, cb: (evt: { reportId: number; data: DataView }) => void) => {
+        if (type === 'inputreport') inputCb = cb;
+      }),
+      removeEventListener: vi.fn(),
+    };
+
+    vi.stubGlobal('navigator', {
+      hid: {
+        getDevices: vi.fn(async () => [swDevice]),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      },
+    });
+
+    const mgr = new DualSenseControllerManager();
+    await mgr.reconnectAuthorized();
+
+    // Feed a bogus NACK (byte12 = 0x00) for 0x6020 -> must NOT overwrite calibrated gyroBias
+    const nackReply = new Uint8Array(48);
+    nackReply[12] = 0x00; // NACK!
+    nackReply[13] = 0x10;
+    nackReply[14] = 0x20;
+    nackReply[15] = 0x60;
+    nackReply[18] = 24;
+    new DataView(nackReply.buffer).setInt16(31, 999, true);
+    inputCb!({ reportId: 0x21, data: new DataView(nackReply.buffer) });
+
+    // Feed 0x30 report with left stick at user center (2200, 2000), right stick at factory center (1900, 2048),
+    // Pro1 Gx = 40 + 7479 -> canonical gyro.z = -1.0 (-500 deg/s using factory 0x6020 scale!),
+    // Pro1 Gy/Gz at bias -> canonical gyro.x/y = 0, and Az = +8192 (+2.0g unclipped)
+    const report30 = new Uint8Array(48);
+    // Left stick raw at bytes 5..7
+    report30[5] = 2200 & 0xff;
+    report30[6] = ((2000 & 0x0f) << 4) | ((2200 >> 8) & 0x0f);
+    report30[7] = (2000 >> 4) & 0xff;
+    // Right stick raw at bytes 8..10
+    report30[8] = 1900 & 0xff;
+    report30[9] = ((2048 & 0x0f) << 4) | ((1900 >> 8) & 0x0f);
+    report30[10] = (2048 >> 4) & 0xff;
+    const dv30 = new DataView(report30.buffer);
+    for (let s = 0; s < 3; s++) {
+      const base = 12 + s * 12;
+      dv30.setInt16(base + 4, 8192, true); // +2.0g Az -> canonical +ay = +2.0
+      dv30.setInt16(base + 6, 40 + 7479, true); // Pro1 Gx -> canonical -gz = -1.0
+      dv30.setInt16(base + 8, -60, true);
+      dv30.setInt16(base + 10, 80, true);
+    }
+    inputCb!({ reportId: 0x30, data: dv30 });
+
+    const snap = mgr.getInputState();
+    expect(snap.identity.calibrationSource).toBe('user_spi');
+    expect(snap.lx).toBeCloseTo(0, 5);
+    expect(snap.ly).toBeCloseTo(0, 5);
+    expect(snap.rx).toBeCloseTo(0, 5);
+    expect(snap.ry).toBeCloseTo(0, 5);
+    expect(snap.gyro.x).toBe(0);
+    expect(snap.gyro.y).toBe(0);
+    expect(snap.gyro.z).toBeCloseTo(-1.0, 3);
+    expect(snap.accel.y).toBeCloseTo(2.0, 5);
+  });
+
+  it('does not abort in-flight Switch Pro SPI init ACKs when resetTriggers() or stopGamepadRumble() fires concurrently', async () => {
+    let inputCb: ((evt: { reportId: number; data: DataView }) => void) | null = null;
+    const packStick = (x: number, y: number) => [
+      1000 & 0xff,
+      ((1000 & 0x0f) << 4) | ((1000 >> 8) & 0x0f),
+      (1000 >> 4) & 0xff,
+      x & 0xff,
+      ((y & 0x0f) << 4) | ((x >> 8) & 0x0f),
+      (y >> 4) & 0xff,
+      1000 & 0xff,
+      ((1000 & 0x0f) << 4) | ((1000 >> 8) & 0x0f),
+      (1000 >> 4) & 0xff,
+    ];
+    let mgr!: DualSenseControllerManager;
+    const swDevice = {
+      vendorId: 0x057e,
+      productId: 0x2009,
+      productName: 'Pro Controller',
+      opened: false,
+      collections: [
+        {
+          outputReports: [
+            { reportId: 0x01, items: [{ reportSize: 8, reportCount: 48 }] },
+            { reportId: 0x10, items: [{ reportSize: 8, reportCount: 9 }] },
+            { reportId: 0x80, items: [{ reportSize: 8, reportCount: 1 }] },
+          ],
+          inputReports: [{ reportId: 0x30 }, { reportId: 0x21 }],
+          featureReports: [],
+        },
+      ],
+      open: vi.fn(async () => {
+        swDevice.opened = true;
+      }),
+      close: vi.fn(async () => {
+        swDevice.opened = false;
+      }),
+      sendReport: vi.fn(async (reportId: number, data: BufferSource) => {
+        if (reportId !== 0x01 || !inputCb) return;
+        const bytes = ArrayBuffer.isView(data)
+          ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+          : new Uint8Array(data);
+        const subcmd = bytes[9];
+        const reply = new Uint8Array(48);
+        reply[12] = 0x80;
+        reply[13] = subcmd;
+        let delay = 0;
+        if (subcmd === 0x10) {
+          const addr = bytes[10] | (bytes[11] << 8);
+          reply[12] = 0x90;
+          reply.set(bytes.subarray(10, 15), 14);
+          if (addr === 0x8010) {
+            reply.fill(0xff, 19, 41);
+          } else if (addr === 0x603d) {
+            // Simulate concurrent resetTriggers() / stopGamepadRumble() while 0x603D SPI ACK is in flight
+            reply.set(packStick(2100, 2000), 19);
+            reply.set([2000 & 0xff, ((2000 & 0x0f) << 4) | ((2000 >> 8) & 0x0f), (2000 >> 4) & 0xff, ...packStick(2000, 2000).slice(0, 6)], 28);
+            delay = 25;
+            setTimeout(() => {
+              void mgr.resetTriggers();
+              mgr.stopGamepadRumble();
+            }, 5);
+          }
+        }
+        setTimeout(() => inputCb?.({ reportId: 0x21, data: new DataView(reply.buffer) }), delay);
+      }),
+      addEventListener: vi.fn((type: string, cb: (evt: { reportId: number; data: DataView }) => void) => {
+        if (type === 'inputreport') inputCb = cb;
+      }),
+      removeEventListener: vi.fn(),
+    };
+
+    vi.stubGlobal('navigator', {
+      hid: {
+        getDevices: vi.fn(async () => [swDevice]),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      },
+    });
+
+    mgr = new DualSenseControllerManager();
+    await mgr.reconnectAuthorized();
+    expect(mgr.getInputState().identity.calibrationSource).toBe('factory_spi');
+  });
+
+  it('filters WebHID requestDevice by brand and keeps dual same-model partial-WebHID pairing sticky across press and release', async () => {
+    const usb = createMockDualSenseDevice('usb');
+    let inputCb: ((evt: { reportId: number; data: DataView }) => void) | null = null;
+    usb.device.addEventListener = vi.fn((type: string, cb: (evt: { reportId: number; data: DataView }) => void) => {
+      if (type === 'inputreport') inputCb = cb;
+    });
+
+    const requestDevice = vi.fn(async () => []);
+    let gp1Lx = 0.9;
+    let gp1Cross = true;
+    const makeGp = (index: number, lx: number, cross: boolean) => ({
+      index,
+      id: 'DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)',
+      connected: true,
+      mapping: 'standard',
+      axes: [lx, 0, 0, 0],
+      buttons: Array.from({ length: 18 }, (_, i) => ({
+        pressed: i === 0 ? cross : false,
+        touched: false,
+        value: i === 0 && cross ? 1 : 0,
+      })),
+    });
+
+    vi.stubGlobal('navigator', {
+      hid: {
+        getDevices: vi.fn(async () => [usb.device]),
+        requestDevice,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      },
+      getGamepads: () => [makeGp(0, 0, false), makeGp(1, gp1Lx, gp1Cross)],
+    });
+
+    const mgr = new DualSenseControllerManager();
+    await mgr.connect({ brand: 'sony' });
+    expect((requestDevice.mock.calls[0]?.[0] as { filters: Array<{ vendorId: number }> }).filters.every((f) => f.vendorId === 0x054c)).toBe(true);
+    await mgr.connect({ brand: 'nintendo' });
+    expect((requestDevice.mock.calls[1]?.[0] as { filters: Array<{ vendorId: number }> }).filters.every((f) => f.vendorId === 0x057e)).toBe(true);
+
+    // Attach 1 WebHID DualSense whose physical state matches gp-1 (lx=+0.9, cross=true)
+    await mgr.reconnectAuthorized();
+    const raw = new Uint8Array(48);
+    raw[0] = 242; // lx ~ +0.9
+    raw[1] = 128;
+    raw[2] = 128;
+    raw[3] = 128;
+    raw[7] = 0x28; // neutral dpad (0x08) + cross (0x20)
+    inputCb!({ reportId: 0x01, data: new DataView(raw.buffer) });
+
+    // gp-1 is suppressed as the duplicate of hid-1, while resting gp-0 remains visible!
+    expect(mgr.getConnectedControllers().map((s) => s.id)).toEqual(['hid-1', 'gp-0']);
+
+    // Release stick & button on both hid-1 and gp-1 (now both pads sit at exact 0 rest):
+    // sticky binding MUST preserve ['hid-1', 'gp-0'] without flickering back to ['hid-1', 'gp-1']!
+    gp1Lx = 0;
+    gp1Cross = false;
+    raw[0] = 128;
+    raw[7] = 0x08;
+    inputCb!({ reportId: 0x01, data: new DataView(raw.buffer) });
+    expect(mgr.getConnectedControllers().map((s) => s.id)).toEqual(['hid-1', 'gp-0']);
   });
 });

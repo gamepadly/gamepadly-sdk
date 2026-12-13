@@ -333,14 +333,21 @@ describe('@gamepadly/sdk/link connect helpers', () => {
         .mockRejectedValue(new Error('offline'));
 
       const fakeWs = { close: vi.fn(), onclose: null as ((ev: CloseEvent) => void) | null } as unknown as WebSocket;
+      const fakeCtxClose = vi.fn(async () => {});
+      let teardownObservedMode: string | null = null;
+      engine.onAudioGraphChange((ev) => {
+        if (ev === 'ds_teardown') teardownObservedMode = engine.dsMode;
+      });
       engine.dsMode = 'companion';
+      engine.dsMaxChannelCount = 4;
+      engine.dsCtx = { close: fakeCtxClose } as unknown as AudioContext;
       (engine as unknown as { dsWs: WebSocket | null }).dsWs = fakeWs;
       (engine as unknown as { attachWsReconnectHandler(ws: WebSocket, id: string): void }).attachWsReconnectHandler(
         fakeWs,
         'ds4'
       );
 
-      // Unexpected disconnect triggers backoff attempts 1 (800ms), 2 (1600ms), 3 (3200ms) -> disconnected
+      // Unexpected disconnect triggers backoff attempts 1 (800ms), 2 (1600ms), 3 (3200ms) -> teardown + disconnected
       fakeWs.onclose?.({} as CloseEvent);
       expect(states.at(-1)?.state).toBe('reconnecting');
 
@@ -355,6 +362,11 @@ describe('@gamepadly/sdk/link connect helpers', () => {
       await vi.advanceTimersByTimeAsync(3200);
       expect(openSpy).toHaveBeenCalledTimes(3);
       expect(states.at(-1)?.state).toBe('disconnected');
+      expect(teardownObservedMode).toBe('none');
+      expect(engine.dsMode).toBe('none');
+      expect(engine.dsCtx).toBeNull();
+      expect(engine.dsMaxChannelCount).toBe(2);
+      expect(fakeCtxClose).toHaveBeenCalledTimes(1);
 
       await engine.teardownDsOutput();
     } finally {

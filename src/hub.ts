@@ -4,6 +4,7 @@ import {
   DualSenseControllerManager,
   applyDeadzone,
   type CapabilityId,
+  type ConnectWebHidOptions,
   type GamepadMappingRule,
   type CapabilityStatus,
   type ControllerIdentity,
@@ -161,7 +162,7 @@ export interface CapabilitiesChangeEvent {
 export interface GamepadlyHub {
   readonly hid: DualSenseControllerManager;
   /** Connects a DualSense / Switch Pro controller via browser WebHID picker (must be called in a user gesture). */
-  connectWebHID(): Promise<boolean>;
+  connectWebHID(options?: ConnectWebHidOptions): Promise<boolean>;
   /**
    * Disconnects a WebHID controller (default: the active one). With `forget: true` the browser
    * permission is revoked too, so it will not silently reconnect on the next visit.
@@ -658,8 +659,8 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
   return {
     hid,
 
-    async connectWebHID() {
-      const ok = await hid.connect();
+    async connectWebHID(connectOptions) {
+      const ok = await hid.connect(connectOptions);
       syncCapabilities();
       return ok;
     },

@@ -8,6 +8,26 @@ version (`0.x.0`) can change behavior, always with migration notes here; a patch
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-13
+
+### Added
+- Exported `GYRO_NORM_DEG_PER_SEC` (`500` °/s per normalized unit), `CalibrationSource`, `ConnectWebHidOptions`, and `HidRawSampleEvent` from `@gamepadly/sdk`.
+- Added `DualSenseControllerManager.onRawInput()` for native WebHID packet-rate subscriptions (up to 1000 Hz) and wired `createControllerTelemetry()` to ingest WebHID circularity, micro-switch bounce, and tested-button state at native packet rate with `telemetry.dispose()` cleanup.
+- Added brand-scoped WebHID device picking via `hub.connectWebHID({ brand })` / `hid.connect({ brand })` (`'sony' | 'nintendo'`).
+- Added `'severe_stuck'` verdict to `StickDriftTracker` (`StickDriftVerdict`) to detect sticks mechanically pegged outside the `0.22` rest band without false-triggering during active rim sweeps.
+- Added optional `slotId` scoping to `TriggerFeedbackController` (`applyPreset`, `markRumbleActive`, `cleanupOnSlotChange`, `cleanupOnUnmount`) and `DualSenseControllerManager.setAudioConfig()`.
+
+### Changed
+- Unified DualSense and Switch Pro gyroscope normalization to `GYRO_NORM_DEG_PER_SEC = 500` °/s (DualSense Feature Report `0x05` per-axis sensitivity calibration with `16.0 LSB/(°/s)` fallback; Switch Pro SPI `0x6020` gyro offset and `936 °/s` sensitivity words with LSM6DS3 `70 mdps/LSB` fallback), removed `±1g` accelerometer clipping (`±4g` DualSense, `±8g` Switch Pro), and synced `createMotionTracker()` default `gyroScaleRadPerSec` to `~8.727 rad/s`.
+- Replaced the fixed 32-sample WebHID polling-rate buffer with a 500 ms sliding time window with `> 250 ms` gap resets, `2000 Hz` burst cap, and automatic `600 ms` stale-rate clearing to `null`.
+- Switch Pro initialization now uses `0x21` ACK matching with transport-aware timeouts (`80 ms` USB / `180 ms` Bluetooth), reads user SPI stick calibration (`0x8010`) before per-stick factory fallback (`0x603D`), reads factory IMU calibration (`0x6020`), and exposes `identity.calibrationSource`.
+
+### Fixed
+- Fixed DualSense Feature Report `0x20` byte offsets (`hardware_info` at payload offset `23`, `firmware_version` at `27`) and filtered invalid battery error states (`state > 2` clears `percent` to `0` and sets `known: false`).
+- Fixed `buildSectorPath()` to split non-contiguous swept arcs cleanly without false chords across unsampled gaps, handle `71 -> 0` wrap-around arcs and gaps accurately, and render isolated single-sector points.
+- Fixed partial-WebHID deduplication across duplicate same-model controllers using sticky input-state similarity matching, and fixed `identifyGamepadFromId()` for DS4 wireless adaptor (`0ba0`), `xbox_one` PIDs, and unknown Sony PIDs (`model: 'generic'`).
+- Fixed `TriggerFeedbackController` in-flight write cleanup across `cleanupOnSlotChange` and `ThreeLayerAudioEngine` full teardown on exhausted companion WebSocket reconnects.
+
 ## [0.10.0] - 2026-12-12
 
 ### Added

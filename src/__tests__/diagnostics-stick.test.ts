@@ -182,4 +182,44 @@ describe('StickDriftTracker', () => {
     expect(snap.left.settled).toBe(true);
     expect(snap.left.verdict).toBe('normal');
   });
+
+  it('classifies a stick pinned outside the rest band (>= 0.22) as severe_stuck without confusing active sweeps, and clears on real re-center', () => {
+    const tracker = new StickDriftTracker();
+
+    // Active circularity sweep moving continuously around rim -> stays waiting (NOT severe_stuck)
+    for (let t = 0; t <= 4200; t += 100) {
+      const a = (t / 600) * Math.PI * 2;
+      tracker.update(Math.cos(a), Math.sin(a), 0, 0, t);
+    }
+    expect(tracker.getSnapshot().left.verdict).toBe('waiting');
+
+    // Broken potentiometer pinned steadily around (0.48, -0.04) for >= 3500ms -> severe_stuck
+    const broken = new StickDriftTracker();
+    for (let t = 0; t <= 3600; t += 200) {
+      const noise = ((t / 200) % 2) * 0.005;
+      broken.update(0.48 + noise, -0.04, 0.005, 0.004, t);
+    }
+    const stuckSnap = broken.getSnapshot();
+    expect(stuckSnap.left.settled).toBe(true);
+    expect(stuckSnap.left.verdict).toBe('severe_stuck');
+    expect(stuckSnap.left.peakOffset).toBeGreaterThanOrEqual(0.48);
+    expect(stuckSnap.right.verdict).toBe('normal');
+
+    // Small anchor creep within <= 0.12 preserves severe_stuck and NEVER shrinks peakOffset downwards
+    broken.update(0.43, -0.02, 0.005, 0.004, 3650);
+    expect(broken.getSnapshot().left.verdict).toBe('severe_stuck');
+    expect(broken.getSnapshot().left.peakOffset).toBeGreaterThanOrEqual(0.48);
+
+    // Deliberate large steering across the rim (> 0.12 displacement) clears severe_stuck
+    broken.update(0.0, 0.9, 0.005, 0.004, 3680);
+    expect(broken.getSnapshot().left.verdict).toBe('waiting');
+
+    // If user simply had been holding the stick still and later releases it cleanly back to center -> recovers to normal
+    broken.update(0.01, 0.0, 0.005, 0.004, 3700);
+    broken.update(0.01, 0.0, 0.005, 0.004, 4100);
+    broken.update(0.01, 0.0, 0.005, 0.004, 4700);
+    const recovered = broken.getSnapshot();
+    expect(recovered.left.verdict).toBe('normal');
+    expect(recovered.left.peakOffset).toBeLessThan(0.03);
+  });
 });

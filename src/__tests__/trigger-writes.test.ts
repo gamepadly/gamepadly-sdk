@@ -211,4 +211,54 @@ describe('TriggerFeedbackController', () => {
     expect(ctrl.cleanupOnUnmount(hid)).toBe(true);
     expect(resetTriggers).toHaveBeenCalledTimes(1);
   });
+
+  it('routes trigger writes and slot-change cleanup strictly to the active slotId', async () => {
+    const setTriggers = vi.fn(async () => true);
+    const resetTriggers = vi.fn(async () => true);
+    const hid: TriggerHidAdapter = { setTriggers, resetTriggers };
+    const ctrl = new TriggerFeedbackController();
+
+    await ctrl.applyPreset(hid, 'both', 'weapon', WEAPON, 'hid-1');
+    expect(setTriggers).toHaveBeenCalledWith(WEAPON, WEAPON, 'hid-1');
+
+    // Switching away from hid-1 resets ONLY hid-1 (either explicit previousSlotId or tracked lastSlotId)
+    expect(ctrl.cleanupOnSlotChange(hid)).toBe(true);
+    expect(resetTriggers).toHaveBeenCalledTimes(1);
+    expect(resetTriggers).toHaveBeenLastCalledWith('hid-1');
+
+    // Applying a preset on hid-2 and unmounting resets ONLY hid-2
+    await ctrl.applyPreset(hid, 'left', 'slope', SLOPE, 'hid-2');
+    expect(setTriggers).toHaveBeenLastCalledWith(SLOPE, undefined, 'hid-2');
+    expect(ctrl.cleanupOnUnmount(hid)).toBe(true);
+    expect(resetTriggers).toHaveBeenCalledTimes(2);
+    expect(resetTriggers).toHaveBeenLastCalledWith('hid-2');
+  });
+
+  it('issues follow-up resetTriggers(oldSlot) without polluting new slot when an in-flight write resolves after cleanupOnSlotChange', async () => {
+    let resolveHid1!: (ok: boolean) => void;
+    const setTriggers = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveHid1 = resolve;
+        })
+    );
+    const resetTriggers = vi.fn(async () => true);
+    const hid: TriggerHidAdapter = { setTriggers, resetTriggers };
+    const ctrl = new TriggerFeedbackController();
+
+    const pending = ctrl.applyPreset(hid, 'both', 'weapon', WEAPON, 'hid-1');
+    expect(ctrl.cleanupOnSlotChange(hid, 'hid-1')).toBe(true);
+    expect(resetTriggers).toHaveBeenCalledTimes(1);
+    expect(resetTriggers).toHaveBeenLastCalledWith('hid-1');
+
+    // Late write for departed hid-1 resolves true -> must send follow-up resetTriggers('hid-1')
+    // and must NOT taint the newly active slot with uncertainTriggerState
+    resolveHid1(true);
+    const res = await pending;
+    expect(res.stale).toBe(true);
+    expect(res.unmounted).toBe(false);
+    expect(resetTriggers).toHaveBeenCalledTimes(2);
+    expect(resetTriggers).toHaveBeenLastCalledWith('hid-1');
+    expect(ctrl.needsCleanup).toBe(false);
+  });
 });
