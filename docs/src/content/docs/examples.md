@@ -36,8 +36,8 @@ where each shot and hit happens, in about 20 lines, without touching the game lo
 ![The diagnostics example simulating two sticks: circularity rings, a normal left stick, and a drifting right stick](../../assets/example-diagnostics.png)
 
 A custom controller tester built on `@gamepadly/sdk/diagnostics`: raw axes, 360° circularity rings, resting drift,
-button bounce, and a tested-buttons checklist with labels that match the connected brand. See
-[Diagnostics](/sdk/guides/diagnostics).
+native-rate WebHID packet telemetry (`onRawInput()`), button bounce, and a tested-buttons checklist with labels that
+match the connected brand. See [Diagnostics](/sdk/guides/diagnostics).
 
 - Live: [gamepadly.com/sdk/examples/diagnostics](https://gamepadly.com/sdk/examples/diagnostics)
 - GitHub Pages: [gamepadly.github.io/gamepadly-sdk/examples/diagnostics.html](https://gamepadly.github.io/gamepadly-sdk/examples/diagnostics.html)

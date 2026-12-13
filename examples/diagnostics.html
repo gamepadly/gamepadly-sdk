@@ -62,7 +62,7 @@
         <button id="reset">Reset</button>
       </div>
     </header>
-    <p class="row" role="status"><span class="pill" id="device">No controller · press a button or try Simulate</span><span class="pill" id="bounce">Bounce check · press buttons</span></p>
+    <p class="row" role="status"><span class="pill" id="device">No controller · press a button or try Simulate</span><span class="pill" id="packets">Packet stream · connect WebHID</span><span class="pill" id="bounce">Bounce check · press buttons</span></p>
 
     <div class="grid">
       <section class="card">
@@ -70,7 +70,7 @@
         <svg viewBox="0 0 180 180" role="img" aria-label="Left stick position and circularity">
           <circle cx="90" cy="90" r="72" fill="#f2f2f7" stroke="#e5e5ea" />
           <path d="M18 90h144M90 18v144" stroke="#d1d1d6" />
-          <path id="sectorL" fill="#007aff28" stroke="#007aff" stroke-width="2" />
+          <path id="sectorL" fill="#007aff28" stroke="#007aff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
           <circle id="dotL" cx="90" cy="90" r="6" fill="#007aff" />
         </svg>
         <dl>
@@ -85,7 +85,7 @@
         <svg viewBox="0 0 180 180" role="img" aria-label="Right stick position and circularity">
           <circle cx="90" cy="90" r="72" fill="#f2f2f7" stroke="#e5e5ea" />
           <path d="M18 90h144M90 18v144" stroke="#d1d1d6" />
-          <path id="sectorR" fill="#34c75928" stroke="#34c759" stroke-width="2" />
+          <path id="sectorR" fill="#34c75928" stroke="#34c759" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
           <circle id="dotR" cx="90" cy="90" r="6" fill="#34c759" />
         </svg>
         <dl>
@@ -115,22 +115,50 @@
         createGamepadly,
         getButtonLabel,
         updateCircularity,
-      } from 'https://esm.sh/@gamepadly/sdk@0.10.0/browser';
+      } from 'https://esm.sh/@gamepadly/sdk@0.11.1/browser';
 
       const BUTTONS = ['cross', 'circle', 'square', 'triangle', 'l1', 'r1', 'l2Btn', 'r2Btn', 'l3', 'r3', 'up', 'down', 'left', 'right', 'create', 'options'];
+      const CAL_LABEL = { user_spi: 'user SPI', factory_spi: 'factory SPI', default: 'default cal' };
       const $ = (id) => document.getElementById(id);
       const chips = BUTTONS.map(() => $('buttons').appendChild(document.createElement('span')));
 
       const hub = createGamepadly();
+      // createControllerTelemetry() subscribes to hub.hid.onRawInput() for native-rate WebHID bounce & circularity capture.
       const telemetry = createControllerTelemetry({ source: hub.hid });
+      const rawPackets = new Map();
+      const unsubRaw = hub.hid.onRawInput((evt) => {
+        rawPackets.set(evt.slotId, (rawPackets.get(evt.slotId) ?? 0) + 1);
+      });
+      let activeSlotId = null;
 
       // 1. Read a frame: from the controller, or from a simulated one with a healthy left stick and a drifting right stick.
       function readController(now) {
-        const { input, diagnostics } = telemetry.update(now);
+        const { input, diagnostics, slots, activeSlotId: slotId } = telemetry.update(now);
+        activeSlotId = slotId;
+        if (rawPackets.size) {
+          for (const id of rawPackets.keys()) {
+            if (!slots.some((s) => s.id === id)) rawPackets.delete(id);
+          }
+        }
         const odd = input.connected && input.mapping === 'nonstandard';
+        const isHid = input.connected && input.source === 'webhid';
+        let packets = 'Packet stream · connect WebHID';
+        if (isHid) {
+          const parts = ['WebHID raw'];
+          if (input.observedReportHz) parts.push(`${Math.round(input.observedReportHz)} Hz`);
+          parts.push(`${(rawPackets.get(slotId) ?? 0).toLocaleString('en-US')} pkts`);
+          if (input.identity.calibrationSource && CAL_LABEL[input.identity.calibrationSource]) {
+            parts.push(CAL_LABEL[input.identity.calibrationSource]);
+          }
+          packets = parts.join(' · ');
+        } else if (input.connected) {
+          packets = 'Gamepad API · rAF polling';
+        }
         return {
           device: input.connected ? `${input.identity.displayName} (${input.source})${odd ? ' · non-standard layout, labels may be off' : ''}` : 'No controller · press a button or try Simulate',
           deviceTone: odd ? 'warn' : input.connected ? 'ok' : '',
+          packets,
+          packetsTone: isHid ? 'ok' : '',
           brand: input.connected ? input.identity.brand : 'generic',
           sticks: { L: [input.lx, input.ly], R: [input.rx, input.ry] },
           circularity: diagnostics.circularity,
@@ -159,6 +187,8 @@
         return {
           device: 'Simulation · left normal, right drifting',
           deviceTone: 'warn',
+          packets: 'Simulated · rAF polling',
+          packetsTone: '',
           brand: 'generic',
           sticks: { L: [clamp(lx), clamp(ly)], R: [clamp(rx), clamp(ry)] },
           circularity: { left: sim.left, right: sim.right },
@@ -170,10 +200,13 @@
       }
 
       // 2. Draw it.
-      const TONE = { normal: 'ok', mild: 'warn', drift: 'bad' };
+      const TONE = { normal: 'ok', mild: 'warn', drift: 'bad', severe_stuck: 'bad' };
+      const VERDICT = { severe_stuck: 'severe stuck' };
       function render(f) {
         $('device').textContent = f.device;
         $('device').className = `pill ${f.deviceTone}`;
+        $('packets').textContent = f.packets;
+        $('packets').className = `pill ${f.packetsTone}`;
         for (const [side, circ, drift] of [['L', f.circularity.left, f.drift.left], ['R', f.circularity.right, f.drift.right]]) {
           const [x, y] = f.sticks[side];
           $(`dot${side}`).setAttribute('cx', 90 + x * 72);
@@ -183,7 +216,7 @@
           $(`coverage${side}`).textContent = `${Math.round(circ.coveragePct)}%`;
           $(`error${side}`).textContent = circ.avgErrorPct === null ? '—' : `${circ.avgErrorPct.toFixed(1)}%`;
           $(`rest${side}`).textContent = drift?.settled ? `${(drift.peakOffset * 100).toFixed(1)}%` : '—';
-          $(`verdict${side}`).textContent = drift?.verdict ?? 'waiting';
+          $(`verdict${side}`).textContent = VERDICT[drift?.verdict] ?? drift?.verdict ?? 'waiting';
           $(`verdict${side}`).className = `pill ${TONE[drift?.verdict] ?? ''}`;
         }
         BUTTONS.forEach((name, i) => {
@@ -206,12 +239,20 @@
         e.target.setAttribute('aria-pressed', String(Boolean(sim)));
         e.target.textContent = sim ? 'Stop simulation' : 'Simulate';
         telemetry.resetActive();
+        if (activeSlotId) rawPackets.delete(activeSlotId);
       };
       $('reset').onclick = () => {
         telemetry.resetActive();
+        if (activeSlotId) rawPackets.delete(activeSlotId);
         if (sim) sim = newSim();
       };
       $('connectHid').onclick = () => hub.connectWebHID().catch((err) => alert(err.message));
+      addEventListener('pagehide', (e) => {
+        if (e.persisted) return;
+        unsubRaw();
+        telemetry.dispose();
+        hub.dispose();
+      });
     </script>
   </body>
 </html>

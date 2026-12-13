@@ -31,7 +31,7 @@ description: 三个完整的 @gamepadly/sdk 单文件 HTML 示例，内置模拟
 
 ![模拟两个摇杆的诊断示例：圆度轨迹、正常的左摇杆和漂移的右摇杆](../../../assets/example-diagnostics.png)
 
-基于 `@gamepadly/sdk/diagnostics` 自建的手柄检测页：原始轴数值、360° 圆度轨迹、静置漂移、按键回弹，以及按已连接手柄品牌显示按键名的测试清单。
+基于 `@gamepadly/sdk/diagnostics` 自建的手柄检测页：原始轴数值、360° 圆度轨迹、静置漂移、原生频率 WebHID 原始数据包遥测（`onRawInput()`）、按键回弹，以及按已连接手柄品牌显示按键名的测试清单。
 
 - 在线：[gamepadly.com/sdk/examples/diagnostics](https://gamepadly.com/sdk/examples/diagnostics)
 - GitHub Pages：[gamepadly.github.io/gamepadly-sdk/examples/diagnostics.html](https://gamepadly.github.io/gamepadly-sdk/examples/diagnostics.html)

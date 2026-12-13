@@ -1,6 +1,6 @@
 // Type-checks every TypeScript / JavaScript code block in the docs, README.md and llms.txt against
 // the SDK source, runs every block that imports from 'vitest' as a real test, and checks that pinned
-// CDN URLs and "current version" notes use the current package version.
+// CDN URLs (including examples/*.html) and "current version" notes use the current package version.
 //
 //   node docs/scripts/check-snippets.mjs     (from the repo root: pnpm docs:check)
 //
@@ -32,6 +32,10 @@ const walk = (dir) => {
   }
 };
 walk(contentDir);
+const exampleDir = path.join(repo, 'examples');
+const exampleFiles = fs.existsSync(exampleDir)
+  ? fs.readdirSync(exampleDir).filter((f) => f.endsWith('.html')).sort().map((f) => path.join(exampleDir, f))
+  : [];
 
 // Placeholders snippets may reference without declaring them. A snippet's own declarations shadow these.
 const GLOBALS = `
@@ -80,6 +84,26 @@ for (const file of sources) {
     const line = text.slice(0, m.index).split('\n').length + 1;
     const code = m[3].replace(/https:\/\/esm\.sh\/@gamepadly\/sdk@[\w.-]+\/browser/g, '@gamepadly/sdk/browser');
     blocks.push({ where: `${rel}:${line}`, code, tsx: m[1] === 'tsx' });
+  }
+}
+
+for (const file of exampleFiles) {
+  const text = fs.readFileSync(file, 'utf8');
+  const rel = path.relative(repo, file);
+  const cdnMatches = [...text.matchAll(/https:\/\/esm\.sh\/@gamepadly\/sdk@([\w.-]+)/g)];
+  if (cdnMatches.length === 0) {
+    problems.push(`${rel}:1  missing pinned https://esm.sh/@gamepadly/sdk@${version}/browser import`);
+  }
+  for (const m of cdnMatches) {
+    if (m[1] !== version) {
+      const line = text.slice(0, m.index).split('\n').length;
+      problems.push(`${rel}:${line}  CDN URL pins @${m[1]}, package.json is ${version}`);
+    }
+  }
+  for (const m of text.matchAll(/import\s*\{[\s\S]*?\}\s*from\s*['"]https:\/\/esm\.sh\/@gamepadly\/sdk@[\w.-]+\/browser['"]\s*;/g)) {
+    const line = text.slice(0, m.index).split('\n').length;
+    const code = m[0].replace(/https:\/\/esm\.sh\/@gamepadly\/sdk@[\w.-]+\/browser/g, '@gamepadly/sdk/browser');
+    blocks.push({ where: `${rel}:${line}`, code, tsx: false });
   }
 }
 
@@ -208,4 +232,4 @@ if (problems.length) {
   console.error(`✖ ${problems.length} problem(s) in docs code blocks:\n${problems.map((p) => `  ${p}`).join('\n')}`);
   process.exit(1);
 }
-console.log(`✔ ${blocks.length} docs code blocks type-check against src/, ${tests.length} of them pass as tests (CDN version ${version})`);
+console.log(`✔ ${blocks.length} docs/example code blocks type-check against src/, ${tests.length} of them pass as tests (${exampleFiles.length} HTML examples, CDN version ${version})`);
