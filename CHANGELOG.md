@@ -8,6 +8,11 @@ version (`0.x.0`) can change behavior, always with migration notes here; a patch
 
 ## [Unreleased]
 
+## [0.11.3] - 2026-12-14
+
+### Fixed
+- Fixed `StickDriftTracker` to evaluate `peakOffset` and `peakJitter` over a rolling resting window (`evalWindowMs`, default `2000` ms), trim slow pre-push ramp-ups when an active sweep (`>= 0.22`) begins, and start a fresh resting cycle after each active sweep so brief thumb brushes or gentle pushes never permanently latch false mild/drift verdicts once a healthy stick returns cleanly to center.
+
 ## [0.11.2] - 2026-12-14
 
 ### Fixed

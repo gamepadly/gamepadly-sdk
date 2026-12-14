@@ -222,4 +222,45 @@ describe('StickDriftTracker', () => {
     expect(recovered.left.verdict).toBe('normal');
     expect(recovered.left.peakOffset).toBeLessThan(0.03);
   });
+
+  it('recovers cleanly to normal after light thumb brushes, small in-band circles, and slow pre-sweep ramps', () => {
+    // 1. Slow 900ms thumb ramp before crossing 0.22 for a big circle -> trimmed immediately and clean after release
+    const ramp = new StickDriftTracker();
+    for (let ms = 0; ms <= 1000; ms += 16) ramp.update(0.0079, -0.0078, 0, 0, ms);
+    for (let ms = 1016; ms <= 1916; ms += 16) {
+      const f = (ms - 1016) / 900;
+      ramp.update(0.0079 + f * 0.195, -0.0078, 0, 0, ms);
+    }
+    for (let ms = 1932; ms <= 2500; ms += 16) {
+      const a = ((ms - 1932) / 450) * Math.PI * 2;
+      ramp.update(Math.cos(a), Math.sin(a), 0, 0, ms);
+    }
+    expect(ramp.getSnapshot().left.verdict).toBe('normal');
+    for (let ms = 2516; ms <= 3600; ms += 16) ramp.update(0.0079, -0.0078, 0, 0, ms);
+    const afterRamp = ramp.getSnapshot().left;
+    expect(afterRamp.settled).toBe(true);
+    expect(afterRamp.verdict).toBe('normal');
+    expect(afterRamp.peakOffset).toBeLessThan(0.02);
+    expect(afterRamp.peakJitter).toBe(0);
+
+    // 2. Single 150ms light thumb brush (0.09) while spinning the other stick -> recovers after evalWindowMs (2500ms)
+    const brush = new StickDriftTracker();
+    for (let ms = 0; ms <= 1000; ms += 16) brush.update(0.0079, -0.0078, 0, 0, ms);
+    for (let ms = 1016; ms <= 1166; ms += 16) brush.update(0.09, 0.02, 0.95, 0, ms);
+    for (let ms = 1182; ms <= 4600; ms += 16) brush.update(0.0079, -0.0078, 0, 0, ms);
+    const afterBrush = brush.getSnapshot().left;
+    expect(afterBrush.settled).toBe(true);
+    expect(afterBrush.verdict).toBe('normal');
+    expect(afterBrush.peakOffset).toBeLessThan(0.02);
+    expect(afterBrush.peakJitter).toBe(0);
+
+    // 3. Real recurring oxidized-wiper spikes (every 800ms while untouched) remain flagged as drift
+    const faulty = new StickDriftTracker();
+    for (let ms = 0; ms <= 6000; ms += 16) {
+      const spike = ms >= 1000 && ms % 800 < 32 ? 0.11 : 0.005;
+      faulty.update(spike, 0, 0, 0, ms);
+    }
+    expect(faulty.getSnapshot().left.verdict).toBe('drift');
+    expect(faulty.getSnapshot().left.peakOffset).toBeGreaterThanOrEqual(0.08);
+  });
 });

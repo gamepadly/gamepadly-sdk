@@ -44,6 +44,12 @@ export interface StickDriftTrackerOptions {
    */
   jitterWindowMs?: number;
   /**
+   * Rolling duration (ms) of settled resting samples kept for live `peakOffset` / `peakJitter`.
+   * Prevents a one-time thumb brush or slow pre-sweep push from permanently latching drift once
+   * the stick returns calmly to center. Default `2000` ms.
+   */
+  evalWindowMs?: number;
+  /**
    * Continuous duration (ms) a stick must stay steadily pegged outside `restMaxMagnitude`
    * (within `severeStuckMaxDelta`) before reporting `'severe_stuck'`. Default `3500` ms.
    */
@@ -68,12 +74,14 @@ export type StickDriftVerdict = 'waiting' | 'normal' | 'mild' | 'drift' | 'sever
 
 /** Minimum inward radial drop while returning from an active push that defers settle completion. */
 const SETTLE_PROGRESS_EPS = 0.015;
+/** Extra lookback beyond `exitGuardMs` trimmed when an active push (`>= restMaxMag`) begins. */
+const RAMP_TRIM_EXTRA_MS = 600;
 
 export interface StickRestMetrics {
   settled: boolean;
-  /** Peak resting radial offset (0..1) captured after the stick settles inside the rest band. */
+  /** Peak resting radial offset (0..1) observed within the current resting evaluation window. */
   peakOffset: number;
-  /** Peak-to-peak axis jitter observed within the sliding resting jitter window. */
+  /** Peak-to-peak axis jitter observed within the current resting evaluation window. */
   peakJitter: number;
   verdict: StickDriftVerdict;
 }
@@ -91,8 +99,8 @@ interface StickRestState {
   settleMinMag: number;
   pending: RestSample[];
   pendingHead: number;
-  jitterWindow: RestSample[];
-  jitterWindowHead: number;
+  evalWindow: RestSample[];
+  evalWindowHead: number;
   settled: boolean;
   peakOffset: number;
   peakJitter: number;
@@ -110,8 +118,8 @@ function createRestState(): StickRestState {
     settleMinMag: 0,
     pending: [],
     pendingHead: 0,
-    jitterWindow: [],
-    jitterWindowHead: 0,
+    evalWindow: [],
+    evalWindowHead: 0,
     settled: false,
     peakOffset: 0,
     peakJitter: 0,
@@ -121,6 +129,45 @@ function createRestState(): StickRestState {
     stuckMaxMag: 0,
     severeStuck: false,
   };
+}
+
+/**
+ * Exact O(N) maximum peak-to-peak X/Y spread across all sliding sub-windows of width `<= windowMs`
+ * strictly within `samples[head..]`.
+ */
+function maxWindowSpread(samples: RestSample[], head: number, windowMs: number): number {
+  const n = samples.length;
+  if (n - head < 2) return 0;
+  const minX: number[] = [];
+  const maxX: number[] = [];
+  const minY: number[] = [];
+  const maxY: number[] = [];
+  let hMinX = 0;
+  let hMaxX = 0;
+  let hMinY = 0;
+  let hMaxY = 0;
+  let best = 0;
+  for (let i = head; i < n; i++) {
+    const s = samples[i];
+    const cutoff = s.at - windowMs;
+    while (hMinX < minX.length && samples[minX[hMinX]].at < cutoff) hMinX++;
+    while (hMaxX < maxX.length && samples[maxX[hMaxX]].at < cutoff) hMaxX++;
+    while (hMinY < minY.length && samples[minY[hMinY]].at < cutoff) hMinY++;
+    while (hMaxY < maxY.length && samples[maxY[hMaxY]].at < cutoff) hMaxY++;
+    while (minX.length > hMinX && samples[minX[minX.length - 1]].x >= s.x) minX.pop();
+    while (maxX.length > hMaxX && samples[maxX[maxX.length - 1]].x <= s.x) maxX.pop();
+    while (minY.length > hMinY && samples[minY[minY.length - 1]].y >= s.y) minY.pop();
+    while (maxY.length > hMaxY && samples[maxY[maxY.length - 1]].y <= s.y) maxY.pop();
+    minX.push(i);
+    maxX.push(i);
+    minY.push(i);
+    maxY.push(i);
+    const spreadX = samples[maxX[hMaxX]].x - samples[minX[hMinX]].x;
+    const spreadY = samples[maxY[hMaxY]].y - samples[minY[hMinY]].y;
+    if (spreadX > best) best = spreadX;
+    if (spreadY > best) best = spreadY;
+  }
+  return best;
 }
 
 export function classifyRestVerdict(
@@ -146,6 +193,7 @@ export class StickDriftTracker {
   private readonly settleMs: number;
   private readonly exitGuardMs: number;
   private readonly jitterWindowMs: number;
+  private readonly evalWindowMs: number;
   private readonly severeStuckMs: number;
   private readonly severeStuckMaxDelta: number;
   private readonly thresholds: DriftThresholds;
@@ -155,55 +203,80 @@ export class StickDriftTracker {
     this.settleMs = Math.max(0, options.settleMs ?? 350);
     this.exitGuardMs = Math.max(0, options.exitGuardMs ?? 550);
     this.jitterWindowMs = Math.max(0, options.jitterWindowMs ?? 1000);
+    this.evalWindowMs = Math.max(this.jitterWindowMs, options.evalWindowMs ?? 2000);
     this.severeStuckMs = Math.max(200, options.severeStuckMs ?? 3500);
     this.severeStuckMaxDelta = Math.max(0.005, options.severeStuckMaxDelta ?? 0.035);
     this.thresholds = { ...DEFAULT_DRIFT_THRESHOLDS, ...options.thresholds };
   }
 
+  private recomputeEvalPeaks(state: StickRestState): void {
+    let peakOffset = 0;
+    for (let i = state.evalWindowHead; i < state.evalWindow.length; i++) {
+      const s = state.evalWindow[i];
+      if (s.mag > peakOffset) peakOffset = s.mag;
+    }
+    state.peakOffset = peakOffset;
+    state.peakJitter = maxWindowSpread(state.evalWindow, state.evalWindowHead, this.jitterWindowMs);
+    if (state.evalWindowHead >= state.evalWindow.length) {
+      state.settled = false;
+    }
+  }
+
+  private trimPrePushRamp(state: StickRestState, now: number): void {
+    const cutoff = now - (this.exitGuardMs + RAMP_TRIM_EXTRA_MS);
+    let trimmed = false;
+    while (state.evalWindow.length > state.evalWindowHead) {
+      const tail = state.evalWindow[state.evalWindow.length - 1];
+      if (tail.at >= cutoff && tail.mag >= this.thresholds.mildOffset) {
+        state.evalWindow.pop();
+        trimmed = true;
+      } else {
+        break;
+      }
+    }
+    if (trimmed) {
+      this.recomputeEvalPeaks(state);
+    }
+  }
+
   private commitSample(state: StickRestState, sample: RestSample): void {
+    // First settled sample after an active push (`>= restMaxMag`) starts a fresh resting cycle
+    // so pre-sweep slow ramp-ups or earlier thumb contacts never pollute post-sweep rest.
+    if (state.returningFromActive) {
+      state.evalWindow.length = 0;
+      state.evalWindowHead = 0;
+    }
     state.returningFromActive = false;
     state.severeStuck = false;
     state.stuckMaxMag = 0;
     state.settled = true;
-    if (sample.mag > state.peakOffset) state.peakOffset = sample.mag;
 
-    state.jitterWindow.push(sample);
+    state.evalWindow.push(sample);
     while (
-      state.jitterWindowHead < state.jitterWindow.length &&
-      sample.at - state.jitterWindow[state.jitterWindowHead].at > this.jitterWindowMs
+      state.evalWindowHead < state.evalWindow.length &&
+      sample.at - state.evalWindow[state.evalWindowHead].at > this.evalWindowMs
     ) {
-      state.jitterWindowHead++;
+      state.evalWindowHead++;
     }
-    if (state.jitterWindowHead >= 64) {
-      state.jitterWindow = state.jitterWindow.slice(state.jitterWindowHead);
-      state.jitterWindowHead = 0;
+    if (state.evalWindowHead >= 128) {
+      state.evalWindow = state.evalWindow.slice(state.evalWindowHead);
+      state.evalWindowHead = 0;
     }
 
-    let minX = sample.x;
-    let maxX = sample.x;
-    let minY = sample.y;
-    let maxY = sample.y;
-    for (let i = state.jitterWindowHead; i < state.jitterWindow.length; i++) {
-      const s = state.jitterWindow[i];
-      if (s.x < minX) minX = s.x;
-      if (s.x > maxX) maxX = s.x;
-      if (s.y < minY) minY = s.y;
-      if (s.y > maxY) maxY = s.y;
-    }
-    const jitter = Math.max(maxX - minX, maxY - minY);
-    if (jitter > state.peakJitter) state.peakJitter = jitter;
+    this.recomputeEvalPeaks(state);
   }
 
   private updateAxis(state: StickRestState, x: number, y: number, now: number): void {
     const mag = Math.hypot(x, y);
     if (mag >= this.restMaxMag) {
+      if (!state.returningFromActive) {
+        this.trimPrePushRamp(state, now);
+      }
       state.inRestSince = null;
       state.returningFromActive = true;
       state.settleMinMag = mag;
       state.pending.length = 0;
       state.pendingHead = 0;
-      state.jitterWindow.length = 0;
-      state.jitterWindowHead = 0;
 
       // Detect sticks mechanically pegged outside the rest band without intentional steering motion
       if (state.stuckSince === null) {
@@ -247,8 +320,6 @@ export class StickDriftTracker {
       state.settleMinMag = mag;
       state.pending.length = 0;
       state.pendingHead = 0;
-      state.jitterWindow.length = 0;
-      state.jitterWindowHead = 0;
       return;
     }
 
