@@ -3,22 +3,51 @@ import { createEmptyInput } from '../index.js';
 import { ButtonBounceTracker, StickDriftTracker } from '../diagnostics/index.js';
 
 describe('ButtonBounceTracker', () => {
-  it('flags micro-switch contact bounce within 55ms release / 90ms press interval and ignores normal tapping', () => {
+  it('flags micro-switch contact bounce within 35ms release / 65ms press interval, ignores fast human taps, and clears isolated glitches after clean presses', () => {
     const tracker = new ButtonBounceTracker();
     const base = createEmptyInput().buttons;
 
-    // Normal human double-tap (160ms apart) -> NOT flagged
+    // Normal human double-tap (160ms apart) and fast double-tap (45ms release, 80ms interval) -> NOT flagged
     tracker.update({ ...base, r1: true }, 100);
     tracker.update({ ...base, r1: false }, 180);
     tracker.update({ ...base, r1: true }, 260);
     tracker.update({ ...base, r1: false }, 340);
+    tracker.update({ ...base, cross: true }, 400);
+    tracker.update({ ...base, cross: false }, 435);
+    tracker.update({ ...base, cross: true }, 480);
+    tracker.update({ ...base, cross: false }, 540);
     expect(tracker.getBouncedButtons()).toEqual([]);
 
-    // Faulty micro-switch bounce (25ms glitch drop, re-fires 45ms after initial press) -> FLAGGED
-    tracker.update({ ...base, l1: true }, 500);
-    tracker.update({ ...base, l1: false }, 520);
-    tracker.update({ ...base, l1: true }, 545);
+    // Isolated micro-switch glitch (25ms drop, re-fires 45ms after initial press) -> FLAGGED initially
+    tracker.update({ ...base, l1: true }, 600);
+    tracker.update({ ...base, l1: false }, 620);
+    tracker.update({ ...base, l1: true }, 645);
+    tracker.update({ ...base, l1: false }, 720);
     expect(tracker.getBouncedButtons()).toEqual(['l1']);
+
+    // 3 consecutive clean presses clear a single isolated accidental slip
+    for (let i = 0; i < 3; i++) {
+      const t = 900 + i * 250;
+      tracker.update({ ...base, l1: true }, t);
+      tracker.update({ ...base, l1: false }, t + 100);
+    }
+    expect(tracker.getBouncedButtons()).toEqual([]);
+
+    // Repeated faulty switch chatter (2+ bounces) stays flagged even after subsequent clean presses
+    tracker.update({ ...base, r1: true }, 2000);
+    tracker.update({ ...base, r1: false }, 2015);
+    tracker.update({ ...base, r1: true }, 2030);
+    tracker.update({ ...base, r1: false }, 2120);
+    tracker.update({ ...base, r1: true }, 2300);
+    tracker.update({ ...base, r1: false }, 2315);
+    tracker.update({ ...base, r1: true }, 2332);
+    tracker.update({ ...base, r1: false }, 2420);
+    for (let i = 0; i < 4; i++) {
+      const t = 2700 + i * 250;
+      tracker.update({ ...base, r1: true }, t);
+      tracker.update({ ...base, r1: false }, t + 100);
+    }
+    expect(tracker.getBouncedButtons()).toEqual(['r1']);
 
     tracker.reset();
     expect(tracker.getBouncedButtons()).toEqual([]);

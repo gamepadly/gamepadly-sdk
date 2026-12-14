@@ -8,6 +8,11 @@ version (`0.x.0`) can change behavior, always with migration notes here; a patch
 
 ## [Unreleased]
 
+## [0.11.4] - 2026-12-14
+
+### Fixed
+- Fixed `ButtonBounceTracker` false double-click alarms on brand-new controllers by tightening default chatter thresholds to `35 ms` release / `65 ms` press interval, automatically clearing an isolated single slip after 3 consecutive clean presses (while keeping repeated switch chatter flagged), and excluding analog-trigger threshold bits (`l2Btn` / `r2Btn` on DualSense, DualShock, Xbox) from micro-switch bounce detection in `createControllerTelemetry()` while preserving digital ZL/ZR bounce detection on Switch Pro.
+
 ## [0.11.3] - 2026-12-14
 
 ### Fixed

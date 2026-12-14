@@ -185,4 +185,53 @@ describe('@gamepadly/sdk/diagnostics createControllerTelemetry', () => {
     expect(telemetry.getDiagnostics('hid-2').tested.size).toBe(0);
     telemetry.dispose();
   });
+
+  it('ignores analog trigger threshold flutter on DualSense/Xbox while keeping digital ZL/ZR bounce on Switch Pro', () => {
+    const dsSlot: ControllerSlotInfo = { ...slot('ds-1', 'sony'), source: 'webhid' };
+    const swSlot: ControllerSlotInfo = { ...slot('sw-1', 'nintendo'), source: 'webhid' };
+    const listeners = new Set<
+      (ev: {
+        slotId: string;
+        now: number;
+        lx: number;
+        ly: number;
+        rx: number;
+        ry: number;
+        l2: number;
+        r2: number;
+        buttons: UnifiedInputState['buttons'];
+      }) => void
+    >();
+    const source = makeSource([dsSlot, swSlot], 'ds-1');
+    source.states.get('ds-1')!.identity.model = 'dualsense';
+    source.states.get('sw-1')!.identity.model = 'switch_pro';
+    source.onRawInput = (fn) => {
+      listeners.add(fn);
+      return () => {
+        listeners.delete(fn);
+      };
+    };
+
+    const telemetry = createControllerTelemetry({ source });
+    const emit = (slotId: string, l2Btn: boolean, l2: number, now: number) => {
+      const buttons = { ...createEmptyInput().buttons, l2Btn };
+      for (const fn of listeners) {
+        fn({ slotId, now, lx: 0, ly: 0, rx: 0, ry: 0, l2, r2: 0, buttons });
+      }
+    };
+
+    // DualSense analog L2 feathering across threshold bit at 250Hz -> MUST NOT flag bounce
+    emit('ds-1', true, 0.02, 100);
+    emit('ds-1', false, 0.01, 104);
+    emit('ds-1', true, 0.02, 108);
+    expect(telemetry.getDiagnostics('ds-1').bounce.getBouncedButtons()).toEqual([]);
+
+    // Switch Pro digital ZL micro-switch chatter -> MUST still flag bounce
+    emit('sw-1', true, 1, 200);
+    emit('sw-1', false, 0, 208);
+    emit('sw-1', true, 1, 216);
+    expect(telemetry.getDiagnostics('sw-1').bounce.getBouncedButtons()).toEqual(['l2Btn']);
+
+    telemetry.dispose();
+  });
 });

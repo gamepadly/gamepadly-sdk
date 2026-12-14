@@ -64,10 +64,15 @@ export interface StickDriftTrackerOptions {
 }
 
 export interface ButtonBounceTrackerOptions {
-  /** Max release→re-press gap that counts as contact bounce. Default `55` ms. */
+  /** Max release→re-press gap that counts as contact bounce. Default `35` ms. */
   releaseMaxMs?: number;
-  /** Max press→press interval that counts as contact bounce. Default `90` ms. */
+  /** Max press→press interval that counts as contact bounce. Default `65` ms. */
   pressIntervalMaxMs?: number;
+  /**
+   * Consecutive clean normal presses required to clear a single isolated suspected bounce (`count === 1`).
+   * Repeated bounces (`count >= 2`) remain flagged until `reset()`. Default `3`.
+   */
+  cleanRecoveryPresses?: number;
 }
 
 export type StickDriftVerdict = 'waiting' | 'normal' | 'mild' | 'drift' | 'severe_stuck';
@@ -396,39 +401,60 @@ interface ButtonTiming {
   pressed: boolean;
   lastPressAt: number;
   lastReleaseAt: number;
+  cleanStreak: number;
 }
 
 /**
- * Detects faulty micro-switch contact bounce (double-click within 55ms release / 90ms press interval).
+ * Detects faulty micro-switch contact bounce (double-click within 35ms release / 65ms press interval).
+ * Single isolated glitches recover automatically after 3 consecutive clean presses; repeated bounces
+ * stay flagged until `reset()`.
  */
 export class ButtonBounceTracker {
   private states = new Map<ButtonName, ButtonTiming>();
   private counts = new Map<ButtonName, number>();
   private readonly releaseMaxMs: number;
   private readonly pressIntervalMaxMs: number;
+  private readonly cleanRecoveryPresses: number;
 
   constructor(options: ButtonBounceTrackerOptions = {}) {
-    this.releaseMaxMs = options.releaseMaxMs ?? 55;
-    this.pressIntervalMaxMs = options.pressIntervalMaxMs ?? 90;
+    this.releaseMaxMs = options.releaseMaxMs ?? 35;
+    this.pressIntervalMaxMs = options.pressIntervalMaxMs ?? 65;
+    this.cleanRecoveryPresses = Math.max(1, options.cleanRecoveryPresses ?? 3);
   }
 
-  public update(buttons: Record<ButtonName, boolean>, now: number): void {
+  public update(
+    buttons: Record<ButtonName, boolean>,
+    now: number,
+    ignoredButtons?: ReadonlySet<ButtonName>
+  ): void {
     for (const [key, pressed] of Object.entries(buttons) as Array<[ButtonName, boolean]>) {
+      if (ignoredButtons?.has(key)) {
+        this.counts.delete(key);
+        this.states.delete(key);
+        continue;
+      }
       let timing = this.states.get(key);
       if (!timing) {
-        timing = { pressed, lastPressAt: pressed ? now : 0, lastReleaseAt: 0 };
+        timing = { pressed, lastPressAt: pressed ? now : 0, lastReleaseAt: 0, cleanStreak: 0 };
         this.states.set(key, timing);
         continue;
       }
 
       if (pressed && !timing.pressed) {
-        if (
+        const isBounce =
           timing.lastReleaseAt > 0 &&
           timing.lastPressAt > 0 &&
           now - timing.lastReleaseAt <= this.releaseMaxMs &&
-          now - timing.lastPressAt <= this.pressIntervalMaxMs
-        ) {
+          now - timing.lastPressAt <= this.pressIntervalMaxMs;
+
+        if (isBounce) {
           this.counts.set(key, (this.counts.get(key) ?? 0) + 1);
+          timing.cleanStreak = 0;
+        } else {
+          timing.cleanStreak++;
+          if (this.counts.get(key) === 1 && timing.cleanStreak >= this.cleanRecoveryPresses) {
+            this.counts.delete(key);
+          }
         }
         timing.lastPressAt = now;
       } else if (!pressed && timing.pressed) {

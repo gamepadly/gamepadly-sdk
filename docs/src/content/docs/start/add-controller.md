@@ -23,7 +23,7 @@ See [Use with AI agents](/sdk/start/ai-agents).
 npm install @gamepadly/sdk
 ```
 
-No bundler? Import from `https://esm.sh/@gamepadly/sdk@0.11.3/browser` in a `<script type="module">` instead.
+No bundler? Import from `https://esm.sh/@gamepadly/sdk@0.11.4/browser` in a `<script type="module">` instead.
 See [Installation](/sdk/start/installation).
 
 ## 2. Find how your game reads the keyboard

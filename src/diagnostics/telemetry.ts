@@ -8,10 +8,21 @@ import {
   createEmptyInput,
   type ButtonName,
   type ControllerBrand,
+  type ControllerModel,
   type ControllerSlotInfo,
   type HidRawSampleEvent,
   type UnifiedInputState,
 } from '../hid/index.js';
+
+const ANALOG_TRIGGER_MODELS: ReadonlySet<ControllerModel> = new Set([
+  'dualsense',
+  'dualsense_edge',
+  'dualshock4',
+  'xbox_series',
+  'xbox_one',
+  'xbox_360',
+]);
+const ANALOG_TRIGGER_BUTTONS: ReadonlySet<ButtonName> = new Set(['l2Btn', 'r2Btn']);
 import { SlotAutoSwitcher, type SlotMotionSample } from '../input/slotSwitcher.js';
 import { createCircularity, updateCircularity, type CircularityStats } from './circularity.js';
 import {
@@ -86,8 +97,25 @@ export function createControllerTelemetry(options: ControllerTelemetryOptions): 
   const setActive = options.setActiveSlot ?? ((id: string) => void source.setActiveSlot(id));
   const switcher = new SlotAutoSwitcher();
   const memory = new Map<string, SlotDiagnostics>();
+  const analogTriggerSlots = new Set<string>();
   let latestSamples: SlotMotionSample[] = [];
   let activeKey = brandFilter ? `__none_${brandFilter}__` : '__none__';
+
+  const ignoredBounceButtons = (
+    slotId: string,
+    model: ControllerModel,
+    l2: number,
+    r2: number
+  ): ReadonlySet<ButtonName> | undefined => {
+    if (
+      ANALOG_TRIGGER_MODELS.has(model) ||
+      (l2 > 0.01 && l2 < 0.99) ||
+      (r2 > 0.01 && r2 < 0.99)
+    ) {
+      analogTriggerSlots.add(slotId);
+    }
+    return analogTriggerSlots.has(slotId) ? ANALOG_TRIGGER_BUTTONS : undefined;
+  };
 
   const createDiagnostics = (): SlotDiagnostics => ({
     circularity: { left: createCircularity(), right: createCircularity() },
@@ -110,13 +138,18 @@ export function createControllerTelemetry(options: ControllerTelemetryOptions): 
   let unsubRaw: (() => void) | null =
     typeof source.onRawInput === 'function'
       ? source.onRawInput((evt) => {
-          if (brandFilter && source.getInputState(evt.slotId).identity.brand !== brandFilter) {
+          const slotState = source.getInputState(evt.slotId);
+          if (brandFilter && slotState.identity.brand !== brandFilter) {
             return;
           }
           const d = getDiagnostics(evt.slotId);
           updateCircularity(d.circularity.left, evt.lx, evt.ly);
           updateCircularity(d.circularity.right, evt.rx, evt.ry);
-          d.bounce.update(evt.buttons as Record<ButtonName, boolean>, evt.now);
+          d.bounce.update(
+            evt.buttons as Record<ButtonName, boolean>,
+            evt.now,
+            ignoredBounceButtons(evt.slotId, slotState.identity.model, evt.l2, evt.r2)
+          );
           for (const [btn, pressed] of Object.entries(evt.buttons) as Array<[ButtonName, boolean]>) {
             if (pressed) d.tested.add(btn);
           }
@@ -182,7 +215,11 @@ export function createControllerTelemetry(options: ControllerTelemetryOptions): 
         // When WebHID raw packets are actively subscribed, skip frame-rate bounce polling
         // so 60 Hz rAF timing cannot mask sub-frame contact edges.
         if (!unsubRaw || input.source !== 'webhid') {
-          diagnostics.bounce.update(input.buttons, now);
+          diagnostics.bounce.update(
+            input.buttons,
+            now,
+            ignoredBounceButtons(slotKey, input.identity.model, input.l2, input.r2)
+          );
         }
         for (const [btn, pressed] of Object.entries(input.buttons) as Array<[ButtonName, boolean]>) {
           if (pressed) diagnostics.tested.add(btn);
