@@ -1052,4 +1052,56 @@ describe('DualSenseControllerManager multi-slot & resetTriggers', () => {
     inputCb!({ reportId: 0x01, data: new DataView(raw.buffer) });
     expect(mgr.getConnectedControllers().map((s) => s.id)).toEqual(['hid-1', 'gp-0']);
   });
+
+  it('upgrades Chromium WGI wired Xbox pads reporting Xbox 360 id + trigger-rumble and checks playEffect result status', async () => {
+    const playEffect = vi.fn(async (type: string) =>
+      type === 'trigger-rumble' ? 'not-supported' : 'complete'
+    );
+    const makeXboxPad = (index: number, effects: string[]) => ({
+      index,
+      id: 'Xbox 360 Controller (XInput STANDARD GAMEPAD)',
+      connected: true,
+      mapping: 'standard',
+      axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 18 }, () => ({ pressed: false, touched: false, value: 0 })),
+      vibrationActuator: {
+        effects,
+        playEffect,
+      },
+    });
+
+    vi.stubGlobal('navigator', {
+      getGamepads: () => [
+        makeXboxPad(0, ['trigger-rumble', 'dual-rumble']),
+        makeXboxPad(1, ['dual-rumble']),
+      ],
+    });
+
+    const mgr = new DualSenseControllerManager();
+    const slots = mgr.getConnectedControllers();
+    expect(slots).toHaveLength(2);
+
+    // Wired Xbox One / Series X|S via WGI exposes trigger-rumble -> promoted from xbox_360
+    expect(slots[0].identity.model).toBe('xbox_series');
+    expect(slots[0].identity.displayName).toBe('Xbox Controller');
+    expect(slots[0].identity.rawId).toBe('Xbox 360 Controller (XInput STANDARD GAMEPAD)');
+    expect(mgr.getInputState('gp-0').identity.model).toBe('xbox_series');
+    expect(mgr.getInputState('gp-0').identity.displayName).toBe('Xbox Controller');
+
+    // Genuine / virtual Xbox 360 without trigger-rumble stays xbox_360
+    expect(slots[1].identity.model).toBe('xbox_360');
+    expect(slots[1].identity.displayName).toBe('Xbox 360 Controller');
+    expect(mgr.getInputState('gp-1').identity.model).toBe('xbox_360');
+
+    // If browser resolves 'not-supported' for trigger-rumble, fall through to dual-rumble
+    const ok = await mgr.playTriggerRumble(0.9, 0, 300, 0, 0, 'gp-0');
+    expect(ok).toBe(true);
+    expect(playEffect).toHaveBeenCalledTimes(2);
+    expect(playEffect.mock.calls[0]?.[0]).toBe('trigger-rumble');
+    expect(playEffect.mock.calls[1]?.[0]).toBe('dual-rumble');
+
+    // If dual-rumble itself resolves 'not-supported', playDualRumble returns false
+    playEffect.mockResolvedValueOnce('not-supported');
+    expect(await mgr.playDualRumble(0.5, 0.5, 200, 'gp-1')).toBe(false);
+  });
 });

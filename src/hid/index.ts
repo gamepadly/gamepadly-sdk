@@ -974,6 +974,25 @@ export class DualSenseControllerManager {
     return dist;
   }
 
+  private identifyGamepad(pad: ExtendedGamepad): Omit<ControllerIdentity, 'source' | 'transport'> {
+    const base = identifyGamepadFromId(pad.id || '');
+    // Chromium's Windows WGI backend emits "Xbox 360 Controller (XInput STANDARD GAMEPAD)" for
+    // wired Xbox One / Series X|S controllers while still exposing 'trigger-rumble'. Real Xbox 360
+    // hardware has no impulse trigger motors, so 'trigger-rumble' proves a modern Xbox controller.
+    if (
+      base.model === 'xbox_360' &&
+      Array.isArray(pad.vibrationActuator?.effects) &&
+      pad.vibrationActuator.effects.includes('trigger-rumble')
+    ) {
+      return {
+        ...base,
+        model: 'xbox_series',
+        displayName: 'Xbox Controller',
+      };
+    }
+    return base;
+  }
+
   /**
    * Returns all connected controllers across WebHID and Gamepad API, automatically
    * deduplicating DualSense and Switch Pro controllers that appear in both APIs simultaneously.
@@ -1009,7 +1028,7 @@ export class DualSenseControllerManager {
     const activePadIndices = new Set<number>();
     const padEntries = rawPads.map((pad) => {
       activePadIndices.add(pad.index);
-      return { pad, baseId: identifyGamepadFromId(pad.id || '') };
+      return { pad, baseId: this.identifyGamepad(pad) };
     });
 
     // Match each open WebHID session to the closest same-model Gamepad API entry so partial WebHID
@@ -2226,7 +2245,7 @@ export class DualSenseControllerManager {
 
   private populateGamepadInput(pad: ExtendedGamepad, out: UnifiedInputState): UnifiedInputState {
     const clamp = (v: number) => Math.max(-1, Math.min(1, Number.isFinite(v) ? v : 0));
-    const baseId = identifyGamepadFromId(pad.id || '');
+    const baseId = this.identifyGamepad(pad);
     out.connected = true;
     out.source = 'gamepad';
     out.deviceName = baseId.displayName;
@@ -2684,8 +2703,8 @@ export class DualSenseControllerManager {
       const rAmp = Math.max(rightTrigger, weakMagnitude);
       return this.playSwitchHdRumble(
         {
-          left: lAmp > 0.02 ? { highFreqHz: 260, highAmp: lAmp * 0.65, lowFreqHz: 145, lowAmp: lAmp * 0.7 } : undefined,
-          right: rAmp > 0.02 ? { highFreqHz: 340, highAmp: rAmp * 0.7, lowFreqHz: 170, lowAmp: rAmp * 0.55 } : undefined,
+          left: lAmp > 0.02 ? { highFreqHz: 320, highAmp: lAmp * 0.65, lowFreqHz: 160, lowAmp: lAmp * 0.6 } : undefined,
+          right: rAmp > 0.02 ? { highFreqHz: 320, highAmp: rAmp * 0.65, lowFreqHz: 160, lowAmp: rAmp * 0.6 } : undefined,
           durationMs,
         },
         slotId
@@ -2703,7 +2722,7 @@ export class DualSenseControllerManager {
 
     if (this.hasTriggerRumbleSupport(slotId)) {
       try {
-        await act.playEffect('trigger-rumble', {
+        const res = await act.playEffect('trigger-rumble', {
           startDelay: 0,
           duration: dur,
           leftTrigger: lt,
@@ -2711,7 +2730,9 @@ export class DualSenseControllerManager {
           weakMagnitude: weak,
           strongMagnitude: strong,
         });
-        return true;
+        if (res !== 'not-supported' && res !== 'invalid-parameter') {
+          return true;
+        }
       } catch {
         // Fall through to dual-rumble if driver rejected trigger-rumble
       }
@@ -2750,13 +2771,13 @@ export class DualSenseControllerManager {
     const act = pad?.vibrationActuator;
     if (!act?.playEffect) return false;
     try {
-      await act.playEffect('dual-rumble', {
+      const res = await act.playEffect('dual-rumble', {
         startDelay: 0,
         duration: Math.max(20, Math.min(2500, Math.round(durationMs))),
         strongMagnitude: Math.max(0, Math.min(1, strongMagnitude)),
         weakMagnitude: Math.max(0, Math.min(1, weakMagnitude)),
       });
-      return true;
+      return res !== 'not-supported' && res !== 'invalid-parameter';
     } catch {
       return false;
     }
