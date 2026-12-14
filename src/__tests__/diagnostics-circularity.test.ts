@@ -100,4 +100,89 @@ describe('360° circularity measurement', () => {
     const dotPath = buildSectorPath(single.sectors, 80, 80, 58);
     expect(dotPath).toMatch(/^M[\d.]+,[\d.]+ L[\d.]+,[\d.]+$/);
   });
+
+  it('polar-interpolates fast 60 Hz continuous rim sweeps across skipped sectors without distorting circularity', () => {
+    // Realistic fast 60 Hz Gamepad API spin: 2.5 rev/s = 15° (3 sectors) per frame, 1 full lap (25 frames).
+    const c = createCircularity();
+    for (let f = 0; f <= 24; f++) {
+      const a = (f / 24) * Math.PI * 2;
+      updateCircularity(c, Math.cos(a), Math.sin(a));
+    }
+    expect(c.coveragePct).toBe(100);
+    expect(c.avgErrorPct).toBe(0);
+    const path = buildSectorPath(c.sectors, 80, 80, 58);
+    expect(path.endsWith('Z')).toBe(true);
+    expect(path.match(/M/g)).toHaveLength(1);
+
+    // Counter-clockwise fast spin crossing the 0°/360° seam also reaches 100% cleanly
+    const ccw = createCircularity();
+    for (let f = 0; f <= 20; f++) {
+      const a = -(f / 20) * Math.PI * 2;
+      updateCircularity(ccw, Math.cos(a), Math.sin(a));
+    }
+    expect(ccw.coveragePct).toBe(100);
+    expect(ccw.avgErrorPct).toBe(0);
+  });
+
+  it('heals transient entry-radius dips when a full rim sweep passes back over that sector', () => {
+    const c = createCircularity();
+    // Stick enters rim at 180° (sector 36) at r=0.78 on its way outward, then sweeps at r=1.0 every 15°
+    updateCircularity(c, -0.78, 0.01);
+    for (let f = 0; f <= 25; f++) {
+      const a = Math.PI + (f / 24) * Math.PI * 2;
+      updateCircularity(c, Math.cos(a), Math.sin(a));
+    }
+    expect(c.coveragePct).toBe(100);
+    expect(c.avgErrorPct).toBe(0);
+    expect(c.sectors[36]).toBeCloseTo(1.0, 2);
+  });
+
+  it('never interpolates after returning to center or across large angular jumps (>= 45°)', () => {
+    // Push right, return to center, push 20° clockwise: must NOT bridge the gap
+    const released = createCircularity();
+    updateCircularity(released, 1, 0);
+    updateCircularity(released, 0, 0);
+    const a20 = (20 * Math.PI) / 180;
+    updateCircularity(released, Math.cos(a20), Math.sin(a20));
+    expect(released.sectors[0]).toBeGreaterThan(0.99);
+    expect(released.sectors[1]).toBe(0);
+    expect(released.sectors[2]).toBe(0);
+    expect(released.sectors[4]).toBeGreaterThan(0.99);
+
+    // 8-point compass poke (45° jumps): must NOT falsely interpolate intermediate sectors
+    const compass = createCircularity();
+    for (let k = 0; k < 8; k++) {
+      const a = (k * Math.PI) / 4;
+      updateCircularity(compass, Math.cos(a), Math.sin(a));
+    }
+    let filledCount = 0;
+    for (let i = 0; i < SECTORS; i++) if (compass.sectors[i] > 0) filledCount++;
+    expect(filledCount).toBe(8);
+  });
+
+  it('bridges 1-sector frame skips in open arcs and closes sparse 360° loops with maxGap <= 2', () => {
+    // Open partial arc with a single missed sector in the middle stays one unbroken subpath
+    const partial = new Float32Array(SECTORS);
+    for (let i = 0; i <= 20; i++) {
+      if (i !== 10) partial[i] = 1;
+    }
+    const partialPath = buildSectorPath(partial, 80, 80, 58);
+    expect(partialPath.endsWith('Z')).toBe(false);
+    expect(partialPath.match(/M/g)).toHaveLength(1);
+
+    // 2-sector gap in a partial sweep still splits cleanly into 2 arcs
+    const split2 = new Float32Array(SECTORS);
+    for (let i = 0; i <= 10; i++) split2[i] = 1;
+    for (let i = 13; i <= 22; i++) split2[i] = 1;
+    const split2Path = buildSectorPath(split2, 80, 80, 58);
+    expect(split2Path.endsWith('Z')).toBe(false);
+    expect(split2Path.match(/M/g)).toHaveLength(2);
+
+    // Full 360° raw sweep with alternating 1-sector skips (36/72 sectors, maxGap = 1) closes smoothly
+    const sparseLoop = new Float32Array(SECTORS);
+    for (let i = 0; i < SECTORS; i += 2) sparseLoop[i] = 1;
+    const sparsePath = buildSectorPath(sparseLoop, 80, 80, 58);
+    expect(sparsePath.endsWith('Z')).toBe(true);
+    expect(sparsePath.match(/M/g)).toHaveLength(1);
+  });
 });

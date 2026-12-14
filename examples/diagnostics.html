@@ -115,7 +115,7 @@
         createGamepadly,
         getButtonLabel,
         updateCircularity,
-      } from 'https://esm.sh/@gamepadly/sdk@0.11.1/browser';
+      } from 'https://esm.sh/@gamepadly/sdk@0.11.2/browser';
 
       const BUTTONS = ['cross', 'circle', 'square', 'triangle', 'l1', 'r1', 'l2Btn', 'r2Btn', 'l3', 'r3', 'up', 'down', 'left', 'right', 'create', 'options'];
       const CAL_LABEL = { user_spi: 'user SPI', factory_spi: 'factory SPI', default: 'default cal' };
@@ -211,7 +211,10 @@
           const [x, y] = f.sticks[side];
           $(`dot${side}`).setAttribute('cx', 90 + x * 72);
           $(`dot${side}`).setAttribute('cy', 90 + y * 72);
-          $(`sector${side}`).setAttribute('d', buildSectorPath(circ.sectors, 90, 90, 72));
+          const path = buildSectorPath(circ.sectors, 90, 90, 72);
+          const sectorEl = $(`sector${side}`);
+          sectorEl.setAttribute('d', path);
+          sectorEl.setAttribute('fill', path.endsWith('Z') ? (side === 'L' ? '#007aff28' : '#34c75928') : 'none');
           $(`xy${side}`).textContent = `${x.toFixed(3)} / ${y.toFixed(3)}`;
           $(`coverage${side}`).textContent = `${Math.round(circ.coveragePct)}%`;
           $(`error${side}`).textContent = circ.avgErrorPct === null ? '—' : `${circ.avgErrorPct.toFixed(1)}%`;

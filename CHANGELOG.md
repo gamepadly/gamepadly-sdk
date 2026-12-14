@@ -8,6 +8,12 @@ version (`0.x.0`) can change behavior, always with migration notes here; a patch
 
 ## [Unreleased]
 
+## [0.11.2] - 2026-12-14
+
+### Fixed
+- Fixed `updateCircularity()` to polar-interpolate continuous outer-rim sweeps (`<= 40°` per step) across skipped 5° sectors so standard 60 Hz Gamepad API polling reaches 100% coverage in a single normal-speed rotation and overwrites transient entry-radius dips without distorting circularity error.
+- Fixed `buildSectorPath()` to bridge single-sector (`5°`) frame skips inside open partial arcs and close full 360° loops whenever `filled >= 24` with `maxGap <= 2`, while keeping unsampled gaps (`>= 2` sectors) cleanly separated.
+
 ## [0.11.1] - 2026-12-13
 
 ### Fixed
