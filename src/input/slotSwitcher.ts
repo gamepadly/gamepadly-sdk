@@ -26,25 +26,45 @@ interface SlotAnchor {
   r2: number;
 }
 
+interface EvaluatedSample {
+  sample: SlotMotionSample;
+  prev: SlotAnchor;
+  leftMag: number;
+  rightMag: number;
+  hasIntentionalInput: boolean;
+  score: number;
+}
+
 const STICK_DELTA_THRESHOLD = 0.22;
 const STICK_MIN_MAGNITUDE = 0.25;
 const TRIGGER_DELTA_THRESHOLD = 0.25;
 const TRIGGER_MIN_VALUE = 0.25;
 const SWITCH_COOLDOWN_MS = 280;
+const ACTIVE_SLOT_HOLD_MS = 500;
+const MIRROR_CORRELATION_MS = 80;
+const MIRROR_PAIR_TTL_MS = 30_000;
 
 /**
  * Tracks multi-controller activity to:
  * 1. Auto-switch the active tester tab to whichever controller is intentionally operated.
  * 2. Detect intentional input on any controller (single or multi) to scroll the tester into view.
+ * 3. Suppress ping-pong switching when a controller bridge exposes both a physical HID slot and a
+ *    mirrored virtual slot (e.g. virtual XInput) firing in lockstep.
  * Ignores static stick drift, micro-noise, and stick spring-back to center.
  */
 export class SlotAutoSwitcher {
   private anchors = new Map<string, SlotAnchor>();
+  private lastIntentionalInputAt = new Map<string, number>();
+  private correlatedPeers = new Map<string, Map<string, number>>();
   private cooldownUntil = 0;
+  private activeHoldSlotId: string | null = null;
+  private activeHoldUntil = 0;
 
   public notifyManualSelect(samples: SlotMotionSample[], now: number): void {
     this.reanchorAll(samples);
     this.cooldownUntil = now + SWITCH_COOLDOWN_MS;
+    this.activeHoldSlotId = null;
+    this.activeHoldUntil = 0;
   }
 
   public evaluate(
@@ -52,19 +72,13 @@ export class SlotAutoSwitcher {
     activeSlotId: string | null,
     now: number
   ): SlotActivityResult {
-    const liveIds = new Set(samples.map((s) => s.id));
-    for (const id of this.anchors.keys()) {
-      if (!liveIds.has(id)) this.anchors.delete(id);
-    }
+    this.pruneDisconnected(samples);
 
     if (samples.length === 0) {
       return { switchTo: null, triggeredSlotId: null };
     }
 
-    let bestSwitchId: string | null = null;
-    let bestSwitchScore = 0;
-    let triggeredSlotId: string | null = null;
-
+    const evaluated: EvaluatedSample[] = [];
     for (const sample of samples) {
       const prev = this.anchors.get(sample.id);
       if (!prev) {
@@ -85,48 +99,102 @@ export class SlotAutoSwitcher {
       const r2Push = sample.r2 >= TRIGGER_MIN_VALUE && sample.r2 - prev.r2 >= TRIGGER_DELTA_THRESHOLD;
       const hasIntentionalInput = buttonPressed || leftPush || rightPush || l2Push || r2Push;
 
-      if (sample.id === activeSlotId || samples.length === 1) {
-        if (hasIntentionalInput) {
-          triggeredSlotId = sample.id;
-          this.anchors.set(sample.id, toAnchor(sample));
-        } else {
-          relaxAnchorTowardCenter(prev, sample, leftMag, rightMag);
-        }
-        continue;
-      }
-
-      if (now < this.cooldownUntil) {
-        if (!hasIntentionalInput) {
-          relaxAnchorTowardCenter(prev, sample, leftMag, rightMag);
-        }
-        continue;
-      }
-
+      let score = 0;
       if (buttonPressed) {
-        const score = 10 + (sample.lastActivityAt - prev.lastActivityAt) * 1e-6;
-        if (score > bestSwitchScore) {
-          bestSwitchScore = score;
-          bestSwitchId = sample.id;
-        }
+        score = 10 + (sample.lastActivityAt - prev.lastActivityAt) * 1e-6;
       } else if (leftPush || rightPush || l2Push || r2Push) {
-        const score = Math.max(
+        score = Math.max(
           leftPush ? leftDelta : 0,
           rightPush ? rightDelta : 0,
           l2Push ? sample.l2 - prev.l2 : 0,
           r2Push ? sample.r2 - prev.r2 : 0
         );
-        if (score > bestSwitchScore) {
-          bestSwitchScore = score;
-          bestSwitchId = sample.id;
+      }
+
+      evaluated.push({ sample, prev, leftMag, rightMag, hasIntentionalInput, score });
+    }
+
+    // Record intentional input timestamps and flag pairs firing within MIRROR_CORRELATION_MS.
+    for (const item of evaluated) {
+      if (!item.hasIntentionalInput) continue;
+      const id = item.sample.id;
+      for (const [otherId, otherTime] of this.lastIntentionalInputAt) {
+        if (otherId === id) continue;
+        const dt = now - otherTime;
+        if (dt >= 0 && dt <= MIRROR_CORRELATION_MS) {
+          this.markCorrelated(id, otherId, now);
         }
-      } else {
+      }
+      this.lastIntentionalInputAt.set(id, now);
+    }
+
+    let activeHadInput = false;
+    let triggeredSlotId: string | null = null;
+
+    for (const item of evaluated) {
+      if (item.sample.id === activeSlotId || samples.length === 1) {
+        if (item.hasIntentionalInput) {
+          activeHadInput = true;
+          triggeredSlotId = item.sample.id;
+          this.anchors.set(item.sample.id, toAnchor(item.sample));
+        } else {
+          relaxAnchorTowardCenter(item.prev, item.sample, item.leftMag, item.rightMag);
+        }
+      }
+    }
+
+    if (activeHadInput) {
+      if (activeSlotId !== null) {
+        this.activeHoldSlotId = activeSlotId;
+        this.activeHoldUntil = now + ACTIVE_SLOT_HOLD_MS;
+      }
+      // Re-anchor all slots so mirrored deltas do not queue up and trigger after release/hold.
+      this.reanchorAll(samples);
+      return { switchTo: null, triggeredSlotId };
+    }
+
+    const isActiveHeld =
+      activeSlotId !== null &&
+      this.activeHoldSlotId === activeSlotId &&
+      now < this.activeHoldUntil;
+    const inCooldown = now < this.cooldownUntil;
+
+    let bestSwitchId: string | null = null;
+    let bestSwitchScore = 0;
+
+    for (const item of evaluated) {
+      const { sample, prev, leftMag, rightMag, hasIntentionalInput, score } = item;
+      if (sample.id === activeSlotId || samples.length === 1) {
+        continue;
+      }
+
+      if (!hasIntentionalInput) {
         relaxAnchorTowardCenter(prev, sample, leftMag, rightMag);
+        continue;
+      }
+
+      const suppressed =
+        inCooldown ||
+        isActiveHeld ||
+        (activeSlotId !== null && this.isCorrelated(activeSlotId, sample.id, now));
+
+      if (suppressed) {
+        // Consume the suppressed input so it cannot linger and fire once hold/cooldown expires.
+        this.anchors.set(sample.id, toAnchor(sample));
+        continue;
+      }
+
+      if (score > bestSwitchScore) {
+        bestSwitchScore = score;
+        bestSwitchId = sample.id;
       }
     }
 
     if (bestSwitchId) {
       this.reanchorAll(samples);
       this.cooldownUntil = now + SWITCH_COOLDOWN_MS;
+      this.activeHoldSlotId = null;
+      this.activeHoldUntil = 0;
       return { switchTo: bestSwitchId, triggeredSlotId: bestSwitchId };
     }
 
@@ -145,6 +213,70 @@ export class SlotAutoSwitcher {
     for (const s of samples) {
       this.anchors.set(s.id, toAnchor(s));
     }
+  }
+
+  private pruneDisconnected(samples: SlotMotionSample[]): void {
+    const liveIds = new Set(samples.map((s) => s.id));
+    for (const id of this.anchors.keys()) {
+      if (!liveIds.has(id)) this.anchors.delete(id);
+    }
+    for (const id of this.lastIntentionalInputAt.keys()) {
+      if (!liveIds.has(id)) this.lastIntentionalInputAt.delete(id);
+    }
+    for (const id of Array.from(this.correlatedPeers.keys())) {
+      if (!liveIds.has(id)) this.clearCorrelationsFor(id);
+    }
+    if (this.activeHoldSlotId !== null && !liveIds.has(this.activeHoldSlotId)) {
+      this.activeHoldSlotId = null;
+      this.activeHoldUntil = 0;
+    }
+  }
+
+  private markCorrelated(a: string, b: string, now: number): void {
+    const expiresAt = now + MIRROR_PAIR_TTL_MS;
+    this.setPeerExpiry(a, b, expiresAt);
+    this.setPeerExpiry(b, a, expiresAt);
+  }
+
+  private setPeerExpiry(from: string, to: string, expiresAt: number): void {
+    let peers = this.correlatedPeers.get(from);
+    if (!peers) {
+      peers = new Map<string, number>();
+      this.correlatedPeers.set(from, peers);
+    }
+    const existing = peers.get(to);
+    if (existing === undefined || expiresAt > existing) {
+      peers.set(to, expiresAt);
+    }
+  }
+
+  private isCorrelated(a: string, b: string, now: number): boolean {
+    const expiresAt = this.correlatedPeers.get(a)?.get(b);
+    if (expiresAt === undefined) return false;
+    if (now >= expiresAt) {
+      this.deletePeerEdge(a, b);
+      this.deletePeerEdge(b, a);
+      return false;
+    }
+    return true;
+  }
+
+  private deletePeerEdge(from: string, to: string): void {
+    const peers = this.correlatedPeers.get(from);
+    if (!peers) return;
+    peers.delete(to);
+    if (peers.size === 0) {
+      this.correlatedPeers.delete(from);
+    }
+  }
+
+  private clearCorrelationsFor(id: string): void {
+    const peers = this.correlatedPeers.get(id);
+    if (!peers) return;
+    for (const peerId of peers.keys()) {
+      this.deletePeerEdge(peerId, id);
+    }
+    this.correlatedPeers.delete(id);
   }
 }
 
