@@ -8,6 +8,14 @@ version (`0.x.0`) can change behavior, always with migration notes here; a patch
 
 ## [Unreleased]
 
+## [0.11.5] - 2026-12-15
+
+### Fixed
+- Fixed `SlotAutoSwitcher` active-tab ping-pong when a physical controller and a virtual XInput bridge mirror the same stick/button inputs simultaneously, using order-independent two-pass frame evaluation, a 500 ms active-slot hold, and symmetric mirrored-pair suppression.
+- Unified Switch Pro WebHID single-side HD Rumble frequencies to symmetric `320 Hz / 160 Hz` across `playTriggerRumble()` so left and right trigger/motor pulses feel consistent.
+- Upgraded Chromium Windows WGI Gamepad API devices reporting the legacy `"Xbox 360 Controller (XInput STANDARD GAMEPAD)"` ID alongside `'trigger-rumble'` support to `model: 'xbox_series'` / `displayName: 'Xbox Controller'` (while keeping genuine and virtual Xbox 360 controllers as `'xbox_360'`).
+- Updated `playTriggerRumble()` and `playDualRumble()` to inspect the resolved `GamepadHapticsResult` string so `'not-supported'` or `'invalid-parameter'` results fall back to dual-rumble instead of reporting false success.
+
 ## [0.11.4] - 2026-12-14
 
 ### Fixed
