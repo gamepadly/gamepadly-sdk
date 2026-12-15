@@ -18,7 +18,7 @@ sidebar:
 npm install @gamepadly/sdk
 ```
 
-不用打包工具？在 `<script type="module">` 里从 `https://esm.sh/@gamepadly/sdk@0.11.5/browser` 导入即可。详见[安装](/sdk/zh/start/installation)。
+不用打包工具？在 `<script type="module">` 里从 `https://esm.sh/@gamepadly/sdk@0.12.0/browser` 导入即可。详见[安装](/sdk/zh/start/installation)。
 
 ## 2. 找到游戏读取键盘的方式
 

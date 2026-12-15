@@ -8,6 +8,12 @@ version (`0.x.0`) can change behavior, always with migration notes here; a patch
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-16
+
+### Added
+- Added `@gamepadly/sdk/handheld`, a zero-dependency Shadow DOM virtual handheld shell (`createHandheldShell`, `<gamepadly-handheld>`) with dual landscape Switch split-grip and portrait Pocket layouts, `<slot name="bezel">` under-screen toolbar slot, three industrial themes (`graphite`, `classic`, `midnight`), analog `LT/RT` slide triggers, multi-touch `pointerId` tracking, and optional `navigator.getGamepads()` injection for third-party HTML5 games.
+- Added `DualSenseControllerManager.setVirtualInputSource()` and `GamepadlyHub.attachVirtualInput()` for non-invasive virtual controller fusion into `UnifiedInputState` without polluting physical controller slot lists.
+
 ## [0.11.5] - 2026-12-15
 
 ### Fixed
