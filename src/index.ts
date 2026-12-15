@@ -10,6 +10,7 @@
  * - `@gamepadly/sdk/diagnostics` — Optional tester toolkit: circularity, drift, bounce & telemetry
  * - `@gamepadly/sdk/bridge` — Optional declarative Key/Mouse bridge for adapting open-source H5 games
  * - `@gamepadly/sdk/loop`   — Optional lightweight DPR canvas stage, fixed-step loop & disposables
+ * - `@gamepadly/sdk/handheld` — Optional zero-dependency Switch/Pocket virtual handheld chassis (Shadow DOM)
  *
  * @module @gamepadly/sdk
  */
@@ -21,12 +22,15 @@ export {
   DEFAULT_DUALSENSE_SPEAKER_VOLUME,
   DualSenseControllerManager,
   GYRO_NORM_DEG_PER_SEC,
+  VIRTUAL_GAMEPAD_ID_PREFIX,
+  VIRTUAL_PAD_IDENTITY,
   applyDeadzone,
   crc32WithSeed,
   createEmptyInput,
   encodeSwitchHdRumbleSide,
   encodeTriggerEffect,
   identifyGamepadFromId,
+  mergeVirtualInputState,
   type AudioRouteMode,
   type BatteryStatus,
   type ButtonName,
@@ -54,6 +58,8 @@ export {
   type TransportType,
   type TriggerEffectSpec,
   type UnifiedInputState,
+  type VirtualInputSnapshot,
+  type VirtualInputSource,
 } from './hid/index.js';
 
 // Cross-brand tactile & trigger presets + routing primitives

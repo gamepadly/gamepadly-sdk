@@ -12,6 +12,7 @@ import {
   type SwitchHdRumbleSpec,
   type TriggerEffectSpec,
   type UnifiedInputState,
+  type VirtualInputSource,
 } from './hid/index.js';
 import {
   TRIGGER_PRESETS,
@@ -172,6 +173,8 @@ export interface GamepadlyHub {
   reconnectAuthorized(): Promise<boolean>;
   /** Attaches or detaches a 3-layer audio / Link engine at runtime. */
   attachAudio(audio: HapticAudioSink | null): void;
+  /** Attaches or detaches a virtual controller input source (e.g. `@gamepadly/sdk/handheld`). */
+  attachVirtualInput(source: VirtualInputSource | null): () => void;
   /** Lists all deduplicated connected controllers (P1..P4). */
   getSlots(): ControllerSlotInfo[];
   /** Gets the currently active player handle (single-player convenience). */
@@ -679,6 +682,15 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
     attachAudio(nextAudio) {
       audio = nextAudio;
       syncCapabilities();
+    },
+
+    attachVirtualInput(source) {
+      const detach = hid.setVirtualInputSource(source);
+      syncCapabilities();
+      return () => {
+        detach();
+        syncCapabilities();
+      };
     },
 
     getSlots() {

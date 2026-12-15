@@ -1,0 +1,957 @@
+/**
+ * Non-invasive Shadow DOM Switch / Pocket Virtual Handheld Shell (`@gamepadly/sdk/handheld`).
+ *
+ * Wraps any game stage container via `<slot></slot>` inside an isolated Shadow Root:
+ * - Zero framework dependencies (works with React, Vue, Phaser, Three.js, Godot, plain HTML).
+ * - Zero overlap on the game canvas: Switch-style split left/right grips in landscape,
+ *   Game Boy / Pocket monoblock chassis in portrait, and transparent zero-overhead passthrough
+ *   when disabled (`setEnabled(false)`).
+ * - Dual-track input injection:
+ *   1. Native `@gamepadly/sdk` target (`DualSenseControllerManager` or `GamepadlyHub`)
+ *   2. Optional W3C `navigator.getGamepads()` shim (`injectGamepadApi: true`) for third-party web games.
+ */
+import type { ButtonName, DualSenseControllerManager, VirtualInputSnapshot } from '../hid/index.js';
+import type { GamepadlyHub } from '../hub.js';
+import { installVirtualGamepadShim, type VirtualGamepadShimHandle } from './gamepadShim.js';
+import {
+  computeDpadDirections,
+  computeStickVector,
+  createHandheldController,
+  createLinearTriggerDragState,
+  isHandheldControlActive,
+  resolveHandheldLayoutMode,
+  stepLinearTriggerDrag,
+  type DpadDirectionState,
+  type HandheldControlHighlight,
+  type HandheldController,
+  type HandheldLabelStyle,
+  type HandheldLayoutOption,
+  type HandheldResolvedLayout,
+  type HandheldTheme,
+  type LinearTriggerDragState,
+} from './math.js';
+import { HANDHELD_STYLES } from './styles.js';
+
+export type HandheldInputTarget = DualSenseControllerManager | GamepadlyHub;
+
+export interface HandheldShellOptions {
+  /** Optional `@gamepadly/sdk` hub or controller manager to inject virtual inputs into natively. */
+  target?: HandheldInputTarget | null;
+  /** Also inject into browser standard `navigator.getGamepads()` for non-SDK / third-party games (default `false`). */
+  injectGamepadApi?: boolean;
+  /** Whether the handheld chassis starts enabled (default `true`). When `false`, renders transparent `<slot>` passthrough. */
+  enabled?: boolean;
+  /** Hardware form factor: `'auto'` (Switch in landscape, Pocket in portrait), `'switch'`, or `'pocket'` (default `'auto'`). */
+  layout?: HandheldLayoutOption;
+  /** Industrial shell colorway: `'graphite'` (default), `'classic'`, or `'midnight'`. */
+  theme?: HandheldTheme;
+  /** Shoulder/trigger cap legends: `'standard'` (`LT / LB / RB / RT`, matching `A/B/X/Y` & XInput prompts; default) or `'numbered'` (`L2 / L1 / R1 / R2`). */
+  labelStyle?: HandheldLabelStyle;
+  /** Whether the host container is currently filling fullscreen `100vw x 100dvh` (removes outer border-radius). */
+  fullscreen?: boolean;
+  /** Optional active-button/axis highlighting metadata so players immediately spot the controls a game uses. */
+  activeControls?: HandheldControlHighlight;
+  /** Optional tactile vibration pulse on supported Android browsers (default `true`; silent no-op on iOS/desktop). */
+  haptics?: boolean;
+  /** Fired on first/any user gesture inside the handheld controls (useful for unlocking host Web Audio). */
+  onUserGesture?: () => void;
+  /** Fired when resolved layout (`'switch' | 'pocket'`) changes. */
+  onLayoutChange?: (layout: HandheldResolvedLayout) => void;
+}
+
+export interface HandheldShellHandle {
+  /** Underlying virtual input controller (`getSnapshot()` compatible with `VirtualInputSource`). */
+  readonly controller: HandheldController;
+  /** The host DOM element whose Shadow Root renders the handheld chassis around its light-DOM children. */
+  readonly host: HTMLElement;
+  /** Show/activate or fold into transparent passthrough without unmounting the game inside `<slot>`. */
+  setEnabled(enabled: boolean): void;
+  isEnabled(): boolean;
+  setLayout(layout: HandheldLayoutOption): void;
+  getLayout(): HandheldResolvedLayout;
+  setTheme(theme: HandheldTheme): void;
+  getTheme(): HandheldTheme;
+  setLabelStyle(style: HandheldLabelStyle): void;
+  setFullscreen(fullscreen: boolean): void;
+  setActiveControls(highlight: HandheldControlHighlight | undefined): void;
+  getSnapshot(): Readonly<VirtualInputSnapshot>;
+  /** Detaches listeners, virtual input target, optional Gamepad API shim, and resets Shadow Root to `<slot>`. */
+  dispose(): void;
+}
+
+function isHub(target: HandheldInputTarget): target is GamepadlyHub {
+  return typeof (target as GamepadlyHub).attachVirtualInput === 'function';
+}
+
+function pulseVibrate(enabled: boolean, ms = 8): void {
+  if (!enabled || typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
+  try {
+    navigator.vibrate(Math.max(4, Math.min(12, Math.round(ms))));
+  } catch {
+    // Silent fallback on iOS Safari or restricted webviews
+  }
+}
+
+function resolveHostElement(hostOrSelector: HTMLElement | string): HTMLElement {
+  if (typeof hostOrSelector !== 'string') return hostOrSelector;
+  if (typeof document === 'undefined') {
+    throw new Error('mountHandheld(selector): document is not available in this environment');
+  }
+  const el = document.querySelector<HTMLElement>(hostOrSelector);
+  if (!el) {
+    throw new Error(`mountHandheld: element not found for selector "${hostOrSelector}"`);
+  }
+  return el;
+}
+
+/**
+ * Wraps `host` in an isolated Shadow DOM Switch / Pocket handheld chassis around `<slot></slot>`.
+ * Safe to call repeatedly on the same host (reuses its existing open Shadow Root).
+ */
+export function mountHandheld(
+  hostOrSelector: HTMLElement | string,
+  options: HandheldShellOptions = {}
+): HandheldShellHandle {
+  const host = resolveHostElement(hostOrSelector);
+  const controller = createHandheldController(options.enabled ?? true);
+
+  let enabled = options.enabled ?? true;
+  let layoutOpt: HandheldLayoutOption = options.layout ?? 'auto';
+  let theme: HandheldTheme = options.theme ?? 'graphite';
+  let labelStyle: HandheldLabelStyle = options.labelStyle ?? 'standard';
+  let fullscreen = Boolean(options.fullscreen);
+  let activeControls = options.activeControls;
+  const hapticsEnabled = options.haptics !== false;
+  let disposed = false;
+
+  const detachTarget = options.target
+    ? isHub(options.target)
+      ? options.target.attachVirtualInput(controller)
+      : options.target.setVirtualInputSource(controller)
+    : null;
+
+  const shim: VirtualGamepadShimHandle | null = options.injectGamepadApi
+    ? installVirtualGamepadShim(controller)
+    : null;
+  shim?.syncConnection(enabled);
+
+  const shadow = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
+  shadow.innerHTML = '';
+
+  const styleEl = document.createElement('style');
+  styleEl.textContent = HANDHELD_STYLES;
+  shadow.appendChild(styleEl);
+
+  const root = document.createElement('div');
+  root.className = 'gp-hh';
+  root.setAttribute('data-gp-handheld', 'true');
+  root.setAttribute('data-theme', theme);
+  root.setAttribute('data-enabled', enabled ? 'true' : 'false');
+  root.setAttribute('data-fullscreen', fullscreen ? 'true' : 'false');
+
+  // --- Recessed Screen Bezel wrapping light-DOM game content via <slot> ---
+  const bezel = document.createElement('div');
+  bezel.className = 'gp-hh-bezel';
+  const screen = document.createElement('div');
+  screen.className = 'gp-hh-screen';
+  const slot = document.createElement('slot');
+  screen.appendChild(slot);
+  bezel.appendChild(screen);
+
+  const chin = document.createElement('div');
+  chin.className = 'gp-hh-chin';
+  const bezelSlot = document.createElement('slot');
+  bezelSlot.name = 'bezel';
+  bezelSlot.setAttribute('name', 'bezel');
+  const defaultChin = document.createElement('div');
+  defaultChin.className = 'gp-hh-chin-default';
+  defaultChin.setAttribute('aria-hidden', 'true');
+  defaultChin.innerHTML =
+    '<span class="gp-hh-led-group"><span class="gp-hh-led"></span><span>HANDHELD</span></span>' +
+    '<span class="gp-hh-speaker"><i></i><i></i><i></i><i></i><i></i></span>';
+  bezelSlot.appendChild(defaultChin);
+  chin.appendChild(bezelSlot);
+  bezel.appendChild(chin);
+  root.appendChild(bezel);
+
+  const hinge = document.createElement('div');
+  hinge.className = 'gp-hh-hinge';
+  hinge.setAttribute('aria-hidden', 'true');
+  hinge.innerHTML =
+    '<span class="gp-hh-hinge-cap"></span>' +
+    '<span class="gp-hh-hinge-barrel"></span>' +
+    '<span class="gp-hh-hinge-cap gp-hh-hinge-cap-r"><span class="gp-hh-led"></span></span>';
+
+  const spk = document.createElement('div');
+  spk.className = 'gp-hh-spk';
+  spk.setAttribute('aria-hidden', 'true');
+  spk.innerHTML = '<i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>';
+
+  const cleanups: Array<() => void> = [];
+  const abortHandlers: Array<() => void> = [];
+  const controlElements = new Map<string, HTMLElement>();
+
+  const on = <K extends keyof HTMLElementEventMap>(
+    el: EventTarget,
+    type: K | string,
+    fn: (ev: Event) => void
+  ) => {
+    el.addEventListener(type, fn);
+    cleanups.push(() => el.removeEventListener(type, fn));
+  };
+
+  const notifyGesture = (ev: Event) => {
+    ev.stopPropagation();
+    options.onUserGesture?.();
+  };
+
+  // --- Helper: Linear Analog Trigger (LT / RT or L2 / R2) ---
+  const buildLinearTrigger = (side: 'l2' | 'r2', label: string): HTMLButtonElement => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'gp-hh-trig';
+    btn.setAttribute('data-side', side);
+    btn.setAttribute('data-gp-control', side);
+    btn.setAttribute('aria-label', `${label} linear trigger`);
+    btn.setAttribute('aria-pressed', 'false');
+
+    const track = document.createElement('span');
+    track.className = 'gp-hh-trig-track';
+    track.setAttribute('aria-hidden', 'true');
+    const fill = document.createElement('span');
+    fill.className = 'gp-hh-trig-fill';
+    fill.setAttribute('data-gp-trigger-bar', side);
+    track.appendChild(fill);
+
+    const meta = document.createElement('span');
+    meta.className = 'gp-hh-trig-meta';
+    const lbl = document.createElement('span');
+    lbl.className = 'gp-hh-trig-label';
+    lbl.setAttribute('data-gp-trigger-label', side);
+    lbl.textContent = label;
+    const pct = document.createElement('span');
+    pct.className = 'gp-hh-trig-pct';
+    pct.setAttribute('data-gp-trigger-readout', side);
+    meta.append(lbl, pct);
+
+    btn.append(track, meta);
+
+    let pointerId: number | null = null;
+    let drag: LinearTriggerDragState | null = null;
+
+    const syncVisual = (val: number, held: boolean) => {
+      const p = Math.round(Math.max(0, Math.min(1, val)) * 100);
+      fill.style.height = `${p}%`;
+      const showCue = Boolean(activeControls?.analogTriggers);
+      pct.textContent = held ? `${p}%` : showCue ? '↕' : '';
+      btn.setAttribute('data-pressed', held ? 'true' : 'false');
+      btn.setAttribute('aria-pressed', held ? 'true' : 'false');
+    };
+
+    const release = () => {
+      if (pointerId !== null && btn.hasPointerCapture?.(pointerId)) {
+        try {
+          btn.releasePointerCapture(pointerId);
+        } catch {
+          // ignore
+        }
+      }
+      pointerId = null;
+      drag = null;
+      controller.setTrigger(side, 0);
+      syncVisual(0, false);
+    };
+
+    on(btn, 'contextmenu', (e) => e.preventDefault());
+    on(btn, 'pointerdown', (ev) => {
+      const e = ev as PointerEvent;
+      e.preventDefault();
+      notifyGesture(e);
+      if (pointerId !== null) return;
+      pointerId = e.pointerId;
+      try {
+        btn.setPointerCapture?.(e.pointerId);
+      } catch {
+        // ignore
+      }
+      const rect = btn.getBoundingClientRect();
+      const travelPx = Math.max(64, Math.min(92, (rect.height || 40) * 1.7));
+      drag = createLinearTriggerDragState(e.clientY, { travelPx });
+      controller.setTrigger(side, drag.value);
+      syncVisual(drag.value, true);
+      pulseVibrate(hapticsEnabled, 8);
+    });
+    on(btn, 'pointermove', (ev) => {
+      const e = ev as PointerEvent;
+      if (pointerId !== e.pointerId || !drag) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const next = stepLinearTriggerDrag(drag, e.clientY);
+      controller.setTrigger(side, next);
+      syncVisual(next, true);
+    });
+    const endHandler = (ev: Event) => {
+      const e = ev as PointerEvent;
+      if (pointerId !== e.pointerId) return;
+      e.preventDefault();
+      e.stopPropagation();
+      release();
+    };
+    on(btn, 'pointerup', endHandler);
+    on(btn, 'pointercancel', endHandler);
+    on(btn, 'lostpointercapture', endHandler);
+
+    abortHandlers.push(release);
+    controlElements.set(side, btn);
+    syncVisual(0, false);
+    return btn;
+  };
+
+  // --- Helper: Digital Button (L1 / R1 / A / B / X / Y / − / +) ---
+  const buildDigitalButton = (
+    button: ButtonName,
+    label: string,
+    extraClass: string,
+    ariaLabel = label
+  ): HTMLButtonElement => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `gp-hh-btn ${extraClass}`;
+    btn.setAttribute('data-gp-control', button);
+    btn.setAttribute('aria-label', ariaLabel);
+    btn.setAttribute('aria-pressed', 'false');
+    btn.textContent = label;
+
+    const activePointers = new Set<number>();
+    const syncPressed = () => {
+      const isDown = activePointers.size > 0;
+      controller.setButton(button, isDown);
+      btn.setAttribute('data-pressed', isDown ? 'true' : 'false');
+      btn.setAttribute('aria-pressed', isDown ? 'true' : 'false');
+    };
+
+    const releaseAll = () => {
+      if (activePointers.size === 0) return;
+      activePointers.clear();
+      syncPressed();
+    };
+
+    on(btn, 'contextmenu', (e) => e.preventDefault());
+    on(btn, 'pointerdown', (ev) => {
+      const e = ev as PointerEvent;
+      e.preventDefault();
+      notifyGesture(e);
+      const wasEmpty = activePointers.size === 0;
+      activePointers.add(e.pointerId);
+      try {
+        btn.setPointerCapture?.(e.pointerId);
+      } catch {
+        // ignore
+      }
+      syncPressed();
+      if (wasEmpty) pulseVibrate(hapticsEnabled, 8);
+    });
+    const endHandler = (ev: Event) => {
+      const e = ev as PointerEvent;
+      if (!activePointers.has(e.pointerId)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      activePointers.delete(e.pointerId);
+      if (btn.hasPointerCapture?.(e.pointerId)) {
+        try {
+          btn.releasePointerCapture(e.pointerId);
+        } catch {
+          // ignore
+        }
+      }
+      syncPressed();
+    };
+    on(btn, 'pointerup', endHandler);
+    on(btn, 'pointercancel', endHandler);
+    on(btn, 'lostpointercapture', endHandler);
+
+    abortHandlers.push(releaseAll);
+    controlElements.set(button, btn);
+    return btn;
+  };
+
+  // --- Helper: Analog Stick (Left / Right) ---
+  const buildAnalogStick = (side: 'left' | 'right'): HTMLDivElement => {
+    const id = side === 'left' ? 'leftStick' : 'rightStick';
+    const well = document.createElement('div');
+    well.className = 'gp-hh-stick';
+    well.setAttribute('role', 'application');
+    well.setAttribute('data-side', side);
+    well.setAttribute('data-gp-control', id);
+    well.setAttribute('aria-label', side === 'left' ? 'Left Analog Stick' : 'Right Analog Stick');
+
+    for (const dir of ['n', 's', 'w', 'e']) {
+      const dot = document.createElement('span');
+      dot.className = `gp-hh-stick-dot ${dir}`;
+      dot.setAttribute('aria-hidden', 'true');
+      well.appendChild(dot);
+    }
+
+    const knob = document.createElement('div');
+    knob.className = 'gp-hh-knob';
+    knob.textContent = side === 'left' ? 'L' : 'R';
+    well.appendChild(knob);
+
+    let pointerId: number | null = null;
+    const setVisual = (vx: number, vy: number, engaged: boolean) => {
+      const rect = well.getBoundingClientRect();
+      const travel = Math.max(15, ((rect.width || 74) - (knob.offsetWidth || 34)) * 0.5);
+      knob.style.transform = `translate3d(${(vx * travel).toFixed(1)}px, ${(vy * travel).toFixed(1)}px, 0)`;
+      well.setAttribute('data-engaged', engaged ? 'true' : 'false');
+    };
+
+    const updateFromClient = (clientX: number, clientY: number) => {
+      const rect = well.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const radius = Math.max(16, (rect.width || 74) * 0.42);
+      const vec = computeStickVector(clientX - cx, clientY - cy, radius);
+      controller.setStick(side, vec.x, vec.y);
+      setVisual(vec.x, vec.y, true);
+    };
+
+    const release = () => {
+      if (pointerId !== null && well.hasPointerCapture?.(pointerId)) {
+        try {
+          well.releasePointerCapture(pointerId);
+        } catch {
+          // ignore
+        }
+      }
+      pointerId = null;
+      controller.setStick(side, 0, 0);
+      setVisual(0, 0, false);
+    };
+
+    on(well, 'contextmenu', (e) => e.preventDefault());
+    on(well, 'pointerdown', (ev) => {
+      const e = ev as PointerEvent;
+      e.preventDefault();
+      notifyGesture(e);
+      if (pointerId !== null) return;
+      pointerId = e.pointerId;
+      try {
+        well.setPointerCapture?.(e.pointerId);
+      } catch {
+        // ignore
+      }
+      updateFromClient(e.clientX, e.clientY);
+      pulseVibrate(hapticsEnabled, 6);
+    });
+    on(well, 'pointermove', (ev) => {
+      const e = ev as PointerEvent;
+      if (pointerId !== e.pointerId) return;
+      e.preventDefault();
+      e.stopPropagation();
+      updateFromClient(e.clientX, e.clientY);
+    });
+    const endHandler = (ev: Event) => {
+      const e = ev as PointerEvent;
+      if (pointerId !== e.pointerId) return;
+      e.preventDefault();
+      e.stopPropagation();
+      release();
+    };
+    on(well, 'pointerup', endHandler);
+    on(well, 'pointercancel', endHandler);
+    on(well, 'lostpointercapture', endHandler);
+
+    abortHandlers.push(release);
+    controlElements.set(id, well);
+    return well;
+  };
+
+  // --- Helper: Precision 8-Way D-Pad ---
+  const buildDpad = (): HTMLDivElement => {
+    const pad = document.createElement('div');
+    pad.className = 'gp-hh-dpad-pad';
+    pad.setAttribute('role', 'group');
+    pad.setAttribute('data-gp-control', 'dpad');
+    pad.setAttribute('aria-label', 'D-Pad');
+
+    const armUp = document.createElement('span');
+    armUp.className = 'gp-hh-dpad-arm gp-hh-dpad-u';
+    armUp.setAttribute('data-gp-control', 'up');
+    armUp.textContent = '▲';
+
+    const armLeft = document.createElement('span');
+    armLeft.className = 'gp-hh-dpad-arm gp-hh-dpad-l';
+    armLeft.setAttribute('data-gp-control', 'left');
+    armLeft.textContent = '◀';
+
+    const center = document.createElement('span');
+    center.className = 'gp-hh-dpad-c';
+    center.setAttribute('aria-hidden', 'true');
+
+    const armRight = document.createElement('span');
+    armRight.className = 'gp-hh-dpad-arm gp-hh-dpad-r';
+    armRight.setAttribute('data-gp-control', 'right');
+    armRight.textContent = '▶';
+
+    const armDown = document.createElement('span');
+    armDown.className = 'gp-hh-dpad-arm gp-hh-dpad-d';
+    armDown.setAttribute('data-gp-control', 'down');
+    armDown.textContent = '▼';
+
+    pad.append(armUp, armLeft, center, armRight, armDown);
+    controlElements.set('dpad', pad);
+    controlElements.set('up', armUp);
+    controlElements.set('down', armDown);
+    controlElements.set('left', armLeft);
+    controlElements.set('right', armRight);
+
+    let pointerId: number | null = null;
+    let last: DpadDirectionState = { up: false, down: false, left: false, right: false };
+
+    const applyDirs = (next: DpadDirectionState) => {
+      if (
+        last.up === next.up &&
+        last.down === next.down &&
+        last.left === next.left &&
+        last.right === next.right
+      ) {
+        return;
+      }
+      const gained =
+        (next.up && !last.up) ||
+        (next.down && !last.down) ||
+        (next.left && !last.left) ||
+        (next.right && !last.right);
+      last = next;
+      controller.setButton('up', next.up);
+      controller.setButton('down', next.down);
+      controller.setButton('left', next.left);
+      controller.setButton('right', next.right);
+      armUp.setAttribute('data-pressed', next.up ? 'true' : 'false');
+      armDown.setAttribute('data-pressed', next.down ? 'true' : 'false');
+      armLeft.setAttribute('data-pressed', next.left ? 'true' : 'false');
+      armRight.setAttribute('data-pressed', next.right ? 'true' : 'false');
+      if (gained) pulseVibrate(hapticsEnabled, 7);
+    };
+
+    const updateFromClient = (clientX: number, clientY: number) => {
+      const rect = pad.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      applyDirs(computeDpadDirections(clientX - cx, clientY - cy, 8));
+    };
+
+    const release = () => {
+      if (pointerId !== null && pad.hasPointerCapture?.(pointerId)) {
+        try {
+          pad.releasePointerCapture(pointerId);
+        } catch {
+          // ignore
+        }
+      }
+      pointerId = null;
+      applyDirs({ up: false, down: false, left: false, right: false });
+    };
+
+    on(pad, 'contextmenu', (e) => e.preventDefault());
+    on(pad, 'pointerdown', (ev) => {
+      const e = ev as PointerEvent;
+      e.preventDefault();
+      notifyGesture(e);
+      if (pointerId !== null) return;
+      pointerId = e.pointerId;
+      try {
+        pad.setPointerCapture?.(e.pointerId);
+      } catch {
+        // ignore
+      }
+      updateFromClient(e.clientX, e.clientY);
+    });
+    on(pad, 'pointermove', (ev) => {
+      const e = ev as PointerEvent;
+      if (pointerId !== e.pointerId) return;
+      e.preventDefault();
+      e.stopPropagation();
+      updateFromClient(e.clientX, e.clientY);
+    });
+    const endHandler = (ev: Event) => {
+      const e = ev as PointerEvent;
+      if (pointerId !== e.pointerId) return;
+      e.preventDefault();
+      e.stopPropagation();
+      release();
+    };
+    on(pad, 'pointerup', endHandler);
+    on(pad, 'pointercancel', endHandler);
+    on(pad, 'lostpointercapture', endHandler);
+
+    abortHandlers.push(release);
+    return pad;
+  };
+
+  const resolveShoulderLabels = (style: HandheldLabelStyle) =>
+    style === 'numbered'
+      ? { l2: 'L2', l1: 'L1', r1: 'R1', r2: 'R2' }
+      : { l2: 'LT', l1: 'LB', r1: 'RB', r2: 'RT' };
+  const initialShoulders = resolveShoulderLabels(labelStyle);
+
+  // --- Assemble Grid Zones (Single DOM tree morphs smoothly between Switch & Pocket) ---
+  const lsh = document.createElement('div');
+  lsh.className = 'gp-hh-ctrl gp-hh-lsh';
+  const l2Btn = buildLinearTrigger('l2', initialShoulders.l2);
+  const l1Btn = buildDigitalButton('l1', initialShoulders.l1, 'gp-hh-btn-shoulder');
+  lsh.append(l2Btn, l1Btn);
+
+  const rsh = document.createElement('div');
+  rsh.className = 'gp-hh-ctrl gp-hh-rsh';
+  const r1Btn = buildDigitalButton('r1', initialShoulders.r1, 'gp-hh-btn-shoulder');
+  const r2Btn = buildLinearTrigger('r2', initialShoulders.r2);
+  rsh.append(r1Btn, r2Btn);
+
+  const applyLabelStyle = (style: HandheldLabelStyle) => {
+    const labels = resolveShoulderLabels(style);
+    const l2Lbl = l2Btn.querySelector('[data-gp-trigger-label="l2"]');
+    const r2Lbl = r2Btn.querySelector('[data-gp-trigger-label="r2"]');
+    if (l2Lbl) l2Lbl.textContent = labels.l2;
+    if (r2Lbl) r2Lbl.textContent = labels.r2;
+    l2Btn.setAttribute('aria-label', `${labels.l2} linear trigger`);
+    r2Btn.setAttribute('aria-label', `${labels.r2} linear trigger`);
+    l1Btn.textContent = labels.l1;
+    l1Btn.setAttribute('aria-label', labels.l1);
+    r1Btn.textContent = labels.r1;
+    r1Btn.setAttribute('aria-label', labels.r1);
+  };
+
+  const lstk = document.createElement('div');
+  lstk.className = 'gp-hh-ctrl gp-hh-lstk';
+  lstk.appendChild(buildAnalogStick('left'));
+
+  const rstk = document.createElement('div');
+  rstk.className = 'gp-hh-ctrl gp-hh-rstk';
+  rstk.appendChild(buildAnalogStick('right'));
+
+  const dpadZone = document.createElement('div');
+  dpadZone.className = 'gp-hh-ctrl gp-hh-dpad';
+  dpadZone.appendChild(buildDpad());
+
+  const abxyZone = document.createElement('div');
+  abxyZone.className = 'gp-hh-ctrl gp-hh-abxy';
+  const diamond = document.createElement('div');
+  diamond.className = 'gp-hh-diamond';
+  diamond.setAttribute('role', 'group');
+  diamond.setAttribute('aria-label', 'Face buttons A B X Y');
+  const faceButtons: Array<{ btn: ButtonName; el: HTMLButtonElement }> = [
+    { btn: 'triangle', el: buildDigitalButton('triangle', 'Y', 'gp-hh-btn-face gp-hh-pos-n') },
+    { btn: 'square', el: buildDigitalButton('square', 'X', 'gp-hh-btn-face gp-hh-pos-w') },
+    { btn: 'circle', el: buildDigitalButton('circle', 'B', 'gp-hh-btn-face gp-hh-pos-e') },
+    { btn: 'cross', el: buildDigitalButton('cross', 'A', 'gp-hh-btn-face gp-hh-pos-s') },
+  ];
+  diamond.append(...faceButtons.map((entry) => entry.el));
+
+  // Forgiving center-gap & thumb-slide capture on the ABXY diamond:
+  // Direct button taps keep independent multi-touch; if a thumb lands in the small seam between
+  // the 4 face caps (target === diamond), route cleanly to the nearest button and allow sliding.
+  let diamondPointerId: number | null = null;
+  let diamondActiveBtn: ButtonName | null = null;
+  const pickNearestFaceButton = (clientX: number, clientY: number): ButtonName => {
+    const rect = diamond.getBoundingClientRect();
+    const dx = clientX - (rect.left + rect.width / 2);
+    const dy = clientY - (rect.top + rect.height / 2);
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      return dx >= 0 ? 'circle' : 'square';
+    }
+    return dy >= 0 ? 'cross' : 'triangle';
+  };
+  const setDiamondGapButton = (next: ButtonName | null) => {
+    if (diamondActiveBtn === next) return;
+    if (diamondActiveBtn) {
+      controller.setButton(diamondActiveBtn, false);
+      const prevEl = controlElements.get(diamondActiveBtn);
+      prevEl?.setAttribute('data-pressed', 'false');
+      prevEl?.setAttribute('aria-pressed', 'false');
+    }
+    diamondActiveBtn = next;
+    if (next) {
+      controller.setButton(next, true);
+      const nextEl = controlElements.get(next);
+      nextEl?.setAttribute('data-pressed', 'true');
+      nextEl?.setAttribute('aria-pressed', 'true');
+      pulseVibrate(hapticsEnabled, 7);
+    }
+  };
+  const releaseDiamondGap = () => {
+    if (diamondPointerId !== null && diamond.hasPointerCapture?.(diamondPointerId)) {
+      try {
+        diamond.releasePointerCapture(diamondPointerId);
+      } catch {
+        // ignore
+      }
+    }
+    diamondPointerId = null;
+    setDiamondGapButton(null);
+  };
+  on(diamond, 'contextmenu', (e) => e.preventDefault());
+  on(diamond, 'pointerdown', (ev) => {
+    const e = ev as PointerEvent;
+    if (e.target !== diamond || diamondPointerId !== null) return;
+    e.preventDefault();
+    notifyGesture(e);
+    diamondPointerId = e.pointerId;
+    try {
+      diamond.setPointerCapture?.(e.pointerId);
+    } catch {
+      // ignore
+    }
+    setDiamondGapButton(pickNearestFaceButton(e.clientX, e.clientY));
+  });
+  on(diamond, 'pointermove', (ev) => {
+    const e = ev as PointerEvent;
+    if (diamondPointerId !== e.pointerId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setDiamondGapButton(pickNearestFaceButton(e.clientX, e.clientY));
+  });
+  const endDiamondGap = (ev: Event) => {
+    const e = ev as PointerEvent;
+    if (diamondPointerId !== e.pointerId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    releaseDiamondGap();
+  };
+  on(diamond, 'pointerup', endDiamondGap);
+  on(diamond, 'pointercancel', endDiamondGap);
+  on(diamond, 'lostpointercapture', endDiamondGap);
+  abortHandlers.push(releaseDiamondGap);
+  abxyZone.appendChild(diamond);
+
+  const sysl = document.createElement('div');
+  sysl.className = 'gp-hh-ctrl gp-hh-sysl';
+  sysl.appendChild(buildDigitalButton('create', '−', 'gp-hh-btn-sys', 'Select'));
+
+  const sysr = document.createElement('div');
+  sysr.className = 'gp-hh-ctrl gp-hh-sysr';
+  sysr.appendChild(buildDigitalButton('options', '+', 'gp-hh-btn-sys', 'Start'));
+
+  root.append(hinge, lsh, rsh, lstk, rstk, dpadZone, abxyZone, sysl, spk, sysr);
+  shadow.appendChild(root);
+
+  const syncBezelSlot = () => {
+    const assigned =
+      typeof bezelSlot.assignedNodes === 'function' ? bezelSlot.assignedNodes() : [];
+    const hasCustomBezel = assigned.some(
+      (node) => node.nodeType === 1 || (node.nodeType === 3 && Boolean(node.textContent?.trim()))
+    );
+    root.setAttribute('data-has-bezel', hasCustomBezel ? 'true' : 'false');
+  };
+  on(bezelSlot, 'slotchange', syncBezelSlot);
+  syncBezelSlot();
+
+  const syncHighlights = () => {
+    const setAttr = (key: string, active: boolean) => {
+      controlElements.get(key)?.setAttribute('data-active', active ? 'true' : 'false');
+    };
+    setAttr('l2', isHandheldControlActive(activeControls, 'axis', 'l2'));
+    setAttr('r2', isHandheldControlActive(activeControls, 'axis', 'r2'));
+    setAttr('leftStick', isHandheldControlActive(activeControls, 'axis', 'leftStick'));
+    setAttr('rightStick', isHandheldControlActive(activeControls, 'axis', 'rightStick'));
+    for (const b of ['l1', 'r1', 'cross', 'circle', 'square', 'triangle', 'up', 'down', 'left', 'right'] as ButtonName[]) {
+      setAttr(b, isHandheldControlActive(activeControls, 'button', b));
+    }
+    const anyDpad =
+      isHandheldControlActive(activeControls, 'button', 'up') ||
+      isHandheldControlActive(activeControls, 'button', 'down') ||
+      isHandheldControlActive(activeControls, 'button', 'left') ||
+      isHandheldControlActive(activeControls, 'button', 'right');
+    setAttr('dpad', anyDpad);
+
+    // Sync idle analog cue symbol (`↕`) on triggers
+    for (const side of ['l2', 'r2'] as const) {
+      const el = controlElements.get(side);
+      if (!el) continue;
+      el.setAttribute('data-gp-analog-cue', activeControls?.analogTriggers ? 'true' : 'false');
+      if (el.getAttribute('data-pressed') !== 'true') {
+        const readout = el.querySelector(`[data-gp-trigger-readout="${side}"]`);
+        if (readout) readout.textContent = activeControls?.analogTriggers ? '↕' : '';
+      }
+    }
+  };
+  syncHighlights();
+
+  let currentLayout: HandheldResolvedLayout = 'pocket';
+  const syncLayout = () => {
+    const w = typeof window !== 'undefined' ? window.innerWidth : 1024;
+    const h = typeof window !== 'undefined' ? window.innerHeight : 768;
+    const next = resolveHandheldLayoutMode(layoutOpt, w, h);
+    if (next !== currentLayout || root.getAttribute('data-layout') !== next) {
+      currentLayout = next;
+      root.setAttribute('data-layout', next);
+      options.onLayoutChange?.(next);
+    }
+  };
+  syncLayout();
+
+  const abortAllPointers = () => {
+    for (const fn of abortHandlers) fn();
+    controller.clearInputs();
+  };
+
+  if (typeof window !== 'undefined') {
+    on(window, 'resize', syncLayout);
+    on(window, 'orientationchange', syncLayout);
+    on(window, 'blur', abortAllPointers);
+  }
+  if (typeof document !== 'undefined') {
+    on(document, 'visibilitychange', () => {
+      if (document.hidden) abortAllPointers();
+    });
+  }
+
+  return {
+    controller,
+    host,
+    setEnabled(next) {
+      if (disposed || enabled === next) return;
+      enabled = next;
+      root.setAttribute('data-enabled', enabled ? 'true' : 'false');
+      if (!enabled) abortAllPointers();
+      controller.setActive(enabled);
+      shim?.syncConnection(enabled);
+    },
+    isEnabled() {
+      return enabled;
+    },
+    setLayout(next) {
+      if (disposed) return;
+      layoutOpt = next;
+      syncLayout();
+    },
+    getLayout() {
+      return currentLayout;
+    },
+    setTheme(next) {
+      if (disposed) return;
+      theme = next;
+      root.setAttribute('data-theme', theme);
+    },
+    getTheme() {
+      return theme;
+    },
+    setLabelStyle(next) {
+      if (disposed) return;
+      labelStyle = next;
+      applyLabelStyle(next);
+    },
+    setFullscreen(next) {
+      if (disposed) return;
+      fullscreen = next;
+      root.setAttribute('data-fullscreen', fullscreen ? 'true' : 'false');
+    },
+    setActiveControls(highlight) {
+      if (disposed) return;
+      activeControls = highlight;
+      syncHighlights();
+    },
+    getSnapshot() {
+      return controller.getSnapshot();
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      abortAllPointers();
+      controller.reset();
+      for (const cleanup of cleanups) {
+        try {
+          cleanup();
+        } catch {
+          // ignore
+        }
+      }
+      cleanups.length = 0;
+      shim?.uninstall();
+      detachTarget?.();
+      // Keep a clean passthrough <slot> so light-DOM children remain visible after dispose
+      shadow.innerHTML = '<slot></slot>';
+    },
+  };
+}
+
+/**
+ * Registers the `<gamepadly-handheld>` Custom Element for declarative 1-line HTML usage:
+ * ```html
+ * <gamepadly-handheld theme="classic" layout="auto" inject-gamepad-api>
+ *   <canvas id="game"></canvas>
+ * </gamepadly-handheld>
+ * ```
+ */
+export function defineHandheldElement(tagName = 'gamepadly-handheld'): void {
+  if (typeof customElements === 'undefined' || typeof HTMLElement === 'undefined') return;
+  if (customElements.get(tagName)) return;
+
+  class GamepadlyHandheldElement extends HTMLElement {
+    private handle: HandheldShellHandle | null = null;
+    private target: HandheldInputTarget | null = null;
+
+    static get observedAttributes(): string[] {
+      return ['theme', 'layout', 'label-style', 'disabled', 'fullscreen'];
+    }
+
+    /** Attach a `@gamepadly/sdk` hub or controller manager directly to this element. */
+    attachTarget(target: HandheldInputTarget | null): void {
+      this.target = target;
+      if (this.isConnected) {
+        this.remount();
+      }
+    }
+
+    get handheld(): HandheldShellHandle | null {
+      return this.handle;
+    }
+
+    connectedCallback(): void {
+      this.remount();
+    }
+
+    disconnectedCallback(): void {
+      this.handle?.dispose();
+      this.handle = null;
+    }
+
+    attributeChangedCallback(name: string, _oldVal: string | null, newVal: string | null): void {
+      if (!this.handle) return;
+      if (name === 'theme' && (newVal === 'graphite' || newVal === 'classic' || newVal === 'midnight')) {
+        this.handle.setTheme(newVal);
+      } else if (name === 'layout' && (newVal === 'auto' || newVal === 'switch' || newVal === 'pocket')) {
+        this.handle.setLayout(newVal);
+      } else if (name === 'label-style' && (newVal === 'standard' || newVal === 'numbered')) {
+        this.handle.setLabelStyle(newVal);
+      } else if (name === 'disabled') {
+        this.handle.setEnabled(newVal === null);
+      } else if (name === 'fullscreen') {
+        this.handle.setFullscreen(newVal !== null);
+      }
+    }
+
+    private remount(): void {
+      this.handle?.dispose();
+      const rawTheme = this.getAttribute('theme');
+      const theme: HandheldTheme =
+        rawTheme === 'classic' || rawTheme === 'midnight' ? rawTheme : 'graphite';
+      const rawLayout = this.getAttribute('layout');
+      const layout: HandheldLayoutOption =
+        rawLayout === 'switch' || rawLayout === 'pocket' ? rawLayout : 'auto';
+      const rawLabelStyle = this.getAttribute('label-style');
+      const labelStyle: HandheldLabelStyle = rawLabelStyle === 'numbered' ? 'numbered' : 'standard';
+      this.handle = mountHandheld(this, {
+        target: this.target,
+        injectGamepadApi: this.hasAttribute('inject-gamepad-api'),
+        enabled: !this.hasAttribute('disabled'),
+        layout,
+        theme,
+        labelStyle,
+        fullscreen: this.hasAttribute('fullscreen'),
+      });
+    }
+  }
+
+  customElements.define(tagName, GamepadlyHandheldElement);
+}

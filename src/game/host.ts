@@ -7,6 +7,7 @@
 import {
   applyDeadzone,
   createEmptyInput,
+  mergeVirtualInputState,
   type UnifiedInputState,
 } from '../hid/index.js';
 import type { ContinuousHapticHandle } from '../haptics/router.js';
@@ -359,7 +360,17 @@ export function createGameHost<TLocale extends string = string>(
       input: {
         getState: () => {
           const h = resolveHandle();
-          return h ? h.input.getState() : idleDisconnectedState;
+          if (h) {
+            const st = h.input.getState();
+            if (seatIndex === 0 && foreground) {
+              return mergeVirtualInputState(st, hub.hid.getVirtualInputSource()?.getSnapshot());
+            }
+            return st;
+          }
+          if (seatIndex === 0 && foreground) {
+            return mergeVirtualInputState(idleDisconnectedState, hub.hid.getVirtualInputSource()?.getSnapshot());
+          }
+          return idleDisconnectedState;
         },
         applyDeadzone,
       },
@@ -475,9 +486,23 @@ export function createGameHost<TLocale extends string = string>(
         if (typeof indexOrSlotId === 'number' && getPlayerSeats) {
           return createDynamicSeatHandle(indexOrSlotId);
         }
-        return typeof indexOrSlotId === 'string'
-          ? getCachedSlotHandle(indexOrSlotId)
-          : wrapPlayerHandle(hub.player(indexOrSlotId));
+        if (typeof indexOrSlotId === 'string') {
+          return getCachedSlotHandle(indexOrSlotId);
+        }
+        const wrapped = wrapPlayerHandle(hub.player(indexOrSlotId));
+        if (indexOrSlotId !== 0) return wrapped;
+        return {
+          ...wrapped,
+          input: {
+            getState: () => {
+              const st = wrapped.input.getState();
+              return foreground
+                ? mergeVirtualInputState(st, hub.hid.getVirtualInputSource()?.getSnapshot())
+                : st;
+            },
+            applyDeadzone: wrapped.input.applyDeadzone,
+          },
+        };
       },
     },
 

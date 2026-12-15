@@ -49,3 +49,4 @@ export * from './game/index.js';
 export * from './diagnostics/index.js';
 export * from './bridge/index.js';
 export * from './loop/index.js';
+export * from './handheld/index.js';

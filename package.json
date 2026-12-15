@@ -82,6 +82,10 @@
       "types": "./dist/loop/index.d.ts",
       "import": "./dist/loop/index.js"
     },
+    "./handheld": {
+      "types": "./dist/handheld/index.d.ts",
+      "import": "./dist/handheld/index.js"
+    },
     "./browser": {
       "types": "./dist/browser.d.ts",
       "import": "./dist/browser.js"

@@ -166,6 +166,117 @@ export interface GamepadMappingRule {
   triggers?: Partial<Record<'l2' | 'r2', GamepadTriggerSource>>;
 }
 
+export interface VirtualInputSnapshot {
+  /** True while the virtual controller is mounted and active. */
+  active: boolean;
+  /** Left analog stick X/Y in `-1..1` (right / down positive). */
+  lx: number;
+  ly: number;
+  /** Right analog stick X/Y in `-1..1`. */
+  rx: number;
+  ry: number;
+  /** Analog left / right trigger pull depth in `0..1`. */
+  l2: number;
+  r2: number;
+  /** Pressed digital buttons (SDK position-based button names). */
+  buttons: Partial<Record<ButtonName, boolean>>;
+}
+
+export interface VirtualInputSource {
+  getSnapshot(): Readonly<VirtualInputSnapshot>;
+}
+
+/** Prefix used by `@gamepadly/sdk/handheld`'s optional `navigator.getGamepads()` shim so core HID never double-counts it as physical hardware. */
+export const VIRTUAL_GAMEPAD_ID_PREFIX = 'Gamepadly Virtual Handheld';
+
+export const VIRTUAL_PAD_IDENTITY: ControllerIdentity = {
+  brand: 'generic',
+  model: 'generic',
+  displayName: 'Virtual Handheld',
+  rawId: 'gamepadly-virtual-handheld',
+  transport: 'unknown',
+  source: 'gamepad',
+};
+
+function clampUnitAxis(v: number): number {
+  return Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0;
+}
+
+function clampUnitTrigger(v: number): number {
+  return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0;
+}
+
+/**
+ * Fuses an optional `VirtualInputSnapshot` onto a `UnifiedInputState` without mutating `base`.
+ * - Inactive or absent virtual snapshots return `base` unchanged.
+ * - Connected physical controllers keep their hardware identity/sensors while blending active virtual inputs.
+ * - When no physical controller is connected, exposes a standard `'gamepad'` snapshot so every game
+ *   reading `UnifiedInputState` or `ActionTracker` works with zero game-code changes.
+ */
+export function mergeVirtualInputState(
+  base: UnifiedInputState,
+  virtual: Readonly<VirtualInputSnapshot> | null | undefined
+): UnifiedInputState {
+  if (!virtual || !virtual.active) {
+    return base;
+  }
+  const vLx = clampUnitAxis(virtual.lx);
+  const vLy = clampUnitAxis(virtual.ly);
+  const vRx = clampUnitAxis(virtual.rx);
+  const vRy = clampUnitAxis(virtual.ry);
+  const vL2 = clampUnitTrigger(virtual.l2);
+  const vR2 = clampUnitTrigger(virtual.r2);
+
+  const hasPhysical = base.connected && base.source !== 'keyboard_mouse';
+  const out: UnifiedInputState = hasPhysical
+    ? {
+        ...base,
+        buttons: { ...base.buttons },
+      }
+    : (() => {
+        const empty = createEmptyInput();
+        empty.connected = true;
+        empty.source = 'gamepad';
+        empty.mapping = 'standard';
+        empty.deviceName = VIRTUAL_PAD_IDENTITY.displayName;
+        empty.isDualSense = false;
+        empty.identity = VIRTUAL_PAD_IDENTITY;
+        return empty;
+      })();
+
+  if (hasPhysical) {
+    if (Math.hypot(vLx, vLy) > Math.hypot(base.lx, base.ly)) {
+      out.lx = vLx;
+      out.ly = vLy;
+    }
+    if (Math.hypot(vRx, vRy) > Math.hypot(base.rx, base.ry)) {
+      out.rx = vRx;
+      out.ry = vRy;
+    }
+    out.l2 = Math.max(clampUnitTrigger(base.l2), vL2);
+    out.r2 = Math.max(clampUnitTrigger(base.r2), vR2);
+  } else {
+    out.lx = vLx;
+    out.ly = vLy;
+    out.rx = vRx;
+    out.ry = vRy;
+    out.l2 = vL2;
+    out.r2 = vR2;
+  }
+
+  if (virtual.buttons) {
+    for (const key of Object.keys(virtual.buttons) as ButtonName[]) {
+      if (virtual.buttons[key] && Object.prototype.hasOwnProperty.call(out.buttons, key)) {
+        out.buttons[key] = true;
+      }
+    }
+  }
+
+  out.buttons.l2Btn = Boolean(out.buttons.l2Btn || out.l2 > 0.5);
+  out.buttons.r2Btn = Boolean(out.buttons.r2Btn || out.r2 > 0.5);
+  return out;
+}
+
 export interface DualSenseControllerManagerOptions {
   /** Custom layouts for Gamepad API controllers; the first matching rule wins. */
   gamepadMappings?: GamepadMappingRule[];
@@ -744,6 +855,25 @@ export class DualSenseControllerManager {
   private fallbackInput: UnifiedInputState = createEmptyInput();
   private keysDown = new Set<string>();
   private kbmAttached = false;
+  private virtualInputSource: VirtualInputSource | null = null;
+
+  /**
+   * Attaches (or clears) a virtual controller input source (e.g. `@gamepadly/sdk/handheld`).
+   * Virtual sources never pollute `getConnectedControllers()` so physical-controller detection and
+   * auto-fold logic stay strictly truthful. Returns a detach function.
+   */
+  public setVirtualInputSource(source: VirtualInputSource | null): () => void {
+    this.virtualInputSource = source;
+    return () => {
+      if (this.virtualInputSource === source) {
+        this.virtualInputSource = null;
+      }
+    };
+  }
+
+  public getVirtualInputSource(): VirtualInputSource | null {
+    return this.virtualInputSource;
+  }
 
   private boundConnect = (e: HIDConnectionEvent) => {
     void this.handleConnect(e);
@@ -935,7 +1065,10 @@ export class DualSenseControllerManager {
     const pads = navigator.getGamepads();
     const out: ExtendedGamepad[] = [];
     for (const p of pads) {
-      if (p && p.connected) out.push(p as ExtendedGamepad);
+      if (p && p.connected) {
+        if (typeof p.id === 'string' && p.id.startsWith(VIRTUAL_GAMEPAD_ID_PREFIX)) continue;
+        out.push(p as ExtendedGamepad);
+      }
     }
     return out;
   }
@@ -2330,15 +2463,20 @@ export class DualSenseControllerManager {
     if (slotId !== undefined) {
       return this.getInputStateForSlot(slotId);
     }
+    const virtualSnap = this.virtualInputSource?.getSnapshot() ?? null;
     const activeHid = this.getActiveHidSession();
     if (activeHid) {
       this.refreshReportRateFreshness(activeHid);
-      return activeHid.input;
+      return mergeVirtualInputState(activeHid.input, virtualSnap);
     }
 
     const pad = this.getActiveGamepad();
     if (pad) {
-      return this.populateGamepadInput(pad, this.fallbackInput);
+      return mergeVirtualInputState(this.populateGamepadInput(pad, this.fallbackInput), virtualSnap);
+    }
+
+    if (virtualSnap?.active) {
+      return mergeVirtualInputState(createEmptyInput(), virtualSnap);
     }
 
     // Keyboard fallback (when no physical controller is connected)
