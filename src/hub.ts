@@ -250,6 +250,8 @@ function buildCapabilitySignature(slots: ControllerSlotInfo[], active: PlayerCap
     slotSig,
     active.slotId ?? '',
     active.tier,
+    active.identity.brand,
+    active.identity.rawId,
     active.hasAdaptiveTriggers ? 1 : 0,
     active.hasImpulseTriggers ? 1 : 0,
     active.hasHdRumble ? 1 : 0,

@@ -180,6 +180,8 @@ export interface VirtualInputSnapshot {
   r2: number;
   /** Pressed digital buttons (SDK position-based button names). */
   buttons: Partial<Record<ButtonName, boolean>>;
+  /** Optional button-legend brand for prompt matching (defaults to `'nintendo'`). */
+  brand?: ControllerBrand;
 }
 
 export interface VirtualInputSource {
@@ -190,7 +192,7 @@ export interface VirtualInputSource {
 export const VIRTUAL_GAMEPAD_ID_PREFIX = 'Gamepadly Virtual Handheld';
 
 export const VIRTUAL_PAD_IDENTITY: ControllerIdentity = {
-  brand: 'generic',
+  brand: 'nintendo',
   model: 'generic',
   displayName: 'Virtual Handheld',
   rawId: 'gamepadly-virtual-handheld',
@@ -240,7 +242,10 @@ export function mergeVirtualInputState(
         empty.mapping = 'standard';
         empty.deviceName = VIRTUAL_PAD_IDENTITY.displayName;
         empty.isDualSense = false;
-        empty.identity = VIRTUAL_PAD_IDENTITY;
+        empty.identity =
+          virtual.brand && virtual.brand !== VIRTUAL_PAD_IDENTITY.brand
+            ? { ...VIRTUAL_PAD_IDENTITY, brand: virtual.brand }
+            : VIRTUAL_PAD_IDENTITY;
         return empty;
       })();
 
@@ -2555,9 +2560,10 @@ export class DualSenseControllerManager {
     const activeTransport = activeHid?.transport ?? 'unknown';
     const hasWebHid = DualSenseControllerManager.isWebHIDSupported();
     const isDS = id.model === 'dualsense' || id.model === 'dualsense_edge';
-    const isXbox = id.brand === 'xbox';
+    const isVirtualHandheld = id.rawId === VIRTUAL_PAD_IDENTITY.rawId;
+    const isXbox = id.brand === 'xbox' && !isVirtualHandheld;
     const isSwitchPro = id.model === 'switch_pro';
-    const isNintendo = id.brand === 'nintendo';
+    const isNintendo = id.brand === 'nintendo' && !isVirtualHandheld;
     const connected = state.connected;
     const hasTrigRumble = this.hasTriggerRumbleSupport(slotId);
     const hasDualRumble = this.hasDualRumbleSupport(slotId);

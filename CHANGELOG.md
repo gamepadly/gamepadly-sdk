@@ -6,6 +6,20 @@ and tooling changes are not listed.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). While the SDK is at `0.x`, a minor
 version (`0.x.0`) can change behavior, always with migration notes here; a patch version (`0.x.y`) only fixes bugs.
 
+## [0.14.0] - 2026-12-16
+
+### Changed
+- Upgraded `@gamepadly/sdk/handheld` default layout & legends to Nintendo style (`L / ZL`, `ZR / R`, `X / Y / A / B` diamond, `− / +`, reporting `brand: 'nintendo'` via `VIRTUAL_PAD_IDENTITY` while keeping linear analog trigger capability ready). Previous `'standard'` (`LT/LB/RB/RT` + `Y/X/B/A`, `brand: 'xbox'`) and `'numbered'` (`L2/L1/R1/R2`) legend styles remain available via `labelStyle` / `setLabelStyle()`.
+- Redesigned `@gamepadly/sdk/handheld` portrait (`pocket`) and landscape (`switch`) ergonomics with larger touch targets, paired top shoulders (`[L][ZL]` / `[ZR][R]`), symmetric twin sticks, safe-area-aware landscape grip columns (`env(safe-area-inset-*)`), container-relative sizing, and zero dead space.
+
+### Added
+- Added iOS 17.4+/18+ WebKit native Taptic Engine button-press feedback in `@gamepadly/sdk/handheld` (isolated light-DOM switch trigger with event propagation isolation, complementing Android `navigator.vibrate()`).
+- Added optional `brand?: ControllerBrand` on `VirtualInputSnapshot` and `HandheldController.setBrand()`, and included active `identity.brand` / `identity.rawId` in `GamepadlyHub` capability change signatures.
+
+### Fixed
+- Fixed `@gamepadly/sdk/handheld` orientation transitions (`pocket <-> switch`) across mobile browsers using `visualViewport` scale-aware measurement, `matchMedia('(orientation: landscape)')`, `ResizeObserver`, delayed post-`orientationchange` settle syncs, and strict fullscreen containment (`contain: layout size`).
+- Fixed `createCanvasStage()` in `@gamepadly/sdk/loop` to pin `<canvas>` with `position: absolute; inset: 0; width: 100%; height: 100%` (preserving non-static container positioning via `getComputedStyle`) and lowered default minimum clamps to `240x180` so aspect-ratio + min-height mobile containers never show black bottom bands.
+
 ## [0.13.0] - 2026-12-16
 
 ### Fixed

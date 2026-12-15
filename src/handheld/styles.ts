@@ -47,7 +47,7 @@ export const HANDHELD_STYLES = /* css */ `
   --gp-sys-text: rgba(255, 255, 255, 0.72);
   --gp-hinge-bg: linear-gradient(180deg, rgba(0, 0, 0, 0.56) 0%, rgba(255, 255, 255, 0.09) 38%, rgba(255, 255, 255, 0.03) 62%, rgba(0, 0, 0, 0.45) 100%);
   --gp-hinge-seam: rgba(0, 0, 0, 0.52);
-  --gp-grip-w: clamp(154px, 16.5vw, 176px);
+  --gp-grip-w: clamp(168px, 20.5vw, 198px);
   width: 100%;
   user-select: none;
   -webkit-user-select: none;
@@ -139,23 +139,37 @@ export const HANDHELD_STYLES = /* css */ `
 }
 
 .gp-hh[data-enabled="true"][data-fullscreen="true"] {
+  width: 100%;
   height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  min-width: 0;
+  min-height: 0;
   border: 0;
   border-radius: 0 !important;
+  contain: layout size;
+  container-type: size;
 }
 
 .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] {
-  grid-template-rows: clamp(350px, 46dvh, 432px) auto auto auto auto minmax(0, 1fr);
-  padding-bottom: max(18px, env(safe-area-inset-bottom));
+  grid-template-rows: clamp(232px, 37%, 330px) auto auto minmax(0, 1.15fr) minmax(0, 0.85fr) auto;
+  padding-bottom: max(14px, env(safe-area-inset-bottom));
 }
 
 .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] .gp-hh-bezel {
   height: 100%;
-  padding: max(8px, env(safe-area-inset-top)) 8px 5px;
+  padding: max(6px, env(safe-area-inset-top)) 8px 4px;
 }
 
 .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] .gp-hh-screen {
-  min-height: 300px;
+  min-height: 0;
+}
+
+.gp-hh[data-enabled="true"][data-fullscreen="true"] .gp-hh-screen ::slotted(*) {
+  width: 100% !important;
+  height: 100% !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
 }
 
 /* --- Screen Bezel (100% unobstructed slot) --- */
@@ -238,24 +252,28 @@ export const HANDHELD_STYLES = /* css */ `
 
 /* ==========================================================================
    SWITCH LAYOUT (Landscape Split-Grip Handheld: 0% screen overlap)
-   Ergonomic top shoulder bar + upper-inner −/+ + clustered center thumb zones
+   Paired [L][ZL] / [ZR][R] top shoulders + large outer D-Pad / ABXY +
+   inward-tucked twin sticks + bottom outer − / + (inspired by ergonomic handhelds)
    ========================================================================== */
 .gp-hh[data-enabled="true"][data-layout="switch"] {
   display: grid;
-  grid-template-columns: var(--gp-grip-w) minmax(0, 1fr) var(--gp-grip-w);
-  grid-template-rows: auto auto minmax(0, 1.15fr) minmax(0, 1fr);
+  grid-template-columns:
+    calc(var(--gp-grip-w) + env(safe-area-inset-left))
+    minmax(0, 1fr)
+    calc(var(--gp-grip-w) + env(safe-area-inset-right));
+  grid-template-rows: auto minmax(0, 1.15fr) minmax(0, 0.9fr) auto;
   grid-template-areas:
     "lsh  screen rsh"
-    "sysl screen sysr"
-    "lstk screen abxy"
-    "dpad screen rstk";
+    "dpad screen abxy"
+    "lstk screen rstk"
+    "sysl screen sysr";
   align-items: center;
   border-radius: 28px;
 }
 
 .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-bezel {
   height: 100%;
-  padding: 8px;
+  padding: 6px;
   border-left: 1px solid var(--gp-grip-seam);
   border-right: 1px solid var(--gp-grip-seam);
 }
@@ -271,145 +289,147 @@ export const HANDHELD_STYLES = /* css */ `
 }
 
 .gp-hh[data-enabled="true"][data-layout="switch"][data-has-bezel="true"] .gp-hh-bezel {
-  padding: 8px 8px 4px;
+  padding: 6px 6px 3px;
 }
 
 .gp-hh[data-enabled="true"][data-layout="switch"][data-has-bezel="true"] .gp-hh-chin {
   display: flex;
-  height: 28px;
-  padding: 4px 6px 0;
+  height: 26px;
+  padding: 3px 6px 0;
 }
 
 .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-lsh {
   width: 100%;
-  padding: 10px 10px 4px max(10px, env(safe-area-inset-left));
+  padding: 8px 8px 2px max(8px, env(safe-area-inset-left));
   justify-content: stretch;
-  gap: 6px;
+  gap: 5px;
 }
 
 .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-rsh {
   width: 100%;
-  padding: 10px max(10px, env(safe-area-inset-right)) 4px 10px;
+  padding: 8px max(8px, env(safe-area-inset-right)) 2px 8px;
   justify-content: stretch;
-  gap: 6px;
+  gap: 5px;
 }
 
-/* Full-width sculpted top shoulder bars contouring the outer grip corners */
-.gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-trig {
-  flex: 1.35 1 0;
-  min-width: 0;
-  height: 44px;
-}
-
-.gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-trig[data-side="l2"] {
-  border-top-left-radius: 18px;
-}
-
-.gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-trig[data-side="r2"] {
-  border-top-right-radius: 18px;
-}
-
+/* Sculpted top shoulder pair: outer L / R, inner linear ZL / ZR */
 .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-btn-shoulder {
-  flex: 0.95 1 0;
+  flex: 0.92 1 0;
   min-width: 0;
   height: 44px;
 }
 
-/* Switch-style upper-inner − / + placement just beneath L1 / R1 */
+.gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-shoulder-l {
+  border-top-left-radius: 16px;
+}
+
+.gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-shoulder-r {
+  border-top-right-radius: 16px;
+}
+
+.gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-trig {
+  flex: 1.25 1 0;
+  min-width: 0;
+  height: 44px;
+}
+
+/* Outer D-Pad & ABXY centered cleanly in upper grip zone; sticks tucked gently inward below */
+.gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-dpad {
+  align-self: center;
+  justify-self: center;
+  padding: 4px 6px 2px max(6px, env(safe-area-inset-left));
+}
+
+.gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-abxy {
+  align-self: center;
+  justify-self: center;
+  padding: 4px max(6px, env(safe-area-inset-right)) 2px 6px;
+}
+
+.gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-lstk {
+  align-self: center;
+  justify-self: end;
+  padding: 2px 12px 2px max(6px, env(safe-area-inset-left));
+}
+
+.gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-rstk {
+  align-self: center;
+  justify-self: start;
+  padding: 2px max(6px, env(safe-area-inset-right)) 2px 12px;
+}
+
+/* Bottom outer − / + utility buttons */
 .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-sysl {
   width: 100%;
-  padding: 4px 12px 0 max(10px, env(safe-area-inset-left));
-  justify-content: flex-end;
+  padding: 2px 10px max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  justify-content: flex-start;
 }
 
 .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-sysr {
   width: 100%;
-  padding: 4px max(10px, env(safe-area-inset-right)) 0 12px;
-  justify-content: flex-start;
+  padding: 2px max(12px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) 10px;
+  justify-content: flex-end;
 }
 
-/* Cluster primary & secondary thumb rows around the natural grip centerline (no dead middle chasm) */
-.gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-lstk {
-  align-self: end;
-  padding: 6px 8px 14px max(8px, env(safe-area-inset-left));
-}
-
-.gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-abxy {
-  align-self: end;
-  padding: 6px max(8px, env(safe-area-inset-right)) 14px 8px;
-}
-
-.gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-dpad {
-  align-self: start;
-  padding: 14px 8px max(16px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
-}
-
-.gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-rstk {
-  align-self: start;
-  padding: 14px max(8px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) 8px;
+.gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-btn-sys {
+  width: 36px;
+  height: 24px;
+  font-size: 14px;
 }
 
 /* Full ergonomic sizing for Switch grips on desktop / tablet height */
-.gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-stick[data-side="left"] {
-  width: 94px;
-  height: 94px;
-}
-
-.gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-stick[data-side="left"] .gp-hh-knob {
-  width: 44px;
-  height: 44px;
-  font-size: 11px;
-}
-
+.gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-stick[data-side="left"],
 .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-stick[data-side="right"] {
-  width: 82px;
-  height: 82px;
+  width: 92px;
+  height: 92px;
 }
 
+.gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-stick[data-side="left"] .gp-hh-knob,
 .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-stick[data-side="right"] .gp-hh-knob {
-  width: 38px;
-  height: 38px;
-  font-size: 11px;
+  width: 46px;
+  height: 46px;
+  font-size: 12px;
 }
 
 .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-dpad-pad {
-  width: 86px;
-  height: 86px;
+  width: 120px;
+  height: 120px;
 }
 
 .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-diamond {
-  width: 118px;
-  height: 118px;
+  width: 144px;
+  height: 144px;
 }
 
 .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-btn-face {
-  width: 40px;
-  height: 40px;
-  font-size: 13px;
+  width: 48px;
+  height: 48px;
+  font-size: 16px;
 }
 
 /* ==========================================================================
-   POCKET LAYOUT (Portrait Clamshell / Monoblock Handheld: 0% screen overlap)
-   Upper recessed glass screen + bezel chin + machined hinge + full lower deck
+   POCKET LAYOUT (Portrait Monoblock Handheld: 0% screen overlap)
+   Upper recessed glass screen + bezel chin + hinge + full ergonomic deck:
+   [L][ZL] / [ZR][R] -> Large D-Pad / ABXY -> Symmetric Twin Sticks -> − / +
    ========================================================================== */
 .gp-hh[data-enabled="true"][data-layout="pocket"] {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  grid-template-rows: auto auto auto auto auto auto;
+  grid-template-rows: auto auto auto minmax(0, 1.15fr) minmax(0, 0.85fr) auto;
   grid-template-areas:
     "screen screen screen"
     "hinge  hinge  hinge"
     "lsh    .      rsh"
-    "lstk   .      abxy"
-    "dpad   .      rstk"
+    "dpad   .      abxy"
+    "lstk   .      rstk"
     "sysl   spk    sysr";
   align-items: center;
   border-radius: 22px 22px 28px 28px;
-  padding-bottom: max(14px, env(safe-area-inset-bottom));
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
 }
 
 .gp-hh[data-enabled="true"][data-layout="pocket"] .gp-hh-bezel {
-  padding: 8px 8px 5px;
+  padding: 6px 8px 4px;
   border-bottom: 1px solid var(--gp-hinge-seam);
 }
 
@@ -423,7 +443,7 @@ export const HANDHELD_STYLES = /* css */ `
   grid-template-columns: 42px 1fr 42px;
   align-items: center;
   gap: 6px;
-  height: 14px;
+  height: 10px;
   padding: 0 12px;
   background: var(--gp-hinge-bg);
   border-bottom: 1px solid var(--gp-hinge-seam);
@@ -441,7 +461,7 @@ export const HANDHELD_STYLES = /* css */ `
 
 .gp-hh-hinge-barrel {
   display: block;
-  height: 6px;
+  height: 5px;
   border-radius: 999px;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.1) 0%, rgba(0, 0, 0, 0.25) 100%);
   box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.08), 0 1px 0 rgba(0, 0, 0, 0.28);
@@ -468,81 +488,89 @@ export const HANDHELD_STYLES = /* css */ `
 
 .gp-hh[data-enabled="true"][data-layout="pocket"] .gp-hh-lsh {
   width: 100%;
-  padding: 14px 4px 10px max(14px, env(safe-area-inset-left));
+  padding: 12px 6px 6px max(14px, env(safe-area-inset-left));
   justify-content: stretch;
-  gap: 6px;
+  gap: 5px;
 }
 
 .gp-hh[data-enabled="true"][data-layout="pocket"] .gp-hh-rsh {
   width: 100%;
-  padding: 14px max(14px, env(safe-area-inset-right)) 10px 4px;
+  padding: 12px max(14px, env(safe-area-inset-right)) 6px 6px;
   justify-content: stretch;
-  gap: 6px;
-}
-
-.gp-hh[data-enabled="true"][data-layout="pocket"] .gp-hh-trig {
-  flex: 1.35 1 0;
-  min-width: 0;
-  height: 48px;
-}
-
-.gp-hh[data-enabled="true"][data-layout="pocket"] .gp-hh-trig[data-side="l2"] {
-  border-top-left-radius: 16px;
-}
-
-.gp-hh[data-enabled="true"][data-layout="pocket"] .gp-hh-trig[data-side="r2"] {
-  border-top-right-radius: 16px;
+  gap: 5px;
 }
 
 .gp-hh[data-enabled="true"][data-layout="pocket"] .gp-hh-btn-shoulder {
-  flex: 0.9 1 0;
+  flex: 0.92 1 0;
   min-width: 0;
-  height: 48px;
+  height: 44px;
+  font-size: 13px;
 }
 
-/* Ergonomic thumb-arc clustering in Pocket mode:
-   Primary outer controls (L-Stick / ABXY) sit cleanly beneath shoulders;
-   Secondary controls (D-Pad / R-Stick) tuck gently inward along natural bottom-palm thumb swing. */
-.gp-hh[data-enabled="true"][data-layout="pocket"] .gp-hh-lstk {
-  padding: 12px 4px 12px max(22px, env(safe-area-inset-left));
-  justify-self: start;
+.gp-hh[data-enabled="true"][data-layout="pocket"] .gp-hh-shoulder-l {
+  border-top-left-radius: 14px;
+}
+
+.gp-hh[data-enabled="true"][data-layout="pocket"] .gp-hh-shoulder-r {
+  border-top-right-radius: 14px;
+}
+
+.gp-hh[data-enabled="true"][data-layout="pocket"] .gp-hh-trig {
+  flex: 1.2 1 0;
+  min-width: 0;
+  height: 44px;
+}
+
+.gp-hh[data-enabled="true"][data-layout="pocket"] .gp-hh-trig-label {
+  font-size: 13px;
+}
+
+/* Symmetric Portrait Deck: Big D-Pad & Big ABXY centered left/right, Twin Sticks centered below */
+.gp-hh[data-enabled="true"][data-layout="pocket"] .gp-hh-dpad {
+  padding: 6px 4px 6px max(14px, env(safe-area-inset-left));
+  justify-self: center;
+  align-self: center;
 }
 
 .gp-hh[data-enabled="true"][data-layout="pocket"] .gp-hh-abxy {
-  padding: 10px max(18px, env(safe-area-inset-right)) 10px 4px;
-  justify-self: end;
+  padding: 6px max(14px, env(safe-area-inset-right)) 6px 4px;
+  justify-self: center;
+  align-self: center;
 }
 
-.gp-hh[data-enabled="true"][data-layout="pocket"] .gp-hh-dpad {
-  padding: 12px 6px 8px max(68px, env(safe-area-inset-left));
-  justify-self: start;
+.gp-hh[data-enabled="true"][data-layout="pocket"] .gp-hh-lstk {
+  padding: 4px 4px 4px max(14px, env(safe-area-inset-left));
+  justify-self: center;
+  align-self: center;
 }
 
 .gp-hh[data-enabled="true"][data-layout="pocket"] .gp-hh-rstk {
-  padding: 12px max(64px, env(safe-area-inset-right)) 8px 6px;
-  justify-self: end;
+  padding: 4px max(14px, env(safe-area-inset-right)) 4px 4px;
+  justify-self: center;
+  align-self: center;
 }
 
 .gp-hh[data-enabled="true"][data-layout="pocket"] .gp-hh-sysl {
   justify-self: end;
-  align-self: end;
-  padding: 10px 6px 4px;
+  align-self: center;
+  padding: 6px 6px 4px;
 }
 
 .gp-hh[data-enabled="true"][data-layout="pocket"] .gp-hh-sysr {
   justify-self: start;
-  align-self: end;
-  padding: 10px 6px 4px;
+  align-self: center;
+  padding: 6px 6px 4px;
 }
 
 .gp-hh[data-enabled="true"][data-layout="pocket"] .gp-hh-spk {
-  align-self: end;
-  padding: 10px 14px 4px;
+  align-self: center;
+  padding: 6px 4px 4px;
 }
 
 .gp-hh[data-enabled="true"][data-layout="pocket"] .gp-hh-btn-sys {
-  width: 36px;
-  height: 22px;
+  width: 44px;
+  height: 28px;
+  font-size: 15px;
 }
 
 /* --- Control Zones --- */
@@ -584,16 +612,27 @@ export const HANDHELD_STYLES = /* css */ `
   transition: background-color 75ms, border-color 75ms, box-shadow 75ms, opacity 120ms;
 }
 
-.gp-hh-trig[data-side="r2"] {
+.gp-hh-trig[data-side="l2"] {
   flex-direction: row-reverse;
 }
 
+.gp-hh-trig[data-side="r2"] {
+  flex-direction: row;
+}
+
 /* Invisible forgiving touch hitbox expansion (Apple HIG >= 46px effective targets without visual bloat) */
-.gp-hh-trig::before,
 .gp-hh-btn::before {
   content: "";
   position: absolute;
   inset: -4px;
+  border-radius: inherit;
+}
+
+.gp-hh-trig::before,
+.gp-hh-btn-shoulder::before {
+  content: "";
+  position: absolute;
+  inset: -4px -2px;
   border-radius: inherit;
 }
 
@@ -650,11 +689,11 @@ export const HANDHELD_STYLES = /* css */ `
   display: flex;
   flex-direction: column;
   line-height: 1;
-  align-items: flex-end;
+  align-items: flex-start;
 }
 
 .gp-hh-trig[data-side="r2"] .gp-hh-trig-meta {
-  align-items: flex-start;
+  align-items: flex-end;
 }
 
 .gp-hh-trig-label {
@@ -732,7 +771,7 @@ export const HANDHELD_STYLES = /* css */ `
   font-weight: 700;
 }
 
-/* --- Face Diamond (A / B / X / Y — zero Sony symbols) --- */
+/* --- Face Diamond (X / Y / A / B - zero Sony symbols) --- */
 .gp-hh-diamond {
   position: relative;
   z-index: 1;
@@ -740,28 +779,33 @@ export const HANDHELD_STYLES = /* css */ `
   grid-template-columns: repeat(3, 1fr);
   grid-template-rows: repeat(3, 1fr);
   place-items: center;
-  width: 108px;
-  height: 108px;
+  width: 132px;
+  height: 132px;
   touch-action: none;
 }
 
 .gp-hh[data-layout="pocket"] .gp-hh-diamond {
-  width: 124px;
-  height: 124px;
+  width: clamp(134px, 38vw, 168px);
+  width: clamp(134px, 38cqw, 168px);
+  height: clamp(134px, 38vw, 168px);
+  height: clamp(134px, 38cqw, 168px);
 }
 
 .gp-hh-btn-face {
-  width: 38px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
   border-radius: 999px;
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 700;
 }
 
 .gp-hh[data-layout="pocket"] .gp-hh-btn-face {
-  width: 42px;
-  height: 42px;
-  font-size: 14px;
+  width: clamp(44px, 12.4vw, 56px);
+  width: clamp(44px, 12.4cqw, 56px);
+  height: clamp(44px, 12.4vw, 56px);
+  height: clamp(44px, 12.4cqw, 56px);
+  font-size: clamp(15px, 4.2vw, 19px);
+  font-size: clamp(15px, 4.2cqw, 19px);
 }
 
 .gp-hh-pos-n { grid-column: 2; grid-row: 1; }
@@ -795,19 +839,12 @@ export const HANDHELD_STYLES = /* css */ `
   border-radius: 999px;
 }
 
-.gp-hh[data-layout="switch"] .gp-hh-stick[data-side="right"] {
-  width: 72px;
-  height: 72px;
-}
-
-.gp-hh[data-layout="pocket"] .gp-hh-stick[data-side="left"] {
-  width: 98px;
-  height: 98px;
-}
-
+.gp-hh[data-layout="pocket"] .gp-hh-stick[data-side="left"],
 .gp-hh[data-layout="pocket"] .gp-hh-stick[data-side="right"] {
-  width: 80px;
-  height: 80px;
+  width: clamp(86px, 24vw, 102px);
+  width: clamp(86px, 24cqw, 102px);
+  height: clamp(86px, 24vw, 102px);
+  height: clamp(86px, 24cqw, 102px);
 }
 
 .gp-hh-stick[data-active="false"] {
@@ -851,15 +888,13 @@ export const HANDHELD_STYLES = /* css */ `
   will-change: transform;
 }
 
-.gp-hh[data-layout="pocket"] .gp-hh-stick[data-side="left"] .gp-hh-knob {
-  width: 44px;
-  height: 44px;
-  font-size: 11px;
-}
-
+.gp-hh[data-layout="pocket"] .gp-hh-stick[data-side="left"] .gp-hh-knob,
 .gp-hh[data-layout="pocket"] .gp-hh-stick[data-side="right"] .gp-hh-knob {
-  width: 36px;
-  height: 36px;
+  width: clamp(42px, 11.8vw, 50px);
+  width: clamp(42px, 11.8cqw, 50px);
+  height: clamp(42px, 11.8vw, 50px);
+  height: clamp(42px, 11.8cqw, 50px);
+  font-size: 12px;
 }
 
 .gp-hh-stick[data-engaged="true"] .gp-hh-knob {
@@ -895,12 +930,20 @@ export const HANDHELD_STYLES = /* css */ `
 }
 
 .gp-hh[data-layout="pocket"] .gp-hh-dpad-pad {
-  width: 84px;
-  height: 84px;
+  width: clamp(122px, 34.5vw, 146px);
+  width: clamp(122px, 34.5cqw, 146px);
+  height: clamp(122px, 34.5vw, 146px);
+  height: clamp(122px, 34.5cqw, 146px);
+  padding: 5px;
+  border-radius: 22px;
 }
 
 .gp-hh-dpad-pad[data-active="false"] {
   opacity: 0.36;
+}
+
+.gp-hh-dpad-pad[data-active="false"]:has(.gp-hh-dpad-arm[data-pressed="true"]) {
+  opacity: 1;
 }
 
 .gp-hh-dpad-arm {
@@ -910,7 +953,7 @@ export const HANDHELD_STYLES = /* css */ `
   border: 1px solid var(--gp-dpad-border);
   background: var(--gp-dpad-bg);
   color: var(--gp-cap-text);
-  font-size: 9px;
+  font-size: 12px;
   line-height: 1;
   pointer-events: none;
   transition: background-color 60ms, border-color 60ms;
@@ -935,85 +978,128 @@ export const HANDHELD_STYLES = /* css */ `
 .gp-hh-dpad-r { grid-column: 3; grid-row: 2; border-radius: 0 6px 6px 0; border-left: 0; }
 .gp-hh-dpad-d { grid-column: 2; grid-row: 3; border-radius: 0 0 6px 6px; border-top: 0; }
 
-/* Compact height tuning for short landscape phones (e.g. 360-390px tall) */
+/* Compact height tuning for mobile landscape phones (340-430px tall) */
 @media (max-height: 430px) {
   .gp-hh[data-enabled="true"][data-layout="switch"] {
-    --gp-grip-w: clamp(144px, 18.2vw, 158px);
+    --gp-grip-w: clamp(138px, 18.8vw, 168px);
   }
   .gp-hh[data-enabled="true"][data-layout="switch"][data-has-bezel="true"] .gp-hh-bezel {
-    padding: 6px 6px 3px;
+    padding: 4px 4px 2px;
   }
   .gp-hh[data-enabled="true"][data-layout="switch"][data-has-bezel="true"] .gp-hh-chin {
     height: 24px;
-    padding: 3px 4px 0;
+    padding: 2px 4px 0;
   }
   .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-lsh {
-    padding: 8px 8px 2px max(8px, env(safe-area-inset-left));
-    gap: 5px;
+    padding: 6px 6px 2px max(6px, env(safe-area-inset-left));
+    gap: 4px;
   }
   .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-rsh {
-    padding: 8px max(8px, env(safe-area-inset-right)) 2px 8px;
-    gap: 5px;
+    padding: 6px max(6px, env(safe-area-inset-right)) 2px 6px;
+    gap: 4px;
   }
   .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-trig,
   .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-btn-shoulder {
-    height: 42px;
-  }
-  .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-lstk,
-  .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-abxy {
-    padding-bottom: 10px;
-  }
-  .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-dpad,
-  .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-rstk {
-    padding-top: 10px;
-    padding-bottom: max(10px, env(safe-area-inset-bottom));
-  }
-  .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-stick[data-side="left"] {
-    width: 84px;
-    height: 84px;
-  }
-  .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-stick[data-side="left"] .gp-hh-knob {
-    width: 38px;
     height: 38px;
   }
-  .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-stick[data-side="right"] {
-    width: 70px;
-    height: 70px;
+  .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-dpad {
+    padding: 2px 4px 0 max(4px, env(safe-area-inset-left));
   }
+  .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-abxy {
+    padding: 2px max(4px, env(safe-area-inset-right)) 0 4px;
+  }
+  .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-lstk {
+    padding: 0 8px 0 max(4px, env(safe-area-inset-left));
+  }
+  .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-rstk {
+    padding: 0 max(4px, env(safe-area-inset-right)) 0 8px;
+  }
+  .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-sysl {
+    padding: 0 8px max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  }
+  .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-sysr {
+    padding: 0 max(8px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) 8px;
+  }
+  .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-btn-sys {
+    width: 32px;
+    height: 20px;
+    font-size: 12px;
+  }
+  .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-stick[data-side="left"],
+  .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-stick[data-side="right"] {
+    width: 78px;
+    height: 78px;
+  }
+  .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-stick[data-side="left"] .gp-hh-knob,
+  .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-stick[data-side="right"] .gp-hh-knob {
+    width: 38px;
+    height: 38px;
+    font-size: 11px;
+  }
+  .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-dpad-pad {
+    width: 102px;
+    height: 102px;
+  }
+  .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-diamond {
+    width: 124px;
+    height: 124px;
+  }
+  .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-btn-face {
+    width: 42px;
+    height: 42px;
+    font-size: 14px;
+  }
+}
+
+/* Ultra-short landscape tuning (e.g. Chrome iOS with bottom/top chrome <= 340px tall) */
+@media (max-height: 340px) {
+  .gp-hh[data-enabled="true"][data-layout="switch"] {
+    --gp-grip-w: clamp(126px, 18vw, 150px);
+  }
+  .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-trig,
+  .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-btn-shoulder {
+    height: 34px;
+  }
+  .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-stick[data-side="left"],
+  .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-stick[data-side="right"] {
+    width: 68px;
+    height: 68px;
+  }
+  .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-stick[data-side="left"] .gp-hh-knob,
   .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-stick[data-side="right"] .gp-hh-knob {
     width: 32px;
     height: 32px;
   }
   .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-dpad-pad {
-    width: 74px;
-    height: 74px;
+    width: 88px;
+    height: 88px;
   }
   .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-diamond {
     width: 108px;
     height: 108px;
   }
   .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-btn-face {
-    width: 38px;
-    height: 38px;
-    font-size: 12px;
+    width: 36px;
+    height: 36px;
+    font-size: 13px;
   }
 }
 
 /* Compact height tuning for shorter portrait phones (e.g. iPhone SE 375x667) */
 @media (max-height: 700px) {
   .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] {
-    grid-template-rows: 340px auto auto auto auto minmax(0, 1fr);
-    padding-bottom: max(10px, env(safe-area-inset-bottom));
+    grid-template-rows: clamp(204px, 35%, 264px) auto auto minmax(0, 1.15fr) minmax(0, 0.85fr) auto;
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
   }
   .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] .gp-hh-bezel {
-    padding: max(6px, env(safe-area-inset-top)) 6px 4px;
+    padding: max(4px, env(safe-area-inset-top)) 6px 3px;
   }
   .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] .gp-hh-chin {
-    height: 26px;
-    padding: 3px 6px 0;
+    height: 24px;
+    padding: 2px 6px 0;
   }
   .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] .gp-hh-hinge {
-    height: 10px;
+    height: 8px;
   }
   .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] .gp-hh-lsh,
   .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] .gp-hh-rsh {
@@ -1024,46 +1110,33 @@ export const HANDHELD_STYLES = /* css */ `
   .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] .gp-hh-btn-shoulder {
     height: 38px;
   }
-  .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] .gp-hh-lstk {
-    padding: 6px 4px 6px max(18px, env(safe-area-inset-left));
-  }
-  .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] .gp-hh-abxy {
-    padding: 4px max(14px, env(safe-area-inset-right)) 4px 4px;
-  }
-  .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] .gp-hh-dpad {
-    padding: 4px 4px 4px max(56px, env(safe-area-inset-left));
-  }
-  .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] .gp-hh-rstk {
-    padding: 4px max(52px, env(safe-area-inset-right)) 4px 4px;
-  }
-  .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] .gp-hh-stick[data-side="left"] {
+  .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] .gp-hh-stick[data-side="left"],
+  .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] .gp-hh-stick[data-side="right"] {
     width: 78px;
     height: 78px;
   }
-  .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] .gp-hh-stick[data-side="left"] .gp-hh-knob {
-    width: 35px;
-    height: 35px;
-  }
-  .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] .gp-hh-stick[data-side="right"] {
-    width: 68px;
-    height: 68px;
-  }
+  .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] .gp-hh-stick[data-side="left"] .gp-hh-knob,
   .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] .gp-hh-stick[data-side="right"] .gp-hh-knob {
-    width: 30px;
-    height: 30px;
+    width: 38px;
+    height: 38px;
   }
   .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] .gp-hh-dpad-pad {
-    width: 72px;
-    height: 72px;
+    width: 112px;
+    height: 112px;
   }
   .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] .gp-hh-diamond {
-    width: 102px;
-    height: 102px;
+    width: 134px;
+    height: 134px;
   }
   .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] .gp-hh-btn-face {
-    width: 34px;
-    height: 34px;
-    font-size: 12px;
+    width: 44px;
+    height: 44px;
+    font-size: 15px;
+  }
+  .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] .gp-hh-btn-sys {
+    width: 38px;
+    height: 24px;
+    font-size: 13px;
   }
 }
 `;

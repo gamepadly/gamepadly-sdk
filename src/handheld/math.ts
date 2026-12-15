@@ -1,13 +1,13 @@
 /**
  * Pure, DOM-free math, layout resolution, and state primitives for `@gamepadly/sdk/handheld`.
  */
-import type { ButtonName, VirtualInputSnapshot, VirtualInputSource } from '../hid/index.js';
+import type { ButtonName, ControllerBrand, VirtualInputSnapshot, VirtualInputSource } from '../hid/index.js';
 
 export type HandheldAxisId = 'leftStick' | 'rightStick' | 'l2' | 'r2';
 export type HandheldLayoutOption = 'auto' | 'switch' | 'pocket';
 export type HandheldResolvedLayout = 'switch' | 'pocket';
 export type HandheldTheme = 'graphite' | 'classic' | 'midnight';
-export type HandheldLabelStyle = 'standard' | 'numbered';
+export type HandheldLabelStyle = 'nintendo' | 'standard' | 'numbered';
 
 export interface HandheldControlHighlight {
   /** Digital buttons actively used by the game (rendered at high contrast; unused buttons stay usable but subdued). */
@@ -20,6 +20,7 @@ export interface HandheldControlHighlight {
 
 export interface HandheldController extends VirtualInputSource {
   setActive(active: boolean): void;
+  setBrand(brand: ControllerBrand): void;
   setStick(side: 'left' | 'right', x: number, y: number): void;
   setTrigger(side: 'l2' | 'r2', value: number): void;
   setButton(button: ButtonName, pressed: boolean): void;
@@ -38,7 +39,10 @@ function clampTrigger(v: number): number {
   return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0;
 }
 
-export function createEmptyHandheldSnapshot(active = false): VirtualInputSnapshot {
+export function createEmptyHandheldSnapshot(
+  active = false,
+  brand: ControllerBrand = 'nintendo'
+): VirtualInputSnapshot {
   return {
     active,
     lx: 0,
@@ -48,11 +52,15 @@ export function createEmptyHandheldSnapshot(active = false): VirtualInputSnapsho
     l2: 0,
     r2: 0,
     buttons: {},
+    brand,
   };
 }
 
-export function createHandheldController(initialActive = false): HandheldController {
-  const state: VirtualInputSnapshot = createEmptyHandheldSnapshot(initialActive);
+export function createHandheldController(
+  initialActive = false,
+  initialBrand: ControllerBrand = 'nintendo'
+): HandheldController {
+  const state: VirtualInputSnapshot = createEmptyHandheldSnapshot(initialActive, initialBrand);
 
   const clearInputs = () => {
     state.lx = 0;
@@ -68,6 +76,9 @@ export function createHandheldController(initialActive = false): HandheldControl
     setActive(active) {
       state.active = active;
       if (!active) clearInputs();
+    },
+    setBrand(brand) {
+      state.brand = brand;
     },
     setStick(side, x, y) {
       const cx = clampAxis(x);
@@ -243,9 +254,9 @@ export function resolveHandheldLayoutMode(
   viewportHeight: number
 ): HandheldResolvedLayout {
   if (layout === 'switch' || layout === 'pocket') return layout;
-  // Wide viewports use Switch-style split left/right grips with zero screen overlap;
-  // narrow portrait viewports use Game Boy / Pocket vertical monoblock layout.
-  if (viewportWidth >= 600 && viewportWidth > viewportHeight) {
+  // Wide or rotated landscape viewports use Switch-style split left/right grips with zero screen overlap;
+  // portrait viewports use Game Boy / Pocket vertical monoblock layout.
+  if (viewportWidth > viewportHeight && (viewportWidth >= 500 || viewportHeight <= 500)) {
     return 'switch';
   }
   return 'pocket';

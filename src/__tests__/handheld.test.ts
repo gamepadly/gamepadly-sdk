@@ -183,6 +183,9 @@ describe('@gamepadly/sdk/handheld core virtual input fusion', () => {
       expect(st.connected).toBe(true);
       expect(st.source).toBe('gamepad');
       expect(st.mapping).toBe('standard');
+      expect(st.identity.brand).toBe('nintendo');
+      expect(gameHost.sdk.getCapabilities().matrix.analog_triggers.availability).toBe('ready');
+      expect(gameHost.sdk.getCapabilities().matrix.hd_rumble.availability).toBe('unsupported');
       expect(st.lx).toBeCloseTo(-0.75, 5);
       expect(st.ly).toBeCloseTo(0.25, 5);
       expect(st.rx).toBeCloseTo(0.6, 5);
@@ -287,6 +290,7 @@ describe('@gamepadly/sdk/handheld linear L2/R2, stick, dpad & layout math', () =
     expect(isHandheldControlActive({ activeButtons: ['cross'], activeAxes: ['r2'] }, 'button', 'square')).toBe(false);
 
     expect(resolveHandheldLayoutMode('auto', 844, 390)).toBe('switch');
+    expect(resolveHandheldLayoutMode('auto', 568, 320)).toBe('switch');
     expect(resolveHandheldLayoutMode('auto', 390, 844)).toBe('pocket');
     expect(resolveHandheldLayoutMode('switch', 390, 844)).toBe('switch');
     expect(resolveHandheldLayoutMode('pocket', 1280, 800)).toBe('pocket');
@@ -354,22 +358,42 @@ describe('@gamepadly/sdk/handheld Shadow DOM shell & multi-finger pointer isolat
       expect(shadow.querySelector('slot[name="bezel"]')).not.toBeNull();
       expect(shadow.querySelector('.gp-hh-hinge')).not.toBeNull();
       expect(shadow.querySelector('.gp-hh-spk')).not.toBeNull();
-      // Default shoulder caps match standard A/B/X/Y + LT/LB/RB/RT (consistent with generic/xbox game prompts)
-      expect(shadow.querySelector('[data-gp-trigger-label="l2"]')?.textContent).toBe('LT');
-      expect(shadow.querySelector('[data-gp-trigger-label="r2"]')?.textContent).toBe('RT');
-      expect(shadow.querySelector('[data-gp-control="l1"]')?.textContent).toBe('LB');
-      expect(shadow.querySelector('[data-gp-control="r1"]')?.textContent).toBe('RB');
+      // Default caps match Nintendo layout: L / ZL / ZR / R + X / Y / A / B and brand: 'nintendo'
+      expect(shadow.querySelector('[data-gp-trigger-label="l2"]')?.textContent).toBe('ZL');
+      expect(shadow.querySelector('[data-gp-trigger-label="r2"]')?.textContent).toBe('ZR');
+      expect(shadow.querySelector('[data-gp-control="l1"]')?.textContent).toBe('L');
+      expect(shadow.querySelector('[data-gp-control="r1"]')?.textContent).toBe('R');
+      expect(shadow.querySelector('[data-gp-control="triangle"]')?.textContent).toBe('X');
+      expect(shadow.querySelector('[data-gp-control="square"]')?.textContent).toBe('Y');
+      expect(shadow.querySelector('[data-gp-control="circle"]')?.textContent).toBe('A');
+      expect(shadow.querySelector('[data-gp-control="cross"]')?.textContent).toBe('B');
+      expect(hid.getInputState().identity.brand).toBe('nintendo');
       handle.setLabelStyle('numbered');
       expect(shadow.querySelector('[data-gp-trigger-label="r2"]')?.textContent).toBe('R2');
       expect(shadow.querySelector('[data-gp-control="l1"]')?.textContent).toBe('L1');
       handle.setLabelStyle('standard');
       expect(shadow.querySelector('[data-gp-trigger-label="r2"]')?.textContent).toBe('RT');
+      expect(shadow.querySelector('[data-gp-control="cross"]')?.textContent).toBe('A');
+      expect(hid.getInputState().identity.brand).toBe('xbox');
+      expect(hid.getCapabilityMatrixForSlot().impulse_triggers.inherent).toBe(false);
+      handle.setLabelStyle('nintendo');
+      expect(shadow.querySelector('[data-gp-trigger-label="r2"]')?.textContent).toBe('ZR');
+      expect(shadow.querySelector('[data-gp-control="cross"]')?.textContent).toBe('B');
+      expect(hid.getInputState().identity.brand).toBe('nintendo');
       const allText = shadow.collectText();
       for (const forbidden of ['△', '○', '×', '□']) {
         expect(allText).not.toContain(forbidden);
       }
 
-      // Rotating viewport to 390x844 automatically switches to Pocket (Game Boy) layout
+      // Rotating viewport to 390x844 automatically switches to Pocket, and back to 844x390 restores Switch
+      env.fakeWin.innerWidth = 390;
+      env.fakeWin.innerHeight = 844;
+      env.fakeWin.dispatchEvent(new Event('resize'));
+      expect(handle.getLayout()).toBe('pocket');
+      env.fakeWin.innerWidth = 844;
+      env.fakeWin.innerHeight = 390;
+      env.fakeWin.dispatchEvent(new Event('orientationchange'));
+      expect(handle.getLayout()).toBe('switch');
       env.fakeWin.innerWidth = 390;
       env.fakeWin.innerHeight = 844;
       env.fakeWin.dispatchEvent(new Event('resize'));

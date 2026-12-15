@@ -45,7 +45,7 @@ export interface HandheldShellOptions {
   layout?: HandheldLayoutOption;
   /** Industrial shell colorway: `'graphite'` (default), `'classic'`, or `'midnight'`. */
   theme?: HandheldTheme;
-  /** Shoulder/trigger cap legends: `'standard'` (`LT / LB / RB / RT`, matching `A/B/X/Y` & XInput prompts; default) or `'numbered'` (`L2 / L1 / R1 / R2`). */
+  /** Button & shoulder cap legends: `'nintendo'` (`L / ZL / ZR / R` + `X / Y / A / B`; default), `'standard'` (`LT / LB / RB / RT` + `Y / X / B / A`), or `'numbered'` (`L2 / L1 / R1 / R2`). */
   labelStyle?: HandheldLabelStyle;
   /** Whether the host container is currently filling fullscreen `100vw x 100dvh` (removes outer border-radius). */
   fullscreen?: boolean;
@@ -83,13 +83,113 @@ function isHub(target: HandheldInputTarget): target is GamepadlyHub {
   return typeof (target as GamepadlyHub).attachVirtualInput === 'function';
 }
 
-function pulseVibrate(enabled: boolean, ms = 8): void {
-  if (!enabled || typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
-  try {
-    navigator.vibrate(Math.max(4, Math.min(12, Math.round(ms))));
-  } catch {
-    // Silent fallback on iOS Safari or restricted webviews
-  }
+function isIosTouchDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  if (/iPhone|iPad|iPod/i.test(ua)) return true;
+  return navigator.platform === 'MacIntel' && (navigator.maxTouchPoints ?? 0) > 1;
+}
+
+interface TouchHapticsEngine {
+  pulse(ms?: number): void;
+  dispose(): void;
+}
+
+/**
+ * Tactile feedback on button/stick presses:
+ * - Android browsers: `navigator.vibrate(4..12ms)`
+ * - iOS 17.4+/18+ Safari & Chrome iOS: native WebKit Taptic tick via light-DOM
+ *   `<label><input type="checkbox" switch></label>` clicked synchronously inside `pointerdown`.
+ * - Desktop / unsupported environments: zero-DOM silent no-op.
+ */
+function createTouchHaptics(enabled: boolean): TouchHapticsEngine {
+  let iosHost: HTMLDivElement | null = null;
+  let iosLabel: HTMLLabelElement | null = null;
+  let iosInput: HTMLInputElement | null = null;
+  let lastIosPulseAt = 0;
+
+  const ensureIosSwitch = (): HTMLLabelElement | null => {
+    if (iosLabel && iosLabel.isConnected) return iosLabel;
+    if (typeof document === 'undefined' || !document.body) return null;
+    try {
+      const hostWrap = document.createElement('div');
+      hostWrap.setAttribute('aria-hidden', 'true');
+      hostWrap.style.position = 'fixed';
+      hostWrap.style.top = '0';
+      hostWrap.style.left = '0';
+      hostWrap.style.width = '1px';
+      hostWrap.style.height = '1px';
+      hostWrap.style.opacity = '0.001';
+      hostWrap.style.pointerEvents = 'none';
+      hostWrap.style.overflow = 'hidden';
+      hostWrap.style.margin = '0';
+      hostWrap.style.padding = '0';
+      const stopBubble = (ev: Event) => {
+        ev.stopPropagation();
+      };
+      hostWrap.addEventListener('click', stopBubble);
+      hostWrap.addEventListener('input', stopBubble);
+      hostWrap.addEventListener('change', stopBubble);
+
+      const label = document.createElement('label');
+      label.setAttribute('aria-hidden', 'true');
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.setAttribute('switch', '');
+      input.tabIndex = -1;
+      input.setAttribute('aria-hidden', 'true');
+      input.style.pointerEvents = 'none';
+      label.appendChild(input);
+      hostWrap.appendChild(label);
+      document.body.appendChild(hostWrap);
+      iosHost = hostWrap;
+      iosLabel = label;
+      iosInput = input;
+      return label;
+    } catch {
+      return null;
+    }
+  };
+
+  return {
+    pulse(ms = 8) {
+      if (!enabled) return;
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        try {
+          navigator.vibrate(Math.max(4, Math.min(12, Math.round(ms))));
+          return;
+        } catch {
+          // fall through
+        }
+      }
+      if (!isIosTouchDevice()) return;
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      if (now - lastIosPulseAt < 20) return;
+      lastIosPulseAt = now;
+      const label = ensureIosSwitch();
+      if (!label) return;
+      try {
+        label.click();
+        if (iosInput && typeof document !== 'undefined' && document.activeElement === iosInput) {
+          iosInput.blur?.();
+        }
+      } catch {
+        // Silent fallback on older iOS or restricted webviews
+      }
+    },
+    dispose() {
+      if (iosHost) {
+        try {
+          iosHost.remove?.();
+        } catch {
+          // ignore
+        }
+        iosHost = null;
+      }
+      iosLabel = null;
+      iosInput = null;
+    },
+  };
 }
 
 function resolveHostElement(hostOrSelector: HTMLElement | string): HTMLElement {
@@ -113,16 +213,57 @@ export function mountHandheld(
   options: HandheldShellOptions = {}
 ): HandheldShellHandle {
   const host = resolveHostElement(hostOrSelector);
-  const controller = createHandheldController(options.enabled ?? true);
 
   let enabled = options.enabled ?? true;
   let layoutOpt: HandheldLayoutOption = options.layout ?? 'auto';
   let theme: HandheldTheme = options.theme ?? 'graphite';
-  let labelStyle: HandheldLabelStyle = options.labelStyle ?? 'standard';
+  let labelStyle: HandheldLabelStyle = options.labelStyle ?? 'nintendo';
   let fullscreen = Boolean(options.fullscreen);
   let activeControls = options.activeControls;
   const hapticsEnabled = options.haptics !== false;
+  const touchHaptics = createTouchHaptics(hapticsEnabled);
+  const pulseVibrate = (ms = 8) => touchHaptics.pulse(ms);
   let disposed = false;
+
+  const resolveLegendSet = (style: HandheldLabelStyle) =>
+    style === 'standard'
+      ? {
+          l1: 'LB',
+          l2: 'LT',
+          r1: 'RB',
+          r2: 'RT',
+          triangle: 'Y',
+          square: 'X',
+          circle: 'B',
+          cross: 'A',
+          brand: 'xbox' as const,
+        }
+      : style === 'numbered'
+        ? {
+            l1: 'L1',
+            l2: 'L2',
+            r1: 'R1',
+            r2: 'R2',
+            triangle: 'Y',
+            square: 'X',
+            circle: 'B',
+            cross: 'A',
+            brand: 'generic' as const,
+          }
+        : {
+            l1: 'L',
+            l2: 'ZL',
+            r1: 'R',
+            r2: 'ZR',
+            triangle: 'X',
+            square: 'Y',
+            circle: 'A',
+            cross: 'B',
+            brand: 'nintendo' as const,
+          };
+
+  const initialLegends = resolveLegendSet(labelStyle);
+  const controller = createHandheldController(options.enabled ?? true, initialLegends.brand);
 
   const detachTarget = options.target
     ? isHub(options.target)
@@ -279,7 +420,7 @@ export function mountHandheld(
       drag = createLinearTriggerDragState(e.clientY, { travelPx });
       controller.setTrigger(side, drag.value);
       syncVisual(drag.value, true);
-      pulseVibrate(hapticsEnabled, 8);
+      pulseVibrate(8);
     });
     on(btn, 'pointermove', (ev) => {
       const e = ev as PointerEvent;
@@ -349,7 +490,7 @@ export function mountHandheld(
         // ignore
       }
       syncPressed();
-      if (wasEmpty) pulseVibrate(hapticsEnabled, 8);
+      if (wasEmpty) pulseVibrate(8);
     });
     const endHandler = (ev: Event) => {
       const e = ev as PointerEvent;
@@ -441,7 +582,7 @@ export function mountHandheld(
         // ignore
       }
       updateFromClient(e.clientX, e.clientY);
-      pulseVibrate(hapticsEnabled, 6);
+      pulseVibrate(6);
     });
     on(well, 'pointermove', (ev) => {
       const e = ev as PointerEvent;
@@ -531,7 +672,7 @@ export function mountHandheld(
       armDown.setAttribute('data-pressed', next.down ? 'true' : 'false');
       armLeft.setAttribute('data-pressed', next.left ? 'true' : 'false');
       armRight.setAttribute('data-pressed', next.right ? 'true' : 'false');
-      if (gained) pulseVibrate(hapticsEnabled, 7);
+      if (gained) pulseVibrate(7);
     };
 
     const updateFromClient = (clientX: number, clientY: number) => {
@@ -589,38 +730,19 @@ export function mountHandheld(
     return pad;
   };
 
-  const resolveShoulderLabels = (style: HandheldLabelStyle) =>
-    style === 'numbered'
-      ? { l2: 'L2', l1: 'L1', r1: 'R1', r2: 'R2' }
-      : { l2: 'LT', l1: 'LB', r1: 'RB', r2: 'RT' };
-  const initialShoulders = resolveShoulderLabels(labelStyle);
-
   // --- Assemble Grid Zones (Single DOM tree morphs smoothly between Switch & Pocket) ---
+  // Shoulder order matches ergonomic handheld layout: [L][ZL] on left, [ZR][R] on right.
   const lsh = document.createElement('div');
   lsh.className = 'gp-hh-ctrl gp-hh-lsh';
-  const l2Btn = buildLinearTrigger('l2', initialShoulders.l2);
-  const l1Btn = buildDigitalButton('l1', initialShoulders.l1, 'gp-hh-btn-shoulder');
-  lsh.append(l2Btn, l1Btn);
+  const l1Btn = buildDigitalButton('l1', initialLegends.l1, 'gp-hh-btn-shoulder gp-hh-shoulder-l');
+  const l2Btn = buildLinearTrigger('l2', initialLegends.l2);
+  lsh.append(l1Btn, l2Btn);
 
   const rsh = document.createElement('div');
   rsh.className = 'gp-hh-ctrl gp-hh-rsh';
-  const r1Btn = buildDigitalButton('r1', initialShoulders.r1, 'gp-hh-btn-shoulder');
-  const r2Btn = buildLinearTrigger('r2', initialShoulders.r2);
-  rsh.append(r1Btn, r2Btn);
-
-  const applyLabelStyle = (style: HandheldLabelStyle) => {
-    const labels = resolveShoulderLabels(style);
-    const l2Lbl = l2Btn.querySelector('[data-gp-trigger-label="l2"]');
-    const r2Lbl = r2Btn.querySelector('[data-gp-trigger-label="r2"]');
-    if (l2Lbl) l2Lbl.textContent = labels.l2;
-    if (r2Lbl) r2Lbl.textContent = labels.r2;
-    l2Btn.setAttribute('aria-label', `${labels.l2} linear trigger`);
-    r2Btn.setAttribute('aria-label', `${labels.r2} linear trigger`);
-    l1Btn.textContent = labels.l1;
-    l1Btn.setAttribute('aria-label', labels.l1);
-    r1Btn.textContent = labels.r1;
-    r1Btn.setAttribute('aria-label', labels.r1);
-  };
+  const r2Btn = buildLinearTrigger('r2', initialLegends.r2);
+  const r1Btn = buildDigitalButton('r1', initialLegends.r1, 'gp-hh-btn-shoulder gp-hh-shoulder-r');
+  rsh.append(r2Btn, r1Btn);
 
   const lstk = document.createElement('div');
   lstk.className = 'gp-hh-ctrl gp-hh-lstk';
@@ -639,14 +761,34 @@ export function mountHandheld(
   const diamond = document.createElement('div');
   diamond.className = 'gp-hh-diamond';
   diamond.setAttribute('role', 'group');
-  diamond.setAttribute('aria-label', 'Face buttons A B X Y');
-  const faceButtons: Array<{ btn: ButtonName; el: HTMLButtonElement }> = [
-    { btn: 'triangle', el: buildDigitalButton('triangle', 'Y', 'gp-hh-btn-face gp-hh-pos-n') },
-    { btn: 'square', el: buildDigitalButton('square', 'X', 'gp-hh-btn-face gp-hh-pos-w') },
-    { btn: 'circle', el: buildDigitalButton('circle', 'B', 'gp-hh-btn-face gp-hh-pos-e') },
-    { btn: 'cross', el: buildDigitalButton('cross', 'A', 'gp-hh-btn-face gp-hh-pos-s') },
+  diamond.setAttribute('aria-label', 'Face buttons X Y A B');
+  const faceButtons: Array<{ btn: 'triangle' | 'square' | 'circle' | 'cross'; el: HTMLButtonElement }> = [
+    { btn: 'triangle', el: buildDigitalButton('triangle', initialLegends.triangle, 'gp-hh-btn-face gp-hh-pos-n') },
+    { btn: 'square', el: buildDigitalButton('square', initialLegends.square, 'gp-hh-btn-face gp-hh-pos-w') },
+    { btn: 'circle', el: buildDigitalButton('circle', initialLegends.circle, 'gp-hh-btn-face gp-hh-pos-e') },
+    { btn: 'cross', el: buildDigitalButton('cross', initialLegends.cross, 'gp-hh-btn-face gp-hh-pos-s') },
   ];
   diamond.append(...faceButtons.map((entry) => entry.el));
+
+  const applyLabelStyle = (style: HandheldLabelStyle) => {
+    const labels = resolveLegendSet(style);
+    controller.setBrand(labels.brand);
+    const l2Lbl = l2Btn.querySelector('[data-gp-trigger-label="l2"]');
+    const r2Lbl = r2Btn.querySelector('[data-gp-trigger-label="r2"]');
+    if (l2Lbl) l2Lbl.textContent = labels.l2;
+    if (r2Lbl) r2Lbl.textContent = labels.r2;
+    l2Btn.setAttribute('aria-label', `${labels.l2} linear trigger`);
+    r2Btn.setAttribute('aria-label', `${labels.r2} linear trigger`);
+    l1Btn.textContent = labels.l1;
+    l1Btn.setAttribute('aria-label', labels.l1);
+    r1Btn.textContent = labels.r1;
+    r1Btn.setAttribute('aria-label', labels.r1);
+    for (const entry of faceButtons) {
+      const cap = labels[entry.btn];
+      entry.el.textContent = cap;
+      entry.el.setAttribute('aria-label', cap);
+    }
+  };
 
   // Forgiving center-gap & thumb-slide capture on the ABXY diamond:
   // Direct button taps keep independent multi-touch; if a thumb lands in the small seam between
@@ -676,7 +818,7 @@ export function mountHandheld(
       const nextEl = controlElements.get(next);
       nextEl?.setAttribute('data-pressed', 'true');
       nextEl?.setAttribute('aria-pressed', 'true');
-      pulseVibrate(hapticsEnabled, 7);
+      pulseVibrate(7);
     }
   };
   const releaseDiamondGap = () => {
@@ -778,14 +920,57 @@ export function mountHandheld(
   syncHighlights();
 
   let currentLayout: HandheldResolvedLayout = 'pocket';
+  const pendingLayoutTimers: Array<ReturnType<typeof setTimeout>> = [];
+  let pendingLayoutRaf = 0;
+
+  const clearScheduledLayoutSyncs = () => {
+    if (pendingLayoutRaf && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+      window.cancelAnimationFrame(pendingLayoutRaf);
+    }
+    pendingLayoutRaf = 0;
+    while (pendingLayoutTimers.length > 0) {
+      clearTimeout(pendingLayoutTimers.pop()!);
+    }
+  };
+
+  const readLayoutDimensions = (): { w: number; h: number } => {
+    if (typeof window === 'undefined') return { w: 1024, h: 768 };
+    const vv = window.visualViewport;
+    if (vv && Number.isFinite(vv.width) && vv.width > 0 && Number.isFinite(vv.height) && vv.height > 0) {
+      const scale = Number.isFinite(vv.scale) && vv.scale > 0 ? vv.scale : 1;
+      return {
+        w: Math.round(vv.width * scale),
+        h: Math.round(vv.height * scale),
+      };
+    }
+    const w = Number.isFinite(window.innerWidth) && window.innerWidth > 0 ? window.innerWidth : 1024;
+    const h = Number.isFinite(window.innerHeight) && window.innerHeight > 0 ? window.innerHeight : 768;
+    return { w, h };
+  };
+
   const syncLayout = () => {
-    const w = typeof window !== 'undefined' ? window.innerWidth : 1024;
-    const h = typeof window !== 'undefined' ? window.innerHeight : 768;
+    if (disposed) return;
+    const { w, h } = readLayoutDimensions();
     const next = resolveHandheldLayoutMode(layoutOpt, w, h);
     if (next !== currentLayout || root.getAttribute('data-layout') !== next) {
       currentLayout = next;
       root.setAttribute('data-layout', next);
       options.onLayoutChange?.(next);
+    }
+  };
+
+  const scheduleOrientationSync = () => {
+    syncLayout();
+    clearScheduledLayoutSyncs();
+    if (typeof window === 'undefined') return;
+    if (typeof window.requestAnimationFrame === 'function') {
+      pendingLayoutRaf = window.requestAnimationFrame(() => {
+        pendingLayoutRaf = 0;
+        syncLayout();
+      });
+    }
+    for (const delay of [100, 260, 460]) {
+      pendingLayoutTimers.push(setTimeout(syncLayout, delay));
     }
   };
   syncLayout();
@@ -797,8 +982,26 @@ export function mountHandheld(
 
   if (typeof window !== 'undefined') {
     on(window, 'resize', syncLayout);
-    on(window, 'orientationchange', syncLayout);
+    on(window, 'orientationchange', scheduleOrientationSync);
     on(window, 'blur', abortAllPointers);
+    const vv = window.visualViewport;
+    if (vv && typeof vv.addEventListener === 'function') {
+      on(vv, 'resize', syncLayout);
+    }
+    const orientMq = window.matchMedia?.('(orientation: landscape)');
+    if (orientMq && typeof orientMq.addEventListener === 'function') {
+      orientMq.addEventListener('change', scheduleOrientationSync);
+      cleanups.push(() => orientMq.removeEventListener('change', scheduleOrientationSync));
+    }
+  }
+  if (typeof ResizeObserver !== 'undefined') {
+    try {
+      const hostRo = new ResizeObserver(() => syncLayout());
+      hostRo.observe(host);
+      cleanups.push(() => hostRo.disconnect());
+    } catch {
+      // Ignore in synthetic test environments where host is not an Element
+    }
   }
   if (typeof document !== 'undefined') {
     on(document, 'visibilitychange', () => {
@@ -814,6 +1017,7 @@ export function mountHandheld(
       enabled = next;
       root.setAttribute('data-enabled', enabled ? 'true' : 'false');
       if (!enabled) abortAllPointers();
+      else syncLayout();
       controller.setActive(enabled);
       shim?.syncConnection(enabled);
     },
@@ -845,6 +1049,7 @@ export function mountHandheld(
       if (disposed) return;
       fullscreen = next;
       root.setAttribute('data-fullscreen', fullscreen ? 'true' : 'false');
+      syncLayout();
     },
     setActiveControls(highlight) {
       if (disposed) return;
@@ -857,6 +1062,8 @@ export function mountHandheld(
     dispose() {
       if (disposed) return;
       disposed = true;
+      clearScheduledLayoutSyncs();
+      touchHaptics.dispose();
       abortAllPointers();
       controller.reset();
       for (const cleanup of cleanups) {
@@ -922,7 +1129,10 @@ export function defineHandheldElement(tagName = 'gamepadly-handheld'): void {
         this.handle.setTheme(newVal);
       } else if (name === 'layout' && (newVal === 'auto' || newVal === 'switch' || newVal === 'pocket')) {
         this.handle.setLayout(newVal);
-      } else if (name === 'label-style' && (newVal === 'standard' || newVal === 'numbered')) {
+      } else if (
+        name === 'label-style' &&
+        (newVal === 'nintendo' || newVal === 'standard' || newVal === 'numbered')
+      ) {
         this.handle.setLabelStyle(newVal);
       } else if (name === 'disabled') {
         this.handle.setEnabled(newVal === null);
@@ -940,7 +1150,8 @@ export function defineHandheldElement(tagName = 'gamepadly-handheld'): void {
       const layout: HandheldLayoutOption =
         rawLayout === 'switch' || rawLayout === 'pocket' ? rawLayout : 'auto';
       const rawLabelStyle = this.getAttribute('label-style');
-      const labelStyle: HandheldLabelStyle = rawLabelStyle === 'numbered' ? 'numbered' : 'standard';
+      const labelStyle: HandheldLabelStyle =
+        rawLabelStyle === 'standard' || rawLabelStyle === 'numbered' ? rawLabelStyle : 'nintendo';
       this.handle = mountHandheld(this, {
         target: this.target,
         injectGamepadApi: this.hasAttribute('inject-gamepad-api'),

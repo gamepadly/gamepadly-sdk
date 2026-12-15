@@ -144,10 +144,26 @@ export function createCanvasStage(
   options: CanvasStageOptions = {}
 ): CanvasStage {
   const maxDpr = options.maxDpr ?? 2;
-  const minWidth = options.minWidth ?? 320;
-  const minHeight = options.minHeight ?? 240;
+  const minWidth = options.minWidth ?? 240;
+  const minHeight = options.minHeight ?? 180;
+
+  const computedPos =
+    typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
+      ? (() => {
+          try {
+            return window.getComputedStyle(container).position;
+          } catch {
+            return container.style.position;
+          }
+        })()
+      : container.style.position;
+  if (!computedPos || computedPos === 'static') {
+    container.style.position = 'relative';
+  }
 
   const canvas = document.createElement('canvas');
+  canvas.style.position = 'absolute';
+  canvas.style.inset = '0';
   canvas.style.width = '100%';
   canvas.style.height = '100%';
   canvas.style.display = 'block';
