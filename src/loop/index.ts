@@ -14,6 +14,12 @@ export interface Disposables {
     listener: (ev: WindowEventMap[K]) => void,
     options?: boolean | AddEventListenerOptions
   ): () => void;
+  on<K extends keyof DocumentEventMap>(
+    target: Document,
+    type: K,
+    listener: (ev: DocumentEventMap[K]) => void,
+    options?: boolean | AddEventListenerOptions
+  ): () => void;
   on<K extends keyof HTMLElementEventMap>(
     target: HTMLElement,
     type: K,

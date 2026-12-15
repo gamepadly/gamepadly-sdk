@@ -6,7 +6,15 @@ and tooling changes are not listed.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). While the SDK is at `0.x`, a minor
 version (`0.x.0`) can change behavior, always with migration notes here; a patch version (`0.x.y`) only fixes bugs.
 
-## [Unreleased]
+## [0.13.0] - 2026-12-16
+
+### Fixed
+- Fixed `createActionTracker()` so keystrokes and pointer presses originating inside editable form fields (`INPUT`, `TEXTAREA`, `SELECT`, `OPTION`, `contentEditable`, including Shadow DOM targets via `composedPath()`) are ignored instead of leaking into `keysDown` / `mouseDown`.
+- Fixed `createActionTracker()` blur/clear reset so physical gamepad buttons already held across a blur or `clearHeld()` call stay edge-suppressed until released instead of re-firing `justPressed` / `repeated`.
+
+### Added
+- Added `ActionTracker.clearHeld()` to release held keyboard/mouse inputs and repeat timers without detaching DOM listeners (preventing stuck keys when a host modal intercepts `keyup`).
+- Added a typed `DocumentEventMap` overload to `Disposables.on()` in `@gamepadly/sdk/loop`.
 
 ## [0.12.0] - 2026-12-16
 

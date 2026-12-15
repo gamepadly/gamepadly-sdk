@@ -118,6 +118,8 @@ export interface ActionTracker<
   /** Marks a keyboard code as held or released, as a `keydown` / `keyup` would (useful in tests). */
   setKeyDown(code: string, down: boolean): void;
   setMouseButton(button: MouseButtonBinding, down: boolean): void;
+  /** Clears held keyboard/mouse inputs and repeat timers without detaching DOM listeners (e.g. when opening a modal). */
+  clearHeld(): void;
   /** Clears all held states and detaches any window/DOM listeners. */
   dispose(): void;
 }
@@ -198,12 +200,20 @@ const SCROLL_NAV_KEYS = new Set<string>([
   'Tab',
 ]);
 
+function getEventTarget(ev: Event): EventTarget | null {
+  if (typeof (ev as { composedPath?: () => EventTarget[] }).composedPath === 'function') {
+    const path = (ev as { composedPath: () => EventTarget[] }).composedPath();
+    if (path && path.length > 0) return path[0];
+  }
+  return ev.target;
+}
+
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!target || typeof target !== 'object') return false;
   const el = target as { tagName?: string; isContentEditable?: boolean };
   if (el.isContentEditable) return true;
   const tag = (el.tagName || '').toUpperCase();
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'OPTION';
 }
 
 function evalBindingValue(
@@ -314,16 +324,45 @@ export function createActionTracker<
     return null;
   };
 
+  const clearHeldInputs = () => {
+    keysDown.clear();
+    latchedKeysDown.clear();
+    mouseDown.clear();
+    latchedMouseDown.clear();
+    pressedAt.clear();
+    nextRepeatAt.clear();
+    lastPressedBinding = null;
+    // Keep any controller-held actions suppressed until the physical button/trigger is released
+    // so blur() or clearHeld() never causes a spurious second justPressed/repeated edge.
+    if (prevControllerDown.size > 0) {
+      for (const [name, bindings] of Object.entries(actionsDef)) {
+        if (states.get(name)?.pressed && bindings.some((b) => isControllerBinding(b))) {
+          heldSinceRebind.add(name);
+        }
+      }
+    }
+    for (const st of states.values()) {
+      st.pressed = false;
+      st.justPressed = false;
+      st.justReleased = false;
+      st.heldMs = 0;
+      st.repeated = false;
+      st.value = 0;
+    }
+    for (const name of axisValues.keys()) {
+      axisValues.set(name, 0);
+    }
+  };
+
   const onKeyDown = (e: Event) => {
     const ke = e as KeyboardEvent;
-    if (!ke.code) return;
+    if (!ke.code || isEditableTarget(getEventTarget(ke))) return;
     if (
       preventDefaultKeys &&
       boundPreventKeys.has(ke.code) &&
       !ke.ctrlKey &&
       !ke.metaKey &&
-      !ke.altKey &&
-      !isEditableTarget(ke.target)
+      !ke.altKey
     ) {
       ke.preventDefault();
     }
@@ -338,6 +377,7 @@ export function createActionTracker<
   };
   const onPointerDown = (e: Event) => {
     const pe = e as PointerEvent;
+    if (isEditableTarget(getEventTarget(pe))) return;
     const mapped = mapMouseButton(pe.button);
     if (mapped) {
       if (!mouseDown.has(mapped)) latchedMouseDown.add(mapped);
@@ -350,10 +390,7 @@ export function createActionTracker<
     if (mapped) mouseDown.delete(mapped);
   };
   const onBlur = () => {
-    keysDown.clear();
-    latchedKeysDown.clear();
-    mouseDown.clear();
-    latchedMouseDown.clear();
+    clearHeldInputs();
   };
 
   const shouldAttach = spec.attachWindowListeners !== false && typeof window !== 'undefined';
@@ -537,6 +574,10 @@ export function createActionTracker<
       } else {
         mouseDown.delete(button);
       }
+    },
+
+    clearHeld() {
+      clearHeldInputs();
     },
 
     dispose() {

@@ -178,4 +178,122 @@ describe('ActionTracker ignoreHeldOnStart and helpers', () => {
     expect(getButtonLabel('l2', 'sony')).toBe('L2');
     expect(getButtonLabel('r2', 'nintendo')).toBe('ZR');
   });
+
+  it('ignores keystrokes and pointer clicks originating in editable form fields and clears held state via clearHeld()', () => {
+    const listeners = new Map<string, Set<EventListener>>();
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    const fakeWindow = {
+      addEventListener(type: string, fn: EventListener) {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type)!.add(fn);
+      },
+      removeEventListener(type: string, fn: EventListener) {
+        listeners.get(type)?.delete(fn);
+      },
+    };
+    (globalThis as { window?: unknown }).window = fakeWindow;
+
+    try {
+      const actions = createActionTracker({
+        actions: { jump: ['Space', 'KeyW'], click: ['MouseLeft'] },
+        axes: { moveX: { positiveKeys: ['KeyD'], negativeKeys: ['KeyA'] } },
+      });
+      const emit = (type: string, ev: Record<string, unknown>) => {
+        for (const fn of listeners.get(type) ?? []) fn(ev as unknown as Event);
+      };
+      const empty = createEmptyInput();
+      let prevented = false;
+
+      // Keystrokes inside <input>, <textarea>, <select>, or contentEditable must not fire actions or axes
+      for (const target of [
+        { tagName: 'INPUT' },
+        { tagName: 'TEXTAREA' },
+        { tagName: 'SELECT' },
+        { tagName: 'DIV', isContentEditable: true },
+      ]) {
+        prevented = false;
+        emit('keydown', {
+          code: 'Space',
+          target,
+          preventDefault: () => {
+            prevented = true;
+          },
+        });
+        emit('keydown', { code: 'KeyD', target, preventDefault: () => {} });
+        emit('pointerdown', { button: 0, target });
+        actions.update(empty, 16);
+        expect(prevented).toBe(false);
+        expect(actions.isPressed('jump')).toBe(false);
+        expect(actions.justPressed('jump')).toBe(false);
+        expect(actions.isPressed('click')).toBe(false);
+        expect(actions.axis('moveX')).toBe(0);
+      }
+
+      // Normal canvas/document keys still work and clearHeld() releases stuck keys when keyup is intercepted
+      emit('keydown', { code: 'KeyW', target: { tagName: 'CANVAS' }, preventDefault: () => {} });
+      emit('keydown', { code: 'KeyD', target: { tagName: 'CANVAS' }, preventDefault: () => {} });
+      emit('pointerdown', { button: 0, target: { tagName: 'CANVAS' } });
+      actions.update(empty, 32);
+      expect(actions.isPressed('jump')).toBe(true);
+      expect(actions.isPressed('click')).toBe(true);
+      expect(actions.axis('moveX')).toBe(1);
+
+      actions.clearHeld();
+      expect(actions.isPressed('jump')).toBe(false);
+      expect(actions.isPressed('click')).toBe(false);
+      expect(actions.axis('moveX')).toBe(0);
+      actions.update(empty, 48);
+      expect(actions.isPressed('jump')).toBe(false);
+      expect(actions.justPressed('jump')).toBe(false);
+      expect(actions.axis('moveX')).toBe(0);
+
+      // Shadow DOM editable target (retargeted via composedPath()[0]) must also be ignored
+      emit('keydown', {
+        code: 'Space',
+        target: { tagName: 'MY-MODAL' },
+        composedPath: () => [{ tagName: 'INPUT' }, { tagName: 'MY-MODAL' }],
+        preventDefault: () => {},
+      });
+      actions.update(empty, 64);
+      expect(actions.isPressed('jump')).toBe(false);
+
+      // Holding a physical gamepad button across clearHeld() / window.blur must NOT re-fire justPressed/repeated
+      const padActions = createActionTracker({
+        actions: { jump: ['south'], fire: ['r2'] },
+        attachWindowListeners: true,
+      });
+      const s = pad();
+      s.buttons.cross = true;
+      padActions.update(s, 100);
+      expect(padActions.justPressed('jump')).toBe(true);
+      expect(padActions.lastPressed()).toBe('south');
+
+      emit('blur', {});
+      padActions.update(s, 120);
+      expect(padActions.isPressed('jump')).toBe(false);
+      expect(padActions.justPressed('jump')).toBe(false);
+      expect(padActions.repeated('jump')).toBe(false);
+      expect(padActions.lastPressed()).toBeNull();
+
+      // A separate unheld button (r2) pressed right after clearHeld() still works immediately
+      s.r2 = 1;
+      padActions.update(s, 140);
+      expect(padActions.justPressed('fire')).toBe(true);
+      expect(padActions.justPressed('jump')).toBe(false);
+
+      // Releasing and pressing south fresh restores normal edges & lastPressed()
+      s.buttons.cross = false;
+      s.r2 = 0;
+      padActions.update(s, 160);
+      s.buttons.cross = true;
+      padActions.update(s, 180);
+      expect(padActions.justPressed('jump')).toBe(true);
+      expect(padActions.lastPressed()).toBe('south');
+
+      padActions.dispose();
+      actions.dispose();
+    } finally {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
+  });
 });
