@@ -136,6 +136,7 @@ export const HANDHELD_STYLES = /* css */ `
   box-shadow: var(--gp-shell-shadow);
   overflow: hidden;
   overscroll-behavior: contain;
+  touch-action: none;
 }
 
 .gp-hh[data-enabled="true"][data-fullscreen="true"] {
@@ -152,7 +153,7 @@ export const HANDHELD_STYLES = /* css */ `
 }
 
 .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] {
-  grid-template-rows: clamp(232px, 37%, 330px) auto auto minmax(0, 1.15fr) minmax(0, 0.85fr) auto;
+  grid-template-rows: clamp(230px, 36.5%, 326px) auto auto minmax(0, 1.05fr) minmax(0, 1fr) auto;
   padding-bottom: max(14px, env(safe-area-inset-bottom));
 }
 
@@ -204,6 +205,7 @@ export const HANDHELD_STYLES = /* css */ `
   font-size: 9px;
   font-weight: 600;
   letter-spacing: 0.08em;
+  touch-action: manipulation;
 }
 
 .gp-hh-chin-default {
@@ -261,7 +263,7 @@ export const HANDHELD_STYLES = /* css */ `
     calc(var(--gp-grip-w) + env(safe-area-inset-left))
     minmax(0, 1fr)
     calc(var(--gp-grip-w) + env(safe-area-inset-right));
-  grid-template-rows: auto minmax(0, 1.15fr) minmax(0, 0.9fr) auto;
+  grid-template-rows: auto minmax(0, 1.05fr) minmax(0, 1.05fr) auto;
   grid-template-areas:
     "lsh  screen rsh"
     "dpad screen abxy"
@@ -348,14 +350,14 @@ export const HANDHELD_STYLES = /* css */ `
 
 .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-lstk {
   align-self: center;
-  justify-self: end;
-  padding: 2px 12px 2px max(6px, env(safe-area-inset-left));
+  justify-self: center;
+  padding: 2px 6px 2px max(6px, env(safe-area-inset-left));
 }
 
 .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-rstk {
   align-self: center;
-  justify-self: start;
-  padding: 2px max(6px, env(safe-area-inset-right)) 2px 12px;
+  justify-self: center;
+  padding: 2px max(6px, env(safe-area-inset-right)) 2px 6px;
 }
 
 /* Bottom outer − / + utility buttons */
@@ -380,15 +382,15 @@ export const HANDHELD_STYLES = /* css */ `
 /* Full ergonomic sizing for Switch grips on desktop / tablet height */
 .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-stick[data-side="left"],
 .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-stick[data-side="right"] {
-  width: 92px;
-  height: 92px;
+  width: 108px;
+  height: 108px;
 }
 
 .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-stick[data-side="left"] .gp-hh-knob,
 .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-stick[data-side="right"] .gp-hh-knob {
-  width: 46px;
-  height: 46px;
-  font-size: 12px;
+  width: 60px;
+  height: 60px;
+  font-size: 14px;
 }
 
 .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-dpad-pad {
@@ -415,7 +417,7 @@ export const HANDHELD_STYLES = /* css */ `
 .gp-hh[data-enabled="true"][data-layout="pocket"] {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  grid-template-rows: auto auto auto minmax(0, 1.15fr) minmax(0, 0.85fr) auto;
+  grid-template-rows: auto auto auto minmax(0, 1.05fr) minmax(0, 1fr) auto;
   grid-template-areas:
     "screen screen screen"
     "hinge  hinge  hinge"
@@ -609,7 +611,7 @@ export const HANDHELD_STYLES = /* css */ `
   font-family: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, Menlo, monospace;
   cursor: pointer;
   touch-action: none;
-  transition: background-color 75ms, border-color 75ms, box-shadow 75ms, opacity 120ms;
+  transition: transform 65ms, background-color 85ms, border-color 85ms, box-shadow 110ms, opacity 120ms;
 }
 
 .gp-hh-trig[data-side="l2"] {
@@ -620,11 +622,11 @@ export const HANDHELD_STYLES = /* css */ `
   flex-direction: row;
 }
 
-/* Invisible forgiving touch hitbox expansion (Apple HIG >= 46px effective targets without visual bloat) */
+/* Invisible forgiving touch hitbox expansion (Apple HIG >= 48px effective targets without visual bloat) */
 .gp-hh-btn::before {
   content: "";
   position: absolute;
-  inset: -4px;
+  inset: -6px;
   border-radius: inherit;
 }
 
@@ -632,12 +634,12 @@ export const HANDHELD_STYLES = /* css */ `
 .gp-hh-btn-shoulder::before {
   content: "";
   position: absolute;
-  inset: -4px -2px;
+  inset: -8px -2px;
   border-radius: inherit;
 }
 
 .gp-hh-btn-sys::before {
-  inset: -8px;
+  inset: -14px;
 }
 
 .gp-hh-trig[data-active="false"] {
@@ -648,11 +650,13 @@ export const HANDHELD_STYLES = /* css */ `
   opacity: 0.36;
 }
 
-.gp-hh-trig[data-pressed="true"] {
-  background: var(--gp-accent);
-  border-color: var(--gp-accent-hi);
+.gp-hh-trig[data-pressed="true"],
+.gp-hh-trig[data-flash="true"] {
+  transform: scale(0.95);
+  background: linear-gradient(180deg, #35a0ff 0%, var(--gp-accent) 100%);
+  border-color: #8ad6ff;
   color: #ffffff;
-  box-shadow: 0 0 16px var(--gp-accent-glow);
+  box-shadow: 0 0 0 4px rgba(10, 132, 255, 0.32), 0 0 20px 2px var(--gp-accent-glow);
   opacity: 1;
 }
 
@@ -667,7 +671,8 @@ export const HANDHELD_STYLES = /* css */ `
   flex-shrink: 0;
 }
 
-.gp-hh-trig[data-pressed="true"] .gp-hh-trig-track {
+.gp-hh-trig[data-pressed="true"] .gp-hh-trig-track,
+.gp-hh-trig[data-flash="true"] .gp-hh-trig-track {
   background: rgba(255, 255, 255, 0.28);
 }
 
@@ -681,7 +686,8 @@ export const HANDHELD_STYLES = /* css */ `
   background: var(--gp-accent);
 }
 
-.gp-hh-trig[data-pressed="true"] .gp-hh-trig-fill {
+.gp-hh-trig[data-pressed="true"] .gp-hh-trig-fill,
+.gp-hh-trig[data-flash="true"] .gp-hh-trig-fill {
   background: #ffffff;
 }
 
@@ -711,7 +717,8 @@ export const HANDHELD_STYLES = /* css */ `
   min-height: 9px;
 }
 
-.gp-hh-trig[data-pressed="true"] .gp-hh-trig-pct {
+.gp-hh-trig[data-pressed="true"] .gp-hh-trig-pct,
+.gp-hh-trig[data-flash="true"] .gp-hh-trig-pct {
   color: rgba(255, 255, 255, 0.96);
 }
 
@@ -728,7 +735,7 @@ export const HANDHELD_STYLES = /* css */ `
   cursor: pointer;
   touch-action: none;
   line-height: 1;
-  transition: transform 60ms, background-color 75ms, border-color 75ms, box-shadow 75ms, opacity 120ms;
+  transition: transform 65ms, background-color 85ms, border-color 85ms, box-shadow 110ms, opacity 120ms;
 }
 
 .gp-hh-btn[data-active="false"] {
@@ -739,12 +746,13 @@ export const HANDHELD_STYLES = /* css */ `
   opacity: 0.36;
 }
 
-.gp-hh-btn[data-pressed="true"] {
-  transform: scale(0.93);
-  background: var(--gp-accent);
-  border-color: var(--gp-accent-hi);
+.gp-hh-btn[data-pressed="true"],
+.gp-hh-btn[data-flash="true"] {
+  transform: scale(0.92);
+  background: linear-gradient(180deg, #35a0ff 0%, var(--gp-accent) 100%);
+  border-color: #8ad6ff;
   color: #ffffff;
-  box-shadow: 0 0 14px var(--gp-accent-glow);
+  box-shadow: 0 0 0 4px rgba(10, 132, 255, 0.34), 0 0 22px 3px var(--gp-accent-glow);
   opacity: 1;
 }
 
@@ -784,6 +792,14 @@ export const HANDHELD_STYLES = /* css */ `
   touch-action: none;
 }
 
+.gp-hh-diamond::before {
+  content: "";
+  position: absolute;
+  inset: -8px -12px;
+  border-radius: 999px;
+  z-index: 0;
+}
+
 .gp-hh[data-layout="pocket"] .gp-hh-diamond {
   width: clamp(134px, 38vw, 168px);
   width: clamp(134px, 38cqw, 168px);
@@ -792,6 +808,7 @@ export const HANDHELD_STYLES = /* css */ `
 }
 
 .gp-hh-btn-face {
+  z-index: 1;
   width: 44px;
   height: 44px;
   border-radius: 999px;
@@ -820,40 +837,41 @@ export const HANDHELD_STYLES = /* css */ `
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 82px;
-  height: 82px;
+  width: 96px;
+  height: 96px;
   border-radius: 999px;
   background: var(--gp-well-bg);
   border: 1px solid var(--gp-well-border);
   box-shadow: var(--gp-well-shadow);
   touch-action: none;
   cursor: pointer;
-  transition: border-color 75ms, box-shadow 75ms, opacity 120ms;
+  transition: border-color 85ms, box-shadow 110ms, opacity 120ms;
 }
 
 /* Forgiving invisible capture zone around the stick well so blind thumb drops never miss */
 .gp-hh-stick::before {
   content: "";
   position: absolute;
-  inset: -12px -16px;
+  inset: -10px -14px;
   border-radius: 999px;
 }
 
 .gp-hh[data-layout="pocket"] .gp-hh-stick[data-side="left"],
 .gp-hh[data-layout="pocket"] .gp-hh-stick[data-side="right"] {
-  width: clamp(86px, 24vw, 102px);
-  width: clamp(86px, 24cqw, 102px);
-  height: clamp(86px, 24vw, 102px);
-  height: clamp(86px, 24cqw, 102px);
+  width: clamp(108px, 30vw, 128px);
+  width: clamp(108px, 30cqw, 128px);
+  height: clamp(108px, 30vw, 128px);
+  height: clamp(108px, 30cqw, 128px);
 }
 
 .gp-hh-stick[data-active="false"] {
   opacity: 0.36;
 }
 
-.gp-hh-stick[data-engaged="true"] {
-  border-color: var(--gp-accent);
-  box-shadow: var(--gp-well-shadow), 0 0 0 1px var(--gp-accent-glow);
+.gp-hh-stick[data-engaged="true"],
+.gp-hh-stick[data-flash="true"] {
+  border-color: var(--gp-accent-hi);
+  box-shadow: var(--gp-well-shadow), 0 0 0 3px rgba(10, 132, 255, 0.34), 0 0 20px var(--gp-accent-glow);
   opacity: 1;
 }
 
@@ -871,37 +889,39 @@ export const HANDHELD_STYLES = /* css */ `
 .gp-hh-stick-dot.e { right: 5px; }
 
 .gp-hh-knob {
-  width: 34px;
-  height: 34px;
+  width: 52px;
+  height: 52px;
   border-radius: 999px;
   border: 1px solid var(--gp-cap-border);
   background: var(--gp-cap-bg);
   color: var(--gp-cap-text);
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.22);
   display: flex;
   align-items: center;
   justify-content: center;
   font-family: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, Menlo, monospace;
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 700;
   pointer-events: none;
   will-change: transform;
+  transition: background-color 85ms, border-color 85ms, box-shadow 110ms;
 }
 
 .gp-hh[data-layout="pocket"] .gp-hh-stick[data-side="left"] .gp-hh-knob,
 .gp-hh[data-layout="pocket"] .gp-hh-stick[data-side="right"] .gp-hh-knob {
-  width: clamp(42px, 11.8vw, 50px);
-  width: clamp(42px, 11.8cqw, 50px);
-  height: clamp(42px, 11.8vw, 50px);
-  height: clamp(42px, 11.8cqw, 50px);
-  font-size: 12px;
+  width: clamp(60px, 16.8vw, 72px);
+  width: clamp(60px, 16.8cqw, 72px);
+  height: clamp(60px, 16.8vw, 72px);
+  height: clamp(60px, 16.8cqw, 72px);
+  font-size: 14px;
 }
 
-.gp-hh-stick[data-engaged="true"] .gp-hh-knob {
-  background: linear-gradient(180deg, var(--gp-accent) 0%, #0066d6 100%);
-  border-color: var(--gp-accent-hi);
+.gp-hh-stick[data-engaged="true"] .gp-hh-knob,
+.gp-hh-stick[data-flash="true"] .gp-hh-knob {
+  background: linear-gradient(180deg, #35a0ff 0%, #0066d6 100%);
+  border-color: #8ad6ff;
   color: #ffffff;
-  box-shadow: 0 4px 14px var(--gp-accent-glow);
+  box-shadow: 0 4px 16px var(--gp-accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 
 /* --- Precision 8-Way D-Pad --- */
@@ -920,13 +940,14 @@ export const HANDHELD_STYLES = /* css */ `
   box-shadow: var(--gp-well-shadow);
   touch-action: none;
   cursor: pointer;
+  transition: border-color 85ms, box-shadow 110ms, opacity 120ms;
 }
 
 .gp-hh-dpad-pad::before {
   content: "";
   position: absolute;
-  inset: -8px;
-  border-radius: 20px;
+  inset: -12px;
+  border-radius: 24px;
 }
 
 .gp-hh[data-layout="pocket"] .gp-hh-dpad-pad {
@@ -942,7 +963,12 @@ export const HANDHELD_STYLES = /* css */ `
   opacity: 0.36;
 }
 
-.gp-hh-dpad-pad[data-active="false"]:has(.gp-hh-dpad-arm[data-pressed="true"]) {
+.gp-hh-dpad-pad[data-pressed="true"],
+.gp-hh-dpad-pad[data-flash="true"],
+.gp-hh-dpad-pad[data-active="false"]:has(.gp-hh-dpad-arm[data-pressed="true"]),
+.gp-hh-dpad-pad[data-active="false"]:has(.gp-hh-dpad-arm[data-flash="true"]) {
+  border-color: var(--gp-accent-hi);
+  box-shadow: var(--gp-well-shadow), 0 0 0 3px rgba(10, 132, 255, 0.3), 0 0 18px var(--gp-accent-glow);
   opacity: 1;
 }
 
@@ -956,7 +982,7 @@ export const HANDHELD_STYLES = /* css */ `
   font-size: 12px;
   line-height: 1;
   pointer-events: none;
-  transition: background-color 60ms, border-color 60ms;
+  transition: background-color 70ms, border-color 70ms, box-shadow 95ms;
 }
 
 .gp-hh-dpad-arm[data-active="false"] {
@@ -964,11 +990,12 @@ export const HANDHELD_STYLES = /* css */ `
   opacity: 0.55;
 }
 
-.gp-hh-dpad-arm[data-pressed="true"] {
-  background: var(--gp-accent);
-  border-color: var(--gp-accent-hi);
+.gp-hh-dpad-arm[data-pressed="true"],
+.gp-hh-dpad-arm[data-flash="true"] {
+  background: linear-gradient(180deg, #35a0ff 0%, var(--gp-accent) 100%);
+  border-color: #8ad6ff;
   color: #ffffff;
-  box-shadow: 0 0 10px var(--gp-accent-glow);
+  box-shadow: 0 0 16px var(--gp-accent-glow);
   opacity: 1;
 }
 
@@ -978,10 +1005,30 @@ export const HANDHELD_STYLES = /* css */ `
 .gp-hh-dpad-r { grid-column: 3; grid-row: 2; border-radius: 0 6px 6px 0; border-left: 0; }
 .gp-hh-dpad-d { grid-column: 2; grid-row: 3; border-radius: 0 0 6px 6px; border-top: 0; }
 
+/* Fine-pointer desktop hover feedback (strictly scoped so touch devices never get sticky hover
+   and hover never overrides active pressed/flash glow) */
+@media (hover: hover) and (pointer: fine) {
+  .gp-hh-btn:hover:not([data-pressed="true"]):not([data-flash="true"]),
+  .gp-hh-trig:hover:not([data-pressed="true"]):not([data-flash="true"]) {
+    border-color: var(--gp-accent-hi);
+    box-shadow: var(--gp-cap-shadow), 0 0 0 2px rgba(10, 132, 255, 0.25);
+    opacity: 1;
+  }
+  .gp-hh-dpad-pad:hover:not([data-pressed="true"]):not([data-flash="true"]),
+  .gp-hh-stick:hover:not([data-engaged="true"]):not([data-flash="true"]) {
+    border-color: rgba(90, 200, 250, 0.65);
+    box-shadow: var(--gp-well-shadow), 0 0 0 2px rgba(10, 132, 255, 0.22);
+    opacity: 1;
+  }
+  .gp-hh-stick:hover:not([data-engaged="true"]):not([data-flash="true"]) .gp-hh-knob {
+    border-color: var(--gp-accent-hi);
+  }
+}
+
 /* Compact height tuning for mobile landscape phones (340-430px tall) */
 @media (max-height: 430px) {
   .gp-hh[data-enabled="true"][data-layout="switch"] {
-    --gp-grip-w: clamp(138px, 18.8vw, 168px);
+    --gp-grip-w: clamp(142px, 19.2vw, 172px);
   }
   .gp-hh[data-enabled="true"][data-layout="switch"][data-has-bezel="true"] .gp-hh-bezel {
     padding: 4px 4px 2px;
@@ -1009,10 +1056,10 @@ export const HANDHELD_STYLES = /* css */ `
     padding: 2px max(4px, env(safe-area-inset-right)) 0 4px;
   }
   .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-lstk {
-    padding: 0 8px 0 max(4px, env(safe-area-inset-left));
+    padding: 0 6px 0 max(4px, env(safe-area-inset-left));
   }
   .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-rstk {
-    padding: 0 max(4px, env(safe-area-inset-right)) 0 8px;
+    padding: 0 max(4px, env(safe-area-inset-right)) 0 6px;
   }
   .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-sysl {
     padding: 0 8px max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
@@ -1027,14 +1074,14 @@ export const HANDHELD_STYLES = /* css */ `
   }
   .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-stick[data-side="left"],
   .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-stick[data-side="right"] {
-    width: 78px;
-    height: 78px;
+    width: 96px;
+    height: 96px;
   }
   .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-stick[data-side="left"] .gp-hh-knob,
   .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-stick[data-side="right"] .gp-hh-knob {
-    width: 38px;
-    height: 38px;
-    font-size: 11px;
+    width: 54px;
+    height: 54px;
+    font-size: 13px;
   }
   .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-dpad-pad {
     width: 102px;
@@ -1051,10 +1098,10 @@ export const HANDHELD_STYLES = /* css */ `
   }
 }
 
-/* Ultra-short landscape tuning (e.g. Chrome iOS with bottom/top chrome <= 340px tall) */
+/* Ultra-short landscape tuning (e.g. Chrome/Safari iOS with address bar <= 340px tall) */
 @media (max-height: 340px) {
   .gp-hh[data-enabled="true"][data-layout="switch"] {
-    --gp-grip-w: clamp(126px, 18vw, 150px);
+    --gp-grip-w: clamp(134px, 18.6vw, 156px);
   }
   .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-trig,
   .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-btn-shoulder {
@@ -1062,33 +1109,34 @@ export const HANDHELD_STYLES = /* css */ `
   }
   .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-stick[data-side="left"],
   .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-stick[data-side="right"] {
-    width: 68px;
-    height: 68px;
+    width: 90px;
+    height: 90px;
   }
   .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-stick[data-side="left"] .gp-hh-knob,
   .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-stick[data-side="right"] .gp-hh-knob {
-    width: 32px;
-    height: 32px;
+    width: 50px;
+    height: 50px;
+    font-size: 12px;
   }
   .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-dpad-pad {
-    width: 88px;
-    height: 88px;
+    width: 94px;
+    height: 94px;
   }
   .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-diamond {
-    width: 108px;
-    height: 108px;
+    width: 118px;
+    height: 118px;
   }
   .gp-hh[data-enabled="true"][data-layout="switch"] .gp-hh-btn-face {
-    width: 36px;
-    height: 36px;
-    font-size: 13px;
+    width: 40px;
+    height: 40px;
+    font-size: 14px;
   }
 }
 
 /* Compact height tuning for shorter portrait phones (e.g. iPhone SE 375x667) */
 @media (max-height: 700px) {
   .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] {
-    grid-template-rows: clamp(204px, 35%, 264px) auto auto minmax(0, 1.15fr) minmax(0, 0.85fr) auto;
+    grid-template-rows: clamp(202px, 34.5%, 262px) auto auto minmax(0, 1.05fr) minmax(0, 1fr) auto;
     padding-bottom: max(8px, env(safe-area-inset-bottom));
   }
   .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] .gp-hh-bezel {
@@ -1112,21 +1160,22 @@ export const HANDHELD_STYLES = /* css */ `
   }
   .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] .gp-hh-stick[data-side="left"],
   .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] .gp-hh-stick[data-side="right"] {
-    width: 78px;
-    height: 78px;
+    width: 98px;
+    height: 98px;
   }
   .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] .gp-hh-stick[data-side="left"] .gp-hh-knob,
   .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] .gp-hh-stick[data-side="right"] .gp-hh-knob {
-    width: 38px;
-    height: 38px;
+    width: 54px;
+    height: 54px;
+    font-size: 13px;
   }
   .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] .gp-hh-dpad-pad {
     width: 112px;
     height: 112px;
   }
   .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] .gp-hh-diamond {
-    width: 134px;
-    height: 134px;
+    width: 130px;
+    height: 130px;
   }
   .gp-hh[data-enabled="true"][data-fullscreen="true"][data-layout="pocket"] .gp-hh-btn-face {
     width: 44px;

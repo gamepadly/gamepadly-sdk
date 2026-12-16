@@ -6,6 +6,13 @@ and tooling changes are not listed.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). While the SDK is at `0.x`, a minor
 version (`0.x.0`) can change behavior, always with migration notes here; a patch version (`0.x.y`) only fixes bugs.
 
+## [0.14.1] - 2026-12-16
+
+### Fixed
+- Fixed `@gamepadly/sdk/handheld` occasional missed taps on mobile browsers (including 30fps Low Power Mode iOS): added 1-frame snapshot-consumed fast-tap latching for digital buttons and linear triggers (`ZL`/`ZR`) in `createHandheldController()`, removed spurious `lostpointercapture` aborts, added global `window` pointer fallback with a zero-touch stale-pointer watchdog, unified ABXY direct/seam pointer refcounting, expanded forgiving hitboxes, and lowered D-pad center deadzone to `5px`.
+- Enlarged `@gamepadly/sdk/handheld` analog sticks and thumb caps across all portrait and short-landscape breakpoints (e.g. `90px` well / `50px` cap on `<= 340px` mobile landscape, `108-128px` / `60-72px` in portrait) and tightened stick full-deflection radius (`0.36x`) for comfortable thumb travel.
+- Added a minimum `115ms` visual press flash (`data-flash="true"`) with outer accent halo glow on all virtual buttons, triggers, D-pad housing, and sticks so quick taps stay clearly visible around the fingertip, plus `@media (hover: hover) and (pointer: fine)` hover states for desktop/pointer users.
+
 ## [0.14.0] - 2026-12-16
 
 ### Changed

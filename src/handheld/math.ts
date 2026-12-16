@@ -56,11 +56,45 @@ export function createEmptyHandheldSnapshot(
   };
 }
 
+const FAST_TAP_SAFETY_TTL_MS = 160;
+const FAST_TAP_FRAME_WINDOW_MS = 12;
+
+function readNowMs(): number {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now();
+}
+
 export function createHandheldController(
   initialActive = false,
   initialBrand: ControllerBrand = 'nintendo'
 ): HandheldController {
   const state: VirtualInputSnapshot = createEmptyHandheldSnapshot(initialActive, initialBrand);
+  const physicalButtons = new Set<ButtonName>();
+  const observedButtons = new Set<ButtonName>();
+  const latchedButtons = new Map<ButtonName, { releasedAt: number; seenAt: number | null }>();
+
+  const triggerLatches: Record<
+    'l2' | 'r2',
+    {
+      physical: number;
+      peakUnobserved: number;
+      latched: { value: number; releasedAt: number; seenAt: number | null } | null;
+    }
+  > = {
+    l2: { physical: 0, peakUnobserved: 0, latched: null },
+    r2: { physical: 0, peakUnobserved: 0, latched: null },
+  };
+
+  const applyTriggerState = (side: 'l2' | 'r2', value: number) => {
+    if (side === 'l2') {
+      state.l2 = value;
+      state.buttons.l2Btn = value > 0.5;
+    } else {
+      state.r2 = value;
+      state.buttons.r2Btn = value > 0.5;
+    }
+  };
 
   const clearInputs = () => {
     state.lx = 0;
@@ -70,6 +104,11 @@ export function createHandheldController(
     state.l2 = 0;
     state.r2 = 0;
     state.buttons = {};
+    physicalButtons.clear();
+    observedButtons.clear();
+    latchedButtons.clear();
+    triggerLatches.l2 = { physical: 0, peakUnobserved: 0, latched: null };
+    triggerLatches.r2 = { physical: 0, peakUnobserved: 0, latched: null };
   };
 
   return {
@@ -93,20 +132,48 @@ export function createHandheldController(
     },
     setTrigger(side, value) {
       const v = clampTrigger(value);
-      if (side === 'l2') {
-        state.l2 = v;
-        state.buttons.l2Btn = v > 0.5;
-      } else {
-        state.r2 = v;
-        state.buttons.r2Btn = v > 0.5;
+      const tracker = triggerLatches[side];
+      tracker.physical = v;
+      if (v > 0.1) {
+        tracker.peakUnobserved = Math.max(tracker.peakUnobserved, v);
+        tracker.latched = null;
+        applyTriggerState(side, v);
+        return;
       }
+      // If a quick tap on ZL/ZR finished before any rAF frame polled `getSnapshot()`,
+      // keep the peak press latched for one frame so 30fps/low-power iOS never drops it.
+      if (tracker.peakUnobserved > 0.1) {
+        const latchedVal = tracker.peakUnobserved;
+        tracker.peakUnobserved = 0;
+        tracker.latched = { value: latchedVal, releasedAt: readNowMs(), seenAt: null };
+        applyTriggerState(side, latchedVal);
+        return;
+      }
+      tracker.latched = null;
+      applyTriggerState(side, v);
     },
     setButton(button, pressed) {
       if (pressed) {
+        physicalButtons.add(button);
+        observedButtons.delete(button);
+        latchedButtons.delete(button);
         state.buttons[button] = true;
-      } else {
-        delete state.buttons[button];
+        return;
       }
+      physicalButtons.delete(button);
+      if (observedButtons.has(button)) {
+        observedButtons.delete(button);
+        latchedButtons.delete(button);
+        delete state.buttons[button];
+        return;
+      }
+      // Fast tap released before a single poll read it: hold until observed once.
+      if (state.buttons[button] === true) {
+        latchedButtons.set(button, { releasedAt: readNowMs(), seenAt: null });
+        return;
+      }
+      latchedButtons.delete(button);
+      delete state.buttons[button];
     },
     clearInputs,
     reset() {
@@ -114,6 +181,41 @@ export function createHandheldController(
       clearInputs();
     },
     getSnapshot() {
+      const now = readNowMs();
+      for (const btn of physicalButtons) {
+        observedButtons.add(btn);
+      }
+      for (const [btn, entry] of latchedButtons) {
+        if (entry.seenAt === null) {
+          if (now - entry.releasedAt > FAST_TAP_SAFETY_TTL_MS) {
+            latchedButtons.delete(btn);
+            if (!physicalButtons.has(btn)) delete state.buttons[btn];
+          } else {
+            entry.seenAt = now;
+          }
+        } else if (now - entry.seenAt >= FAST_TAP_FRAME_WINDOW_MS) {
+          latchedButtons.delete(btn);
+          if (!physicalButtons.has(btn)) delete state.buttons[btn];
+        }
+      }
+      for (const side of ['l2', 'r2'] as const) {
+        const tracker = triggerLatches[side];
+        if (tracker.physical > 0.1) {
+          tracker.peakUnobserved = 0;
+        } else if (tracker.latched) {
+          if (tracker.latched.seenAt === null) {
+            if (now - tracker.latched.releasedAt > FAST_TAP_SAFETY_TTL_MS) {
+              tracker.latched = null;
+              applyTriggerState(side, tracker.physical);
+            } else {
+              tracker.latched.seenAt = now;
+            }
+          } else if (now - tracker.latched.seenAt >= FAST_TAP_FRAME_WINDOW_MS) {
+            tracker.latched = null;
+            applyTriggerState(side, tracker.physical);
+          }
+        }
+      }
       return state;
     },
   };

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   DualSenseControllerManager,
   VIRTUAL_GAMEPAD_ID_PREFIX,
@@ -470,6 +470,85 @@ describe('@gamepadly/sdk/handheld Shadow DOM shell & multi-finger pointer isolat
       expect(hid.getVirtualInputSource()).toBeNull();
     } finally {
       env.restore();
+    }
+  });
+
+  it('latches fast sub-frame button & trigger taps, ignores spurious lostpointercapture, tracks window fallback, and flashes visuals', () => {
+    vi.useFakeTimers();
+    const env = makeFakeShadowDomEnv();
+    const hid = new DualSenseControllerManager();
+
+    try {
+      const handle = mountHandheld(env.host as unknown as HTMLElement, {
+        target: hid,
+        layout: 'auto',
+        theme: 'graphite',
+      });
+      const shadow = env.host.shadowRoot!;
+      const bBtn = shadow.querySelector('[data-gp-control="cross"]')!;
+      const r2 = shadow.querySelector('[data-gp-control="r2"]')!;
+      const dpad = shadow.querySelector('[data-gp-control="dpad"]')!;
+
+      const ptr = (type: string, pointerId: number, clientX: number, clientY: number, pointerType = 'touch') =>
+        Object.assign(new Event(type), {
+          pointerId,
+          pointerType,
+          clientX,
+          clientY,
+          preventDefault() {},
+          stopPropagation() {},
+        });
+
+      // 1. Sub-frame fast tap (down + up before ANY getInputState() poll) stays latched for 1 frame
+      //    and keeps data-flash="true" visible for >= 115ms even after pointerup.
+      bBtn.dispatchEvent(ptr('pointerdown', 31, 140, 120));
+      vi.advanceTimersByTime(10);
+      bBtn.dispatchEvent(ptr('pointerup', 31, 140, 120));
+      expect(bBtn.getAttribute('data-pressed')).toBe('false');
+      expect(bBtn.getAttribute('data-flash')).toBe('true');
+      // First frame poll observes the fast tap (and a second read in the same tick agrees)
+      expect(hid.getInputState().buttons.cross).toBe(true);
+      expect(hid.getInputState().buttons.cross).toBe(true);
+      // Next frame (>= 12ms later) cleanly releases input; visual flash finishes after 115ms total
+      vi.advanceTimersByTime(16);
+      expect(hid.getInputState().buttons.cross).toBe(false);
+      expect(bBtn.getAttribute('data-flash')).toBe('true');
+      vi.advanceTimersByTime(110);
+      expect(bBtn.getAttribute('data-flash')).toBe('false');
+
+      // 2. Fast linear trigger tap (down + up before poll) also latches for 1 frame
+      r2.dispatchEvent(ptr('pointerdown', 32, 140, 120));
+      r2.dispatchEvent(ptr('pointerup', 32, 140, 120));
+      expect(hid.getInputState().r2).toBe(1);
+      expect(hid.getInputState().buttons.r2Btn).toBe(true);
+      vi.advanceTimersByTime(16);
+      expect(hid.getInputState().r2).toBe(0);
+      expect(hid.getInputState().buttons.r2Btn).toBe(false);
+
+      // 3. Spurious iOS WebKit `lostpointercapture` mid-hold does NOT drop the press;
+      //    releasing via global `window` pointerup cleans up seamlessly.
+      bBtn.dispatchEvent(ptr('pointerdown', 33, 140, 120));
+      bBtn.dispatchEvent(ptr('lostpointercapture', 33, 140, 120));
+      expect(hid.getInputState().buttons.cross).toBe(true);
+      env.fakeWin.dispatchEvent(ptr('pointerup', 33, 140, 120));
+      expect(hid.getInputState().buttons.cross).toBe(false);
+
+      // 4. Stale pointer takeover on single-thumb controls (e.g. swallowed pointercancel on iOS)
+      dpad.dispatchEvent(ptr('pointerdown', 34, 140, 102)); // up
+      expect(hid.getInputState().buttons.up).toBe(true);
+      // Without pointerup on 34, a fresh tap on D-pad down (35) takes over immediately
+      dpad.dispatchEvent(ptr('pointerdown', 35, 140, 138));
+      expect(hid.getInputState().buttons.up).toBe(false);
+      expect(hid.getInputState().buttons.down).toBe(true);
+      // Zero-touch watchdog cleans up any leaked touch pointer after all fingers lift
+      env.fakeWin.dispatchEvent(Object.assign(new Event('touchend'), { touches: [] }));
+      vi.advanceTimersByTime(40);
+      expect(hid.getInputState().buttons.down).toBe(false);
+
+      handle.dispose();
+    } finally {
+      env.restore();
+      vi.useRealTimers();
     }
   });
 });
