@@ -292,4 +292,24 @@ describe('StickDriftTracker', () => {
     expect(faulty.getSnapshot().left.verdict).toBe('drift');
     expect(faulty.getSnapshot().left.peakOffset).toBeGreaterThanOrEqual(0.08);
   });
+
+  it('[SDK-7C] ignores NaN and Infinity axis coordinates or timestamps without poisoning metrics', () => {
+    const tracker = new StickDriftTracker();
+    tracker.update(0.01, -0.01, 0.01, 0.01, 0);
+    tracker.update(0.01, -0.01, 0.01, 0.01, 400);
+    tracker.update(0.01, -0.01, 0.01, 0.01, 1000);
+    expect(tracker.getSnapshot().left.verdict).toBe('normal');
+
+    // Non-finite left stick samples must be ignored while right stick still updates cleanly
+    tracker.update(Number.NaN, 0.01, 0.01, 0.01, 1100);
+    tracker.update(0.01, Number.POSITIVE_INFINITY, 0.01, 0.01, 1200);
+    tracker.update(0.01, 0.01, 0.01, 0.01, Number.NaN);
+    tracker.update(0.01, 0.01, 0.01, 0.01, Number.POSITIVE_INFINITY);
+
+    const snap = tracker.getSnapshot();
+    expect(Number.isFinite(snap.left.peakOffset)).toBe(true);
+    expect(Number.isFinite(snap.left.peakJitter)).toBe(true);
+    expect(snap.left.verdict).toBe('normal');
+    expect(snap.right.verdict).toBe('normal');
+  });
 });

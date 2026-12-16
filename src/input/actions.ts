@@ -216,6 +216,74 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'OPTION';
 }
 
+const MENU_LIKE_ROLES = new Set([
+  'menuitem',
+  'menuitemradio',
+  'menuitemcheckbox',
+  'tab',
+  'option',
+  'menu',
+  'listbox',
+]);
+
+const INTERACTIVE_ROLES = new Set(['button', ...MENU_LIKE_ROLES]);
+
+const INTERACTIVE_SELECTOR =
+  'button, summary, a[href], [role="button"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="tab"], [role="option"], [role="menu"], [role="listbox"]';
+
+function getInteractiveControlInfo(target: EventTarget | null): { kind: string; expanded: boolean } | null {
+  if (!target || typeof target !== 'object') return null;
+  const el = target as {
+    tagName?: string;
+    getAttribute?: (name: string) => string | null;
+    closest?: (selector: string) => Element | null;
+  };
+  const readAttr = (node: { getAttribute?: (name: string) => string | null }, name: string) =>
+    typeof node.getAttribute === 'function' ? node.getAttribute(name) : null;
+
+  const role = (readAttr(el, 'role') || '').toLowerCase();
+  const tag = (el.tagName || '').toUpperCase();
+  if (INTERACTIVE_ROLES.has(role)) {
+    return { kind: role, expanded: readAttr(el, 'aria-expanded') === 'true' };
+  }
+  if (tag === 'BUTTON' || tag === 'SUMMARY' || tag === 'A') {
+    return { kind: tag.toLowerCase(), expanded: readAttr(el, 'aria-expanded') === 'true' };
+  }
+  if (typeof el.closest === 'function') {
+    try {
+      const hit = el.closest(INTERACTIVE_SELECTOR);
+      if (hit) {
+        const hitRole = (hit.getAttribute('role') || '').toLowerCase();
+        const kind = INTERACTIVE_ROLES.has(hitRole) ? hitRole : hit.tagName.toLowerCase();
+        return { kind, expanded: hit.getAttribute('aria-expanded') === 'true' };
+      }
+    } catch {
+      // ignore synthetic or partial DOM implementations
+    }
+  }
+  return null;
+}
+
+function isInteractiveControlKey(target: EventTarget | null, code: string): boolean {
+  const info = getInteractiveControlInfo(target);
+  if (!info) return false;
+  if (code === 'Space' || code === 'Enter' || code === 'Tab') return true;
+  if (info.expanded && code === 'Escape') return true;
+  if (
+    MENU_LIKE_ROLES.has(info.kind) &&
+    (code === 'ArrowUp' ||
+      code === 'ArrowDown' ||
+      code === 'ArrowLeft' ||
+      code === 'ArrowRight' ||
+      code === 'Home' ||
+      code === 'End' ||
+      code === 'Escape')
+  ) {
+    return true;
+  }
+  return false;
+}
+
 function evalBindingValue(
   binding: string,
   input: UnifiedInputState,
@@ -296,6 +364,10 @@ export function createActionTracker<
 
   // Actions rebound by setBindings() stay released until their inputs are released.
   const heldSinceRebind = new Set<string>(spec.ignoreHeldOnStart ? Object.keys(actionsDef) : []);
+  // Actions held specifically by a controller binding across clearHeld() / blur stay suppressed
+  // until their controller binding releases, without swallowing fresh keyboard presses or unrelated actions.
+  const activeControllerActions = new Set<string>();
+  const heldControllerOnClear = new Set<string>();
   const nextRepeatAt = new Map<string, number>();
   // For lastPressed(): controller bindings held at the previous update, and the latest new press.
   let prevControllerDown = new Set<ActionBinding>();
@@ -324,23 +396,7 @@ export function createActionTracker<
     return null;
   };
 
-  const clearHeldInputs = () => {
-    keysDown.clear();
-    latchedKeysDown.clear();
-    mouseDown.clear();
-    latchedMouseDown.clear();
-    pressedAt.clear();
-    nextRepeatAt.clear();
-    lastPressedBinding = null;
-    // Keep any controller-held actions suppressed until the physical button/trigger is released
-    // so blur() or clearHeld() never causes a spurious second justPressed/repeated edge.
-    if (prevControllerDown.size > 0) {
-      for (const [name, bindings] of Object.entries(actionsDef)) {
-        if (states.get(name)?.pressed && bindings.some((b) => isControllerBinding(b))) {
-          heldSinceRebind.add(name);
-        }
-      }
-    }
+  const resetOutputs = () => {
     for (const st of states.values()) {
       st.pressed = false;
       st.justPressed = false;
@@ -354,9 +410,28 @@ export function createActionTracker<
     }
   };
 
+  const clearHeldInputs = () => {
+    keysDown.clear();
+    latchedKeysDown.clear();
+    mouseDown.clear();
+    latchedMouseDown.clear();
+    pressedAt.clear();
+    nextRepeatAt.clear();
+    lastPressedBinding = null;
+    // Keep any controller-held actions suppressed until their physical button/trigger is released
+    // so blur() or clearHeld() never causes a spurious second justPressed/repeated edge.
+    for (const name of activeControllerActions) {
+      heldControllerOnClear.add(name);
+    }
+    activeControllerActions.clear();
+    resetOutputs();
+  };
+
   const onKeyDown = (e: Event) => {
     const ke = e as KeyboardEvent;
-    if (!ke.code || isEditableTarget(getEventTarget(ke))) return;
+    if (!ke.code) return;
+    const target = getEventTarget(ke);
+    if (isEditableTarget(target) || isInteractiveControlKey(target, ke.code)) return;
     if (
       preventDefaultKeys &&
       boundPreventKeys.has(ke.code) &&
@@ -389,6 +464,17 @@ export function createActionTracker<
     const mapped = mapMouseButton(pe.button);
     if (mapped) mouseDown.delete(mapped);
   };
+  const onPointerCancel = () => {
+    mouseDown.clear();
+  };
+  const onContextMenu = () => {
+    mouseDown.delete('MouseRight');
+  };
+  const onVisibilityChange = () => {
+    if (typeof document !== 'undefined' && document.hidden) {
+      clearHeldInputs();
+    }
+  };
   const onBlur = () => {
     clearHeldInputs();
   };
@@ -396,6 +482,7 @@ export function createActionTracker<
   const shouldAttach = spec.attachWindowListeners !== false && typeof window !== 'undefined';
   const mouseTarget: EventTarget | undefined =
     spec.mouseTarget ?? (typeof window !== 'undefined' ? window : undefined);
+  const docTarget: Document | undefined = shouldAttach && typeof document !== 'undefined' ? document : undefined;
 
   if (shouldAttach) {
     window.addEventListener('keydown', onKeyDown);
@@ -403,6 +490,9 @@ export function createActionTracker<
     window.addEventListener('blur', onBlur);
     mouseTarget?.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerCancel);
+    window.addEventListener('contextmenu', onContextMenu);
+    docTarget?.addEventListener('visibilitychange', onVisibilityChange);
   }
 
   const EMPTY_STATE: ActionState = {
@@ -445,12 +535,31 @@ export function createActionTracker<
       lastPressedBinding ??= newKeys[0] ?? newMouse[0] ?? null;
       prevControllerDown = controllerDown;
 
+      activeControllerActions.clear();
       for (const [name, bindings] of Object.entries(actionsDef)) {
-        let maxVal = 0;
+        let controllerVal = 0;
+        let nonControllerVal = 0;
         for (const b of bindings) {
           const v = evalBindingValue(b, input, effectiveKeys, effectiveMouse, threshold);
-          if (v > maxVal) maxVal = v;
+          if (isControllerBinding(b)) {
+            if (v > controllerVal) controllerVal = v;
+          } else if (v > nonControllerVal) {
+            nonControllerVal = v;
+          }
         }
+        const controllerHeld = controllerVal >= threshold;
+        if (controllerHeld) activeControllerActions.add(name);
+
+        let effectiveControllerVal = controllerVal;
+        if (heldControllerOnClear.has(name)) {
+          if (controllerHeld) {
+            effectiveControllerVal = 0;
+          } else {
+            heldControllerOnClear.delete(name);
+          }
+        }
+
+        const maxVal = Math.max(effectiveControllerVal, nonControllerVal);
         let pressed = maxVal >= threshold;
         let suppressed = false;
         if (heldSinceRebind.has(name)) {
@@ -546,6 +655,7 @@ export function createActionTracker<
         if (!Object.prototype.hasOwnProperty.call(actionsDef, name) || !Array.isArray(list)) continue;
         actionsDef[name] = list.filter((b): b is ActionBinding => typeof b === 'string');
         heldSinceRebind.add(name);
+        heldControllerOnClear.delete(name);
       }
       for (const [name, def] of Object.entries(bindings.axes ?? {}) as Array<[string, AxisActionSpec | undefined]>) {
         if (!Object.prototype.hasOwnProperty.call(axesDef, name) || !def || typeof def !== 'object') continue;
@@ -587,6 +697,9 @@ export function createActionTracker<
         window.removeEventListener('blur', onBlur);
         mouseTarget?.removeEventListener('pointerdown', onPointerDown);
         window.removeEventListener('pointerup', onPointerUp);
+        window.removeEventListener('pointercancel', onPointerCancel);
+        window.removeEventListener('contextmenu', onContextMenu);
+        docTarget?.removeEventListener('visibilitychange', onVisibilityChange);
       }
       keysDown.clear();
       latchedKeysDown.clear();
@@ -595,6 +708,11 @@ export function createActionTracker<
       pressedAt.clear();
       nextRepeatAt.clear();
       heldSinceRebind.clear();
+      heldControllerOnClear.clear();
+      activeControllerActions.clear();
+      prevControllerDown.clear();
+      lastPressedBinding = null;
+      resetOutputs();
     },
   };
 }

@@ -186,7 +186,14 @@ export interface VirtualInputSnapshot {
 
 export interface VirtualInputSource {
   getSnapshot(): Readonly<VirtualInputSnapshot>;
+  /** Optional side-effect-free read used by capability polling so fast-tap latches are not consumed. */
+  peekSnapshot?(): Readonly<VirtualInputSnapshot>;
+  /** Optional listener invoked when virtual `active` state or legend `brand` changes. */
+  subscribe?(listener: () => void): () => void;
 }
+
+/** Internal symbol attached by `installVirtualGamepadShim()` so core HID reads physical gamepads without consuming virtual fast-tap latches. */
+const BASE_GAMEPADS_SYMBOL = Symbol.for('gamepadly.getBaseGamepads');
 
 /** Prefix used by `@gamepadly/sdk/handheld`'s optional `navigator.getGamepads()` shim so core HID never double-counts it as physical hardware. */
 export const VIRTUAL_GAMEPAD_ID_PREFIX = 'Gamepadly Virtual Handheld';
@@ -410,7 +417,12 @@ function encodeSwitchAmpStep(rawAmp: number): number {
  * Returns neutral off `[0x00, 0x01, 0x40, 0x40]` when both band amplitudes are silent.
  */
 export function encodeSwitchHdRumbleSide(side?: SwitchHdRumbleSide): Uint8Array {
-  if (!side || (side.highAmp <= 0.01 && side.lowAmp <= 0.01)) {
+  if (!side) {
+    return SWITCH_NEUTRAL_RUMBLE.slice();
+  }
+  const hiAmp = Number.isFinite(side.highAmp) ? side.highAmp : 0;
+  const loAmp = Number.isFinite(side.lowAmp) ? side.lowAmp : 0;
+  if (hiAmp <= 0.01 && loAmp <= 0.01) {
     return SWITCH_NEUTRAL_RUMBLE.slice();
   }
 
@@ -423,8 +435,8 @@ export function encodeSwitchHdRumbleSide(side?: SwitchHdRumbleSide): Uint8Array 
   const hf = Math.max(0, Math.min(0x01fc, (encodedHf - 0x60) * 4));
   const lf = Math.max(0x01, Math.min(0x7f, encodedLf - 0x40));
 
-  const hfStep = encodeSwitchAmpStep(side.highAmp);
-  const lfStep = encodeSwitchAmpStep(side.lowAmp);
+  const hfStep = encodeSwitchAmpStep(hiAmp);
+  const lfStep = encodeSwitchAmpStep(loAmp);
 
   const hfAmpByte = Math.min(0xc8, hfStep * 2);
   const lfAmpParity = (lfStep & 1) !== 0 ? 0x80 : 0x00;
@@ -788,6 +800,7 @@ interface HidDeviceSession {
   switchPendingAck: SwitchPendingAck | null;
   switchRumbleTimer: ReturnType<typeof setTimeout> | null;
   switchSeqTimers: Array<ReturnType<typeof setTimeout>>;
+  switchRumbleSeq: number;
   reportTimes: number[];
   reportTimesHead: number;
   lastReportAt: number;
@@ -861,6 +874,7 @@ export class DualSenseControllerManager {
   private keysDown = new Set<string>();
   private kbmAttached = false;
   private virtualInputSource: VirtualInputSource | null = null;
+  private virtualInputUnsub: (() => void) | null = null;
 
   /**
    * Attaches (or clears) a virtual controller input source (e.g. `@gamepadly/sdk/handheld`).
@@ -868,16 +882,53 @@ export class DualSenseControllerManager {
    * auto-fold logic stay strictly truthful. Returns a detach function.
    */
   public setVirtualInputSource(source: VirtualInputSource | null): () => void {
+    const changed = this.virtualInputSource !== source;
+    if (this.virtualInputUnsub) {
+      try {
+        this.virtualInputUnsub();
+      } catch {
+        // ignore
+      }
+      this.virtualInputUnsub = null;
+    }
     this.virtualInputSource = source;
+    if (source && typeof source.subscribe === 'function') {
+      this.virtualInputUnsub = source.subscribe(() => {
+        if (this.virtualInputSource === source) {
+          this.emit({ type: 'slots_changed' });
+        }
+      });
+    }
+    if (changed) {
+      this.emit({ type: 'slots_changed' });
+    }
     return () => {
       if (this.virtualInputSource === source) {
+        if (this.virtualInputUnsub) {
+          try {
+            this.virtualInputUnsub();
+          } catch {
+            // ignore
+          }
+          this.virtualInputUnsub = null;
+        }
         this.virtualInputSource = null;
+        this.emit({ type: 'slots_changed' });
       }
     };
   }
 
   public getVirtualInputSource(): VirtualInputSource | null {
     return this.virtualInputSource;
+  }
+
+  private readVirtualSnapshot(consumeLatch: boolean): Readonly<VirtualInputSnapshot> | null {
+    const src = this.virtualInputSource;
+    if (!src) return null;
+    if (!consumeLatch && typeof src.peekSnapshot === 'function') {
+      return src.peekSnapshot();
+    }
+    return src.getSnapshot();
   }
 
   private boundConnect = (e: HIDConnectionEvent) => {
@@ -1065,13 +1116,25 @@ export class DualSenseControllerManager {
     }
   }
 
+  private isVirtualGamepad(pad: Gamepad | null | undefined): boolean {
+    return Boolean(pad && typeof pad.id === 'string' && pad.id.startsWith(VIRTUAL_GAMEPAD_ID_PREFIX));
+  }
+
+  private readRawGamepadList(): readonly (Gamepad | null)[] {
+    if (!DualSenseControllerManager.isGamepadSupported()) return [];
+    const getter = navigator.getGamepads as unknown as Record<symbol, (() => (Gamepad | null)[]) | undefined>;
+    if (typeof getter[BASE_GAMEPADS_SYMBOL] === 'function') {
+      return getter[BASE_GAMEPADS_SYMBOL]!() ?? [];
+    }
+    return navigator.getGamepads() ?? [];
+  }
+
   private getAllRawGamepads(): ExtendedGamepad[] {
     if (!DualSenseControllerManager.isGamepadSupported()) return [];
-    const pads = navigator.getGamepads();
+    const pads = this.readRawGamepadList();
     const out: ExtendedGamepad[] = [];
     for (const p of pads) {
-      if (p && p.connected) {
-        if (typeof p.id === 'string' && p.id.startsWith(VIRTUAL_GAMEPAD_ID_PREFIX)) continue;
+      if (p && p.connected && !this.isVirtualGamepad(p)) {
         out.push(p as ExtendedGamepad);
       }
     }
@@ -1322,16 +1385,16 @@ export class DualSenseControllerManager {
     if (slotId !== undefined) {
       if (!slotId.startsWith('gp-')) return null;
       const idx = Number(slotId.slice(3));
-      const pad = navigator.getGamepads()[idx];
-      return pad && pad.connected ? (pad as ExtendedGamepad) : null;
+      const pad = this.readRawGamepadList()[idx];
+      return pad && pad.connected && !this.isVirtualGamepad(pad) ? (pad as ExtendedGamepad) : null;
     }
     const slots = this.getConnectedControllers();
     const targetId = this.activeSlotId ?? slots[0]?.id ?? null;
 
     if (targetId && targetId.startsWith('gp-')) {
       const idx = Number(targetId.slice(3));
-      const pad = navigator.getGamepads()[idx];
-      if (pad && pad.connected) return pad as ExtendedGamepad;
+      const pad = this.readRawGamepadList()[idx];
+      if (pad && pad.connected && !this.isVirtualGamepad(pad)) return pad as ExtendedGamepad;
     }
 
     // If active slot is WebHID, return null so Xbox trigger-rumble / gamepad fallback doesn't fire on a different physical controller
@@ -1339,8 +1402,8 @@ export class DualSenseControllerManager {
       return null;
     }
 
-    for (const p of navigator.getGamepads()) {
-      if (p && p.connected) return p as ExtendedGamepad;
+    for (const p of this.readRawGamepadList()) {
+      if (p && p.connected && !this.isVirtualGamepad(p)) return p as ExtendedGamepad;
     }
     return null;
   }
@@ -1600,6 +1663,7 @@ export class DualSenseControllerManager {
       switchPendingAck: null,
       switchRumbleTimer: null,
       switchSeqTimers: [],
+      switchRumbleSeq: 0,
       reportTimes: [],
       reportTimesHead: 0,
       lastReportAt: 0,
@@ -1709,6 +1773,7 @@ export class DualSenseControllerManager {
       switchPendingAck: null,
       switchRumbleTimer: null,
       switchSeqTimers: [],
+      switchRumbleSeq: 0,
       reportTimes: [],
       reportTimesHead: 0,
       lastReportAt: 0,
@@ -1811,6 +1876,7 @@ export class DualSenseControllerManager {
   }
 
   private clearSwitchRumbleTimers(session: HidDeviceSession): void {
+    session.switchRumbleSeq++;
     if (session.switchRumbleTimer) {
       clearTimeout(session.switchRumbleTimer);
       session.switchRumbleTimer = null;
@@ -2464,11 +2530,11 @@ export class DualSenseControllerManager {
     return createEmptyInput();
   }
 
-  public getInputState(slotId?: string): UnifiedInputState {
+  private readInputState(slotId: string | undefined, consumeVirtualLatch: boolean): UnifiedInputState {
     if (slotId !== undefined) {
       return this.getInputStateForSlot(slotId);
     }
-    const virtualSnap = this.virtualInputSource?.getSnapshot() ?? null;
+    const virtualSnap = this.readVirtualSnapshot(consumeVirtualLatch);
     const activeHid = this.getActiveHidSession();
     if (activeHid) {
       this.refreshReportRateFreshness(activeHid);
@@ -2544,14 +2610,30 @@ export class DualSenseControllerManager {
     return out;
   }
 
+  public getInputState(slotId?: string): UnifiedInputState {
+    return this.readInputState(slotId, true);
+  }
+
+  /**
+   * Read-only input snapshot that does not consume virtual handheld one-frame fast-tap latches.
+   * Used internally by capability polling so background checks never drop sub-frame taps.
+   */
+  public peekInputState(slotId?: string): UnifiedInputState {
+    return this.readInputState(slotId, false);
+  }
+
   /**
    * Computes a real-time capability matrix for the active controller slot (or a specific `slotId`).
    */
   public getCapabilityMatrixForSlot(
     slotId?: string,
-    opts: { has4ChAudio?: boolean; hasControllerSpeaker?: boolean } = {}
+    opts: { has4ChAudio?: boolean; hasControllerSpeaker?: boolean; includeVirtual?: boolean } = {}
   ): Record<CapabilityId, CapabilityStatus> {
-    const state = this.getInputState(slotId);
+    const baseState = this.peekInputState(slotId);
+    const state =
+      slotId !== undefined && opts.includeVirtual
+        ? mergeVirtualInputState(baseState, this.readVirtualSnapshot(false))
+        : baseState;
     const id = state.identity;
     const activeHid = this.getHidSessionForSlot(slotId);
     const isDsHid = activeHid?.kind === 'dualsense';
@@ -2754,10 +2836,12 @@ export class DualSenseControllerManager {
     const session = this.getHidSessionForSlot(slotId);
     if (!session || session.kind !== 'switch_pro' || !session.device.opened) return false;
     this.clearSwitchRumbleTimers(session);
+    const seq = session.switchRumbleSeq;
 
     const left4 = encodeSwitchHdRumbleSide(spec.left);
     const right4 = encodeSwitchHdRumbleSide(spec.right);
-    const dur = Math.max(30, Math.min(2500, Math.round(spec.durationMs ?? 220)));
+    const rawDur = Number.isFinite(spec.durationMs) ? spec.durationMs! : 220;
+    const dur = Math.max(30, Math.min(2500, Math.round(rawDur)));
 
     try {
       await this.sendSwitchRumbleBytes(session, left4, right4);
@@ -2765,8 +2849,13 @@ export class DualSenseControllerManager {
       return false;
     }
 
+    if (session.switchRumbleSeq !== seq || !session.device.opened) {
+      return false;
+    }
+
     session.switchRumbleTimer = setTimeout(() => {
-      session.switchRumbleTimer = null;
+      if (session.switchRumbleSeq !== seq || !session.device.opened) return;
+      this.clearSwitchRumbleTimers(session);
       void this.sendSwitchRumbleBytes(session, SWITCH_NEUTRAL_RUMBLE, SWITCH_NEUTRAL_RUMBLE).catch(() => {});
     }, dur);
     return true;
@@ -2784,11 +2873,16 @@ export class DualSenseControllerManager {
       return false;
     }
     this.clearSwitchRumbleTimers(session);
+    const seq = session.switchRumbleSeq;
 
     let maxEndMs = 0;
+    const MAX_SEQ_DELAY_MS = 10000;
     for (const step of steps) {
-      const startAt = Math.max(0, Math.round(step.delayMs));
-      const dur = Math.max(30, Math.min(1200, Math.round(step.durationMs ?? 80)));
+      if (session.switchRumbleSeq !== seq || !session.device.opened) return false;
+      const rawDelay = Number.isFinite(step.delayMs) ? step.delayMs : 0;
+      const startAt = Math.max(0, Math.min(MAX_SEQ_DELAY_MS, Math.round(rawDelay)));
+      const rawDur = Number.isFinite(step.durationMs) ? step.durationMs! : 80;
+      const dur = Math.max(30, Math.min(1200, Math.round(rawDur)));
       if (startAt + dur > maxEndMs) maxEndMs = startAt + dur;
 
       const left4 = encodeSwitchHdRumbleSide(step.left);
@@ -2796,17 +2890,21 @@ export class DualSenseControllerManager {
 
       if (startAt === 0) {
         await this.sendSwitchRumbleBytes(session, left4, right4).catch(() => {});
+        if (session.switchRumbleSeq !== seq || !session.device.opened) return false;
       } else {
         const t = setTimeout(() => {
+          if (session.switchRumbleSeq !== seq || !session.device.opened) return;
           void this.sendSwitchRumbleBytes(session, left4, right4).catch(() => {});
         }, startAt);
         session.switchSeqTimers.push(t);
       }
     }
 
+    if (session.switchRumbleSeq !== seq || !session.device.opened) return false;
+
     session.switchRumbleTimer = setTimeout(() => {
-      session.switchRumbleTimer = null;
-      session.switchSeqTimers = [];
+      if (session.switchRumbleSeq !== seq || !session.device.opened) return;
+      this.clearSwitchRumbleTimers(session);
       void this.sendSwitchRumbleBytes(session, SWITCH_NEUTRAL_RUMBLE, SWITCH_NEUTRAL_RUMBLE).catch(() => {});
     }, maxEndMs + 15);
 

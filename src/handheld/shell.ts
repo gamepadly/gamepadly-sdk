@@ -204,15 +204,25 @@ function resolveHostElement(hostOrSelector: HTMLElement | string): HTMLElement {
   return el;
 }
 
+const activeMounts = new WeakMap<HTMLElement, () => void>();
+
 /**
  * Wraps `host` in an isolated Shadow DOM Switch / Pocket handheld chassis around `<slot></slot>`.
- * Safe to call repeatedly on the same host (reuses its existing open Shadow Root).
+ * Safe to call repeatedly on the same host (automatically disposes any previous instance and reuses its open Shadow Root).
  */
 export function mountHandheld(
   hostOrSelector: HTMLElement | string,
   options: HandheldShellOptions = {}
 ): HandheldShellHandle {
   const host = resolveHostElement(hostOrSelector);
+  const priorDispose = activeMounts.get(host);
+  if (priorDispose) {
+    try {
+      priorDispose();
+    } catch {
+      // ignore
+    }
+  }
 
   let enabled = options.enabled ?? true;
   let layoutOpt: HandheldLayoutOption = options.layout ?? 'auto';
@@ -399,10 +409,36 @@ export function mountHandheld(
 
   interface ActivePointerBinding {
     isTouch: boolean;
+    lastX: number;
+    lastY: number;
+    lastMoveAt: number;
     onMove?: (e: PointerEvent) => void;
     onEnd: (e: PointerEvent) => void;
   }
   const activePointerBindings = new Map<number, ActivePointerBinding>();
+
+  const isUnpressedMouseMove = (e: PointerEvent): boolean =>
+    e.pointerType === 'mouse' && typeof e.buttons === 'number' && (e.buttons & 1) === 0;
+
+  const recordPointerMove = (e: PointerEvent) => {
+    const binding = activePointerBindings.get(e.pointerId);
+    if (!binding) return;
+    if (Number.isFinite(e.clientX)) binding.lastX = e.clientX;
+    if (Number.isFinite(e.clientY)) binding.lastY = e.clientY;
+    binding.lastMoveAt = nowMs();
+  };
+
+  const releaseExistingPointer = (id: number) => {
+    const existing = activePointerBindings.get(id);
+    if (!existing) return;
+    activePointerBindings.delete(id);
+    existing.onEnd({
+      pointerId: id,
+      pointerType: existing.isTouch ? 'touch' : 'mouse',
+      preventDefault() {},
+      stopPropagation() {},
+    } as unknown as PointerEvent);
+  };
 
   const on = <K extends keyof HTMLElementEventMap>(
     el: EventTarget,
@@ -485,8 +521,13 @@ export function mountHandheld(
 
     const handleMove = (e: PointerEvent) => {
       if (pointerId !== e.pointerId || !drag) return;
+      if (isUnpressedMouseMove(e)) {
+        release();
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
+      recordPointerMove(e);
       const next = stepLinearTriggerDrag(drag, e.clientY);
       controller.setTrigger(side, next);
       syncVisual(next, true);
@@ -505,13 +546,16 @@ export function mountHandheld(
       const e = ev as PointerEvent;
       e.preventDefault();
       notifyGesture(e);
-      if (pointerId !== null && pointerId !== e.pointerId) {
+      releaseExistingPointer(e.pointerId);
+      if (pointerId !== null) {
         release(true);
       }
-      if (pointerId === e.pointerId) return;
       pointerId = e.pointerId;
       activePointerBindings.set(e.pointerId, {
         isTouch: e.pointerType === 'touch',
+        lastX: Number.isFinite(e.clientX) ? e.clientX : 0,
+        lastY: Number.isFinite(e.clientY) ? e.clientY : 0,
+        lastMoveAt: 0,
         onMove: handleMove,
         onEnd: endHandler,
       });
@@ -559,9 +603,11 @@ export function mountHandheld(
     btn.textContent = label;
 
     const flash = createVisualFlash(btn, { syncAriaPressed: true });
-    const activePointers = new Set<number>();
+    let directPointerId: number | null = null;
+    const externalPointers = new Set<number>();
+    const isPressed = () => directPointerId !== null || externalPointers.size > 0;
     const syncPressed = (immediateClear = false) => {
-      const isDown = activePointers.size > 0;
+      const isDown = isPressed();
       controller.setButton(button, isDown);
       if (immediateClear && !isDown) {
         flash.clearImmediate();
@@ -570,39 +616,39 @@ export function mountHandheld(
       }
     };
 
-    const releaseAll = () => {
-      for (const id of activePointers) {
-        activePointerBindings.delete(id);
-        if (btn.hasPointerCapture?.(id)) {
-          try {
-            btn.releasePointerCapture(id);
-          } catch {
-            // ignore
-          }
+    const clearDirectCapture = (id: number) => {
+      activePointerBindings.delete(id);
+      if (btn.hasPointerCapture?.(id)) {
+        try {
+          btn.releasePointerCapture(id);
+        } catch {
+          // ignore
         }
       }
-      if (activePointers.size === 0) {
+    };
+
+    const releaseAll = () => {
+      const hadAny = isPressed();
+      if (directPointerId !== null) {
+        const prevId = directPointerId;
+        directPointerId = null;
+        clearDirectCapture(prevId);
+      }
+      externalPointers.clear();
+      if (!hadAny) {
         flash.clearImmediate();
         return;
       }
-      activePointers.clear();
       syncPressed(true);
     };
 
     const endHandler = (ev: Event) => {
       const e = ev as PointerEvent;
-      if (!activePointers.has(e.pointerId)) return;
+      if (directPointerId !== e.pointerId) return;
       e.preventDefault();
       e.stopPropagation();
-      activePointers.delete(e.pointerId);
-      activePointerBindings.delete(e.pointerId);
-      if (btn.hasPointerCapture?.(e.pointerId)) {
-        try {
-          btn.releasePointerCapture(e.pointerId);
-        } catch {
-          // ignore
-        }
-      }
+      directPointerId = null;
+      clearDirectCapture(e.pointerId);
       syncPressed();
     };
 
@@ -611,10 +657,22 @@ export function mountHandheld(
       const e = ev as PointerEvent;
       e.preventDefault();
       notifyGesture(e);
-      const wasEmpty = activePointers.size === 0;
-      activePointers.add(e.pointerId);
+      // Release any stale binding sharing this pointerId (e.g. missed pointerup on ABXY diamond seam)
+      releaseExistingPointer(e.pointerId);
+      const wasDown = isPressed();
+      // Evict any stale direct touch/pointer on this same button cap so a swallowed pointerup
+      // during two-thumb touch gameplay can never permanently lock the button down.
+      if (directPointerId !== null && directPointerId !== e.pointerId) {
+        const staleId = directPointerId;
+        directPointerId = null;
+        clearDirectCapture(staleId);
+      }
+      directPointerId = e.pointerId;
       activePointerBindings.set(e.pointerId, {
         isTouch: e.pointerType === 'touch',
+        lastX: Number.isFinite(e.clientX) ? e.clientX : 0,
+        lastY: Number.isFinite(e.clientY) ? e.clientY : 0,
+        lastMoveAt: 0,
         onEnd: endHandler,
       });
       try {
@@ -623,7 +681,7 @@ export function mountHandheld(
         // ignore
       }
       syncPressed();
-      if (wasEmpty) pulseVibrate(8);
+      if (!wasDown) pulseVibrate(8);
     });
     on(btn, 'pointerup', endHandler);
     on(btn, 'pointercancel', endHandler);
@@ -633,14 +691,14 @@ export function mountHandheld(
     return {
       el: btn,
       pressExternal(id: number) {
-        const wasEmpty = activePointers.size === 0;
-        activePointers.add(id);
+        const wasDown = isPressed();
+        externalPointers.add(id);
         syncPressed();
-        if (wasEmpty) pulseVibrate(7);
+        if (!wasDown) pulseVibrate(7);
       },
       releaseExternal(id: number) {
-        if (!activePointers.has(id)) return;
-        activePointers.delete(id);
+        if (!externalPointers.has(id)) return;
+        externalPointers.delete(id);
         syncPressed();
       },
     };
@@ -709,8 +767,13 @@ export function mountHandheld(
 
     const handleMove = (e: PointerEvent) => {
       if (pointerId !== e.pointerId) return;
+      if (isUnpressedMouseMove(e)) {
+        release();
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
+      recordPointerMove(e);
       updateFromClient(e.clientX, e.clientY);
     };
 
@@ -727,13 +790,16 @@ export function mountHandheld(
       const e = ev as PointerEvent;
       e.preventDefault();
       notifyGesture(e);
-      if (pointerId !== null && pointerId !== e.pointerId) {
+      releaseExistingPointer(e.pointerId);
+      if (pointerId !== null) {
         release(true);
       }
-      if (pointerId === e.pointerId) return;
       pointerId = e.pointerId;
       activePointerBindings.set(e.pointerId, {
         isTouch: e.pointerType === 'touch',
+        lastX: Number.isFinite(e.clientX) ? e.clientX : 0,
+        lastY: Number.isFinite(e.clientY) ? e.clientY : 0,
+        lastMoveAt: 0,
         onMove: handleMove,
         onEnd: endHandler,
       });
@@ -863,8 +929,13 @@ export function mountHandheld(
 
     const handleMove = (e: PointerEvent) => {
       if (pointerId !== e.pointerId) return;
+      if (isUnpressedMouseMove(e)) {
+        release();
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
+      recordPointerMove(e);
       updateFromClient(e.clientX, e.clientY);
     };
 
@@ -881,13 +952,16 @@ export function mountHandheld(
       const e = ev as PointerEvent;
       e.preventDefault();
       notifyGesture(e);
-      if (pointerId !== null && pointerId !== e.pointerId) {
+      releaseExistingPointer(e.pointerId);
+      if (pointerId !== null) {
         release(true);
       }
-      if (pointerId === e.pointerId) return;
       pointerId = e.pointerId;
       activePointerBindings.set(e.pointerId, {
         isTouch: e.pointerType === 'touch',
+        lastX: Number.isFinite(e.clientX) ? e.clientX : 0,
+        lastY: Number.isFinite(e.clientY) ? e.clientY : 0,
+        lastMoveAt: 0,
         onMove: handleMove,
         onEnd: endHandler,
       });
@@ -1010,8 +1084,13 @@ export function mountHandheld(
   };
   const handleDiamondMove = (e: PointerEvent) => {
     if (diamondPointerId !== e.pointerId) return;
+    if (isUnpressedMouseMove(e)) {
+      releaseDiamondGap();
+      return;
+    }
     e.preventDefault();
     e.stopPropagation();
+    recordPointerMove(e);
     setDiamondGapButton(pickNearestFaceButton(e.clientX, e.clientY), e.pointerId);
   };
   const endDiamondGap = (ev: Event) => {
@@ -1024,16 +1103,22 @@ export function mountHandheld(
   on(diamond, 'contextmenu', (e) => e.preventDefault());
   on(diamond, 'pointerdown', (ev) => {
     const e = ev as PointerEvent;
-    if (e.target !== diamond) return;
+    if (e.target !== diamond) {
+      if (diamondPointerId === e.pointerId) releaseDiamondGap();
+      return;
+    }
     e.preventDefault();
     notifyGesture(e);
-    if (diamondPointerId !== null && diamondPointerId !== e.pointerId) {
+    releaseExistingPointer(e.pointerId);
+    if (diamondPointerId !== null) {
       releaseDiamondGap();
     }
-    if (diamondPointerId === e.pointerId) return;
     diamondPointerId = e.pointerId;
     activePointerBindings.set(e.pointerId, {
       isTouch: e.pointerType === 'touch',
+      lastX: Number.isFinite(e.clientX) ? e.clientX : 0,
+      lastY: Number.isFinite(e.clientY) ? e.clientY : 0,
+      lastMoveAt: 0,
       onMove: handleDiamondMove,
       onEnd: endDiamondGap,
     });
@@ -1117,26 +1202,63 @@ export function mountHandheld(
     }
   };
 
+  let touchWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
+  const clearTouchWatchdog = () => {
+    if (touchWatchdogTimer !== null) {
+      clearTimeout(touchWatchdogTimer);
+      touchWatchdogTimer = null;
+    }
+  };
+  cleanups.push(clearTouchWatchdog);
+
+  const abortAllPointers = () => {
+    clearTouchWatchdog();
+    activePointerBindings.clear();
+    for (const fn of abortHandlers) fn();
+    controller.clearInputs();
+  };
+
   const readLayoutDimensions = (): { w: number; h: number } => {
     if (typeof window === 'undefined') return { w: 1024, h: 768 };
     const vv = window.visualViewport;
+    let vw: number;
+    let vh: number;
     if (vv && Number.isFinite(vv.width) && vv.width > 0 && Number.isFinite(vv.height) && vv.height > 0) {
       const scale = Number.isFinite(vv.scale) && vv.scale > 0 ? vv.scale : 1;
-      return {
-        w: Math.round(vv.width * scale),
-        h: Math.round(vv.height * scale),
-      };
+      vw = Math.round(vv.width * scale);
+      vh = Math.round(vv.height * scale);
+    } else {
+      vw = Number.isFinite(window.innerWidth) && window.innerWidth > 0 ? window.innerWidth : 1024;
+      vh = Number.isFinite(window.innerHeight) && window.innerHeight > 0 ? window.innerHeight : 768;
     }
-    const w = Number.isFinite(window.innerWidth) && window.innerWidth > 0 ? window.innerWidth : 1024;
-    const h = Number.isFinite(window.innerHeight) && window.innerHeight > 0 ? window.innerHeight : 768;
-    return { w, h };
+
+    if (!fullscreen && typeof host.getBoundingClientRect === 'function') {
+      const rect = host.getBoundingClientRect();
+      if (rect && Number.isFinite(rect.width) && rect.width > 0) {
+        const hostW = Math.round(rect.width);
+        const hostH = Number.isFinite(rect.height) && rect.height > 0 ? Math.round(rect.height) : vh;
+        if (vw <= vh) {
+          return { w: Math.min(vw, hostW), h: vh };
+        }
+        if (hostW < 500) {
+          return { w: hostW, h: Math.max(vh, hostW + 1) };
+        }
+        return { w: Math.min(vw, hostW), h: Math.min(vh, hostH) };
+      }
+    }
+
+    return { w: vw, h: vh };
   };
 
   const syncLayout = () => {
     if (disposed) return;
     const { w, h } = readLayoutDimensions();
     const next = resolveHandheldLayoutMode(layoutOpt, w, h);
-    if (next !== currentLayout || root.getAttribute('data-layout') !== next) {
+    const prevAttr = root.getAttribute('data-layout');
+    if (next !== currentLayout || prevAttr !== next) {
+      if (prevAttr !== null && prevAttr !== next) {
+        abortAllPointers();
+      }
       currentLayout = next;
       root.setAttribute('data-layout', next);
       options.onLayoutChange?.(next);
@@ -1159,22 +1281,6 @@ export function mountHandheld(
   };
   syncLayout();
 
-  let touchWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
-  const clearTouchWatchdog = () => {
-    if (touchWatchdogTimer !== null) {
-      clearTimeout(touchWatchdogTimer);
-      touchWatchdogTimer = null;
-    }
-  };
-  cleanups.push(clearTouchWatchdog);
-
-  const abortAllPointers = () => {
-    clearTouchWatchdog();
-    activePointerBindings.clear();
-    for (const fn of abortHandlers) fn();
-    controller.clearInputs();
-  };
-
   if (typeof window !== 'undefined') {
     on(window, 'resize', syncLayout);
     on(window, 'orientationchange', scheduleOrientationSync);
@@ -1193,27 +1299,79 @@ export function mountHandheld(
     on(window, 'pointerup', onGlobalPointerEnd);
     on(window, 'pointercancel', onGlobalPointerEnd);
 
-    // Zero-touch watchdog: if iOS Safari/Chrome swallows a `pointerup`/`pointercancel` when all
-    // fingers have lifted (`touches.length === 0`), garbage-collect any leaked touch pointer so
-    // no button, stick, trigger, or D-pad can ever stay deadlocked.
+    // Touch watchdog: if iOS Safari/Chrome swallows a `pointerup`/`pointercancel` when all
+    // fingers lift (`touches.length === 0`) or when one finger lifts while another stays held
+    // (`activeTouchCount > touches.length`), garbage-collect leaked touch pointers cleanly.
     on(window, 'touchstart', clearTouchWatchdog, { passive: true });
     const scheduleTouchWatchdog = (ev: Event) => {
       const te = ev as TouchEvent;
-      if (te.touches && te.touches.length > 0) return;
-      let hasActiveTouch = false;
-      for (const binding of activePointerBindings.values()) {
-        if (binding.isTouch) {
-          hasActiveTouch = true;
-          break;
-        }
+      const activeTouches = [...activePointerBindings.entries()].filter(([, b]) => b.isTouch);
+      if (activeTouches.length === 0) return;
+
+      const remaining = te.touches ? Array.from(te.touches) : [];
+      if (remaining.length === 0) {
+        clearTouchWatchdog();
+        touchWatchdogTimer = setTimeout(() => {
+          touchWatchdogTimer = null;
+          if (disposed) return;
+          for (const [id, binding] of [...activePointerBindings.entries()]) {
+            if (!binding.isTouch) continue;
+            const synthetic = {
+              pointerId: id,
+              pointerType: 'touch',
+              preventDefault() {},
+              stopPropagation() {},
+            } as unknown as PointerEvent;
+            binding.onEnd(synthetic);
+          }
+        }, 36);
+        return;
       }
-      if (!hasActiveTouch) return;
+
+      if (activeTouches.length <= remaining.length) return;
+      const points: Array<{ x: number; y: number }> = [];
+      for (const t of remaining) {
+        if (!t || !Number.isFinite(t.clientX) || !Number.isFinite(t.clientY)) return;
+        points.push({ x: t.clientX, y: t.clientY });
+      }
+      const endAt = nowMs();
       clearTouchWatchdog();
       touchWatchdogTimer = setTimeout(() => {
         touchWatchdogTimer = null;
         if (disposed) return;
-        for (const [id, binding] of [...activePointerBindings.entries()]) {
-          if (!binding.isTouch) continue;
+        const live = [...activePointerBindings.entries()].filter(([, b]) => b.isTouch);
+        if (live.length <= points.length) return;
+
+        const kept = new Set<number>();
+        // Prioritize bindings that actively received pointermove events after touchend.
+        for (const [id, binding] of live) {
+          if (kept.size >= points.length) break;
+          if (binding.lastMoveAt > endAt) kept.add(id);
+        }
+        // Match remaining live touches by closest known coordinates.
+        const availablePoints = [...points];
+        while (kept.size < points.length && availablePoints.length > 0) {
+          let bestId: number | null = null;
+          let bestPointIdx = -1;
+          let bestDist = Infinity;
+          for (let pi = 0; pi < availablePoints.length; pi++) {
+            const pt = availablePoints[pi];
+            for (const [id, binding] of live) {
+              if (kept.has(id)) continue;
+              const d = Math.hypot(binding.lastX - pt.x, binding.lastY - pt.y);
+              if (d < bestDist) {
+                bestDist = d;
+                bestId = id;
+                bestPointIdx = pi;
+              }
+            }
+          }
+          if (bestId === null) break;
+          kept.add(bestId);
+          availablePoints.splice(bestPointIdx, 1);
+        }
+        for (const [id, binding] of live) {
+          if (kept.has(id)) continue;
           const synthetic = {
             pointerId: id,
             pointerType: 'touch',
@@ -1251,6 +1409,36 @@ export function mountHandheld(
       if (document.hidden) abortAllPointers();
     });
   }
+
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    const isCurrentOwner = activeMounts.get(host) === dispose;
+    if (isCurrentOwner) {
+      activeMounts.delete(host);
+    }
+    clearScheduledLayoutSyncs();
+    touchHaptics.dispose();
+    abortAllPointers();
+    controller.reset();
+    for (const cleanup of cleanups) {
+      try {
+        cleanup();
+      } catch {
+        // ignore
+      }
+    }
+    cleanups.length = 0;
+    shim?.uninstall();
+    detachTarget?.();
+    // Keep a clean passthrough <slot> so light-DOM children remain visible after dispose,
+    // without clobbering a newer mount that already took ownership of this host.
+    if (isCurrentOwner) {
+      shadow.innerHTML = '<slot></slot>';
+    }
+  };
+
+  activeMounts.set(host, dispose);
 
   return {
     controller,
@@ -1302,26 +1490,7 @@ export function mountHandheld(
     getSnapshot() {
       return controller.getSnapshot();
     },
-    dispose() {
-      if (disposed) return;
-      disposed = true;
-      clearScheduledLayoutSyncs();
-      touchHaptics.dispose();
-      abortAllPointers();
-      controller.reset();
-      for (const cleanup of cleanups) {
-        try {
-          cleanup();
-        } catch {
-          // ignore
-        }
-      }
-      cleanups.length = 0;
-      shim?.uninstall();
-      detachTarget?.();
-      // Keep a clean passthrough <slot> so light-DOM children remain visible after dispose
-      shadow.innerHTML = '<slot></slot>';
-    },
+    dispose,
   };
 }
 
@@ -1340,9 +1509,10 @@ export function defineHandheldElement(tagName = 'gamepadly-handheld'): void {
   class GamepadlyHandheldElement extends HTMLElement {
     private handle: HandheldShellHandle | null = null;
     private target: HandheldInputTarget | null = null;
+    private activeControls: HandheldControlHighlight | undefined = undefined;
 
     static get observedAttributes(): string[] {
-      return ['theme', 'layout', 'label-style', 'disabled', 'fullscreen'];
+      return ['theme', 'layout', 'label-style', 'disabled', 'fullscreen', 'inject-gamepad-api'];
     }
 
     /** Attach a `@gamepadly/sdk` hub or controller manager directly to this element. */
@@ -1366,21 +1536,31 @@ export function defineHandheldElement(tagName = 'gamepadly-handheld'): void {
       this.handle = null;
     }
 
-    attributeChangedCallback(name: string, _oldVal: string | null, newVal: string | null): void {
+    attributeChangedCallback(name: string, oldVal: string | null, newVal: string | null): void {
       if (!this.handle) return;
-      if (name === 'theme' && (newVal === 'graphite' || newVal === 'classic' || newVal === 'midnight')) {
-        this.handle.setTheme(newVal);
-      } else if (name === 'layout' && (newVal === 'auto' || newVal === 'switch' || newVal === 'pocket')) {
-        this.handle.setLayout(newVal);
-      } else if (
-        name === 'label-style' &&
-        (newVal === 'nintendo' || newVal === 'standard' || newVal === 'numbered')
-      ) {
-        this.handle.setLabelStyle(newVal);
+      if (name === 'theme') {
+        if (newVal === null) this.handle.setTheme('graphite');
+        else if (newVal === 'graphite' || newVal === 'classic' || newVal === 'midnight') {
+          this.handle.setTheme(newVal);
+        }
+      } else if (name === 'layout') {
+        if (newVal === null) this.handle.setLayout('auto');
+        else if (newVal === 'auto' || newVal === 'switch' || newVal === 'pocket') {
+          this.handle.setLayout(newVal);
+        }
+      } else if (name === 'label-style') {
+        if (newVal === null) this.handle.setLabelStyle('nintendo');
+        else if (newVal === 'nintendo' || newVal === 'standard' || newVal === 'numbered') {
+          this.handle.setLabelStyle(newVal);
+        }
       } else if (name === 'disabled') {
         this.handle.setEnabled(newVal === null);
       } else if (name === 'fullscreen') {
         this.handle.setFullscreen(newVal !== null);
+      } else if (name === 'inject-gamepad-api') {
+        if ((oldVal !== null) !== (newVal !== null)) {
+          this.remount();
+        }
       }
     }
 
@@ -1395,7 +1575,7 @@ export function defineHandheldElement(tagName = 'gamepadly-handheld'): void {
       const rawLabelStyle = this.getAttribute('label-style');
       const labelStyle: HandheldLabelStyle =
         rawLabelStyle === 'standard' || rawLabelStyle === 'numbered' ? rawLabelStyle : 'nintendo';
-      this.handle = mountHandheld(this, {
+      const rawHandle = mountHandheld(this, {
         target: this.target,
         injectGamepadApi: this.hasAttribute('inject-gamepad-api'),
         enabled: !this.hasAttribute('disabled'),
@@ -1403,7 +1583,15 @@ export function defineHandheldElement(tagName = 'gamepadly-handheld'): void {
         theme,
         labelStyle,
         fullscreen: this.hasAttribute('fullscreen'),
+        activeControls: this.activeControls,
       });
+      this.handle = {
+        ...rawHandle,
+        setActiveControls: (highlight) => {
+          this.activeControls = highlight;
+          rawHandle.setActiveControls(highlight);
+        },
+      };
     }
   }
 

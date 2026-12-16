@@ -13,6 +13,7 @@ import {
   computeStickVector,
   createHandheldController,
   createLinearTriggerDragState,
+  defineHandheldElement,
   installVirtualGamepadShim,
   isHandheldControlActive,
   mountHandheld,
@@ -27,7 +28,7 @@ function makeFakeShadowDomEnv() {
     tagName: string;
     className = '';
     textContent = '';
-    innerHTML = '';
+    private _innerHTML = '';
     type = '';
     style: Record<string, string> = {};
     offsetWidth = 34;
@@ -40,6 +41,13 @@ function makeFakeShadowDomEnv() {
 
     constructor(tag: string) {
       this.tagName = tag.toUpperCase();
+    }
+    get innerHTML() {
+      return this._innerHTML;
+    }
+    set innerHTML(v: string) {
+      this._innerHTML = v;
+      this.children.length = 0;
     }
     attachShadow() {
       this.shadowRoot = new FakeEl('shadow-root');
@@ -144,9 +152,18 @@ function makeFakeShadowDomEnv() {
   } as unknown as Document;
   globalThis.window = fakeWin as unknown as Window & typeof globalThis;
 
+  const host = new FakeEl('div');
+  let customHostRect: { left: number; top: number; width: number; height: number } | null = null;
+  host.getBoundingClientRect = () =>
+    customHostRect ?? { left: 0, top: 0, width: fakeWin.innerWidth, height: fakeWin.innerHeight };
+
   return {
-    host: new FakeEl('div'),
+    host,
     fakeWin,
+    winListeners,
+    setHostRect(rect: { left: number; top: number; width: number; height: number } | null) {
+      customHostRect = rect;
+    },
     restore() {
       globalThis.document = prevDoc;
       globalThis.window = prevWin;
@@ -549,6 +566,479 @@ describe('@gamepadly/sdk/handheld Shadow DOM shell & multi-finger pointer isolat
     } finally {
       env.restore();
       vi.useRealTimers();
+    }
+  });
+
+  it('[SDK-1] preserves fast-tap latches across capability polls and prevents linear trigger 0% snap-back spikes', () => {
+    vi.useFakeTimers();
+    const ctrl = createHandheldController(true);
+    const hid = new DualSenseControllerManager();
+    const hub = createGamepadly({ hid, autoHotplug: false, autoEmergencyReset: false, capabilityPollMs: 0 });
+    const detach = hub.attachVirtualInput(ctrl);
+    const shim = installVirtualGamepadShim(ctrl);
+
+    try {
+      // 1. Fast sub-frame button & trigger taps must NOT be consumed by capability polls or HID slot polls
+      ctrl.setButton('cross', true);
+      ctrl.setButton('cross', false);
+      ctrl.setTrigger('r2', 0.9);
+      ctrl.setTrigger('r2', 0);
+
+      hub.syncCapabilities();
+      expect(hub.active.getCapabilities().tier).toBe('standard_gamepad');
+      expect(hid.getCapabilityMatrixForSlot().analog_triggers.availability).toBe('ready');
+      expect(hid.getConnectedControllers()).toEqual([]);
+
+      // Even > 12ms later (past the post-observation window), the game's FIRST input read still sees both taps
+      vi.advanceTimersByTime(25);
+      const firstGameFrame = hub.active.input.getState();
+      expect(firstGameFrame.buttons.cross).toBe(true);
+      expect(firstGameFrame.r2).toBeCloseTo(0.9, 5);
+      expect(firstGameFrame.buttons.r2Btn).toBe(true);
+
+      // Next frame (>= 12ms after game observed it) cleanly releases
+      vi.advanceTimersByTime(16);
+      const nextGameFrame = hub.active.input.getState();
+      expect(nextGameFrame.buttons.cross).toBe(false);
+      expect(nextGameFrame.r2).toBe(0);
+      expect(nextGameFrame.buttons.r2Btn).toBe(false);
+
+      // 2. Dragging an already-observed multi-frame hold on ZL/ZR down to <= 0.1 must NOT spike back up
+      ctrl.setTrigger('r2', 1.0);
+      expect(ctrl.getSnapshot().r2).toBe(1.0); // Frame 1 observes the hold
+      // Between Frame 1 and Frame 2, thumb drags linearly from 0.6 -> 0.05 -> 0
+      ctrl.setTrigger('r2', 0.6);
+      ctrl.setTrigger('r2', 0.05);
+      const lowDrag = ctrl.getSnapshot();
+      expect(lowDrag.r2).toBeCloseTo(0.05, 5);
+      expect(lowDrag.buttons.r2Btn).toBe(false);
+      ctrl.setTrigger('r2', 0);
+      expect(ctrl.getSnapshot().r2).toBe(0);
+    } finally {
+      shim.uninstall();
+      detach();
+      hub.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it('[SDK-2] prevents stuck digital buttons in two-thumb touch play and blocks ABXY diamond hover-press leaks', () => {
+    vi.useFakeTimers();
+    const env = makeFakeShadowDomEnv();
+    const hid = new DualSenseControllerManager();
+
+    try {
+      const handle = mountHandheld(env.host as unknown as HTMLElement, {
+        target: hid,
+        layout: 'switch',
+      });
+      const shadow = env.host.shadowRoot!;
+      const leftStick = shadow.querySelector('[data-gp-control="leftStick"]')!;
+      const crossBtn = shadow.querySelector('[data-gp-control="cross"]')!;
+      const diamond = shadow.querySelector('.gp-hh-diamond')!;
+
+      const ptr = (
+        type: string,
+        pointerId: number,
+        clientX: number,
+        clientY: number,
+        extra: Record<string, unknown> = {}
+      ) =>
+        Object.assign(new Event(type), {
+          pointerId,
+          pointerType: 'touch',
+          clientX,
+          clientY,
+          preventDefault() {},
+          stopPropagation() {},
+          ...extra,
+        });
+
+      // 1. Two-thumb touch: Left Stick held (id=11) + right thumb taps cross (id=12) whose pointerup is swallowed.
+      //    Re-tapping cross (id=13) and releasing 13 must evict stale 12 so cross releases cleanly.
+      leftStick.dispatchEvent(ptr('pointerdown', 11, 174, 120));
+      crossBtn.dispatchEvent(ptr('pointerdown', 12, 600, 200));
+      expect(hid.getInputState().buttons.cross).toBe(true);
+      crossBtn.dispatchEvent(ptr('pointerdown', 13, 600, 200));
+      crossBtn.dispatchEvent(ptr('pointerup', 13, 600, 200));
+      expect(hid.getInputState().buttons.cross).toBe(false);
+      expect(hid.getInputState().lx).toBeGreaterThan(0.9);
+
+      // 2. Two-thumb multi-touch watchdog: swallowed pointerup on cross (id=14) while left thumb stays on stick (id=11)
+      crossBtn.dispatchEvent(ptr('pointerdown', 14, 600, 200));
+      expect(hid.getInputState().buttons.cross).toBe(true);
+      env.fakeWin.dispatchEvent(
+        Object.assign(new Event('touchend'), { touches: [{ clientX: 174, clientY: 120 }] })
+      );
+      vi.advanceTimersByTime(40);
+      expect(hid.getInputState().buttons.cross).toBe(false);
+      expect(hid.getInputState().lx).toBeGreaterThan(0.9);
+      leftStick.dispatchEvent(ptr('pointerup', 11, 174, 120));
+
+      // 3. ABXY diamond missed pointerup + mouse hover with buttons: 0 must release and never press buttons
+      const diamondEv = (type: string, clientX: number, clientY: number, buttons: number) => {
+        const ev = ptr(type, 1, clientX, clientY, { pointerType: 'mouse', buttons });
+        Object.defineProperty(ev, 'target', { value: diamond });
+        return ev;
+      };
+      diamond.dispatchEvent(diamondEv('pointerdown', 140, 134, 1));
+      expect(hid.getInputState().buttons.cross).toBe(true);
+      // Mouse button released off-window (missed pointerup), then cursor hovers over diamond with buttons=0
+      diamond.dispatchEvent(diamondEv('pointermove', 168, 120, 0));
+      expect(hid.getInputState().buttons.cross).toBe(false);
+      expect(hid.getInputState().buttons.circle).toBe(false);
+      // Further hovers never press anything
+      diamond.dispatchEvent(diamondEv('pointermove', 140, 102, 0));
+      expect(hid.getInputState().buttons.triangle).toBe(false);
+
+      // 4. Missed pointerup on diamond (id=1) followed by direct click on face cap <button> (id=1) releases cleanly
+      diamond.dispatchEvent(diamondEv('pointerdown', 168, 120, 1));
+      expect(hid.getInputState().buttons.circle).toBe(true);
+      crossBtn.dispatchEvent(ptr('pointerdown', 1, 140, 134, { pointerType: 'mouse', buttons: 1 }));
+      expect(hid.getInputState().buttons.circle).toBe(false);
+      expect(hid.getInputState().buttons.cross).toBe(true);
+      crossBtn.dispatchEvent(ptr('pointerup', 1, 140, 134, { pointerType: 'mouse', buttons: 0 }));
+      expect(hid.getInputState().buttons.cross).toBe(false);
+      diamond.dispatchEvent(diamondEv('pointermove', 168, 120, 0));
+      expect(hid.getInputState().buttons.circle).toBe(false);
+
+      handle.dispose();
+    } finally {
+      env.restore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('[SDK-3] filters virtual shim in getGamepadForSlot(), fuses hub.player(0) & createGameHost().sdk.players.get(0), and notifies capability listeners without polling', () => {
+    const winTarget = new EventTarget();
+    const docTarget = new EventTarget();
+    let focused = true;
+    const prevWin = globalThis.window;
+    const prevDoc = globalThis.document;
+    globalThis.window = {
+      addEventListener: winTarget.addEventListener.bind(winTarget),
+      removeEventListener: winTarget.removeEventListener.bind(winTarget),
+      dispatchEvent: winTarget.dispatchEvent.bind(winTarget),
+    } as unknown as Window & typeof globalThis;
+    globalThis.document = {
+      hidden: false,
+      hasFocus: () => focused,
+      addEventListener: docTarget.addEventListener.bind(docTarget),
+      removeEventListener: docTarget.removeEventListener.bind(docTarget),
+    } as unknown as Document;
+
+    const ctrl = createHandheldController(true);
+    const shim = installVirtualGamepadShim(ctrl);
+    const hid = new DualSenseControllerManager();
+    const hub = createGamepadly({ hid, autoHotplug: false, autoEmergencyReset: false, capabilityPollMs: 0 });
+    const capEvents: Array<{ tier: string; brand: string }> = [];
+    hub.onCapabilitiesChange((e) => capEvents.push({ tier: e.active.tier, brand: e.active.identity.brand }));
+    const detach = hub.attachVirtualInput(ctrl);
+
+    const hostWithSeats = createGameHost({
+      gameId: 'virtual-seats-test',
+      locale: 'en',
+      tabChannelName: false,
+      getPlayerSeats: () => [null, null],
+      hub: { hid, autoHotplug: false, autoEmergencyReset: false, capabilityPollMs: 0 },
+    });
+    const hostWithoutSeats = createGameHost({
+      gameId: 'virtual-noseats-test',
+      locale: 'en',
+      tabChannelName: false,
+      hub: { hid, autoHotplug: false, autoEmergencyReset: false, capabilityPollMs: 0 },
+    });
+
+    try {
+      // Virtual shim must NEVER be returned as a physical gamepad or misclassified as generic
+      expect(hid.getActiveGamepad()).toBeNull();
+      expect(hid.getConnectedControllers()).toEqual([]);
+      expect(hid.getInputState().identity.rawId).toBe('gamepadly-virtual-handheld');
+      expect(hid.getInputState().identity.brand).toBe('nintendo');
+      expect(hid.getCapabilityMatrixForSlot().analog_triggers.availability).toBe('ready');
+      expect(hid.getCapabilityMatrixForSlot().hd_rumble.availability).toBe('unsupported');
+
+      // hub.player(0) fuses virtual handheld input & capabilities while P2 stays idle
+      ctrl.setStick('left', 0.8, -0.3);
+      ctrl.setButton('cross', true);
+      const p1 = hub.player(0);
+      expect(p1.getSlotId()).toBeNull();
+      expect(p1.getCapabilities().tier).toBe('standard_gamepad');
+      expect(p1.getCapabilities().identity.brand).toBe('nintendo');
+      expect(p1.getCapabilities().matrix.analog_triggers.availability).toBe('ready');
+      expect(p1.input.getState().connected).toBe(true);
+      expect(p1.input.getState().lx).toBeCloseTo(0.8, 5);
+      expect(p1.input.getState().buttons.cross).toBe(true);
+      expect(hub.player(1).input.getState().connected).toBe(false);
+      expect(hub.player(1).getCapabilities().tier).toBe('keyboard_mouse');
+
+      // createGameHost().sdk.players.get(0) matches sdk.getCapabilities() & sdk.input.getState() in both modes
+      for (const h of [hostWithSeats, hostWithoutSeats]) {
+        expect(h.sdk.players.get(0).getCapabilities().tier).toBe('standard_gamepad');
+        expect(h.sdk.players.get(0).getCapabilities().identity.brand).toBe('nintendo');
+        expect(h.sdk.players.get(0).input.getState().lx).toBeCloseTo(0.8, 5);
+        expect(h.sdk.players.get(1).getCapabilities().tier).toBe('keyboard_mouse');
+      }
+
+      // When backgrounded (foreground === false), players.get(0) neutralizes inputs while keeping connected & virtual identity
+      focused = false;
+      winTarget.dispatchEvent(new Event('blur'));
+      for (const h of [hostWithSeats, hostWithoutSeats]) {
+        expect(h.isForeground()).toBe(false);
+        const activeBg = h.sdk.input.getState();
+        const p1Bg = h.sdk.players.get(0).input.getState();
+        expect(p1Bg.connected).toBe(true);
+        expect(p1Bg.identity.rawId).toBe(activeBg.identity.rawId);
+        expect(p1Bg.lx).toBe(0);
+        expect(p1Bg.buttons.cross).toBe(false);
+      }
+
+      // Changing virtual brand or active state notifies onCapabilitiesChange even with capabilityPollMs: 0
+      capEvents.length = 0;
+      ctrl.setBrand('xbox');
+      expect(capEvents.at(-1)).toEqual({ tier: 'standard_gamepad', brand: 'xbox' });
+      ctrl.setActive(false);
+      expect(capEvents.at(-1)).toEqual({ tier: 'keyboard_mouse', brand: 'none' });
+      ctrl.setActive(true);
+      expect(capEvents.at(-1)).toEqual({ tier: 'standard_gamepad', brand: 'xbox' });
+    } finally {
+      detach();
+      shim.uninstall();
+      hostWithSeats.dispose();
+      hostWithoutSeats.dispose();
+      hub.dispose();
+      globalThis.window = prevWin;
+      globalThis.document = prevDoc;
+    }
+  });
+
+  it('[SDK-4] supports out-of-order shim uninstall and avoids colliding index 0 gamepaddisconnected events', () => {
+    const dispatched: Array<{ type: string; index: number; connected: boolean }> = [];
+    const prevWin = globalThis.window;
+    const prevNav = globalThis.navigator;
+    let physPads: Array<Gamepad | null> = [];
+    const origGetGamepads = () => physPads;
+
+    globalThis.window = {
+      dispatchEvent(ev: Event) {
+        const gp = (ev as Event & { gamepad?: Gamepad }).gamepad;
+        if (gp) dispatched.push({ type: ev.type, index: gp.index, connected: gp.connected });
+        return true;
+      },
+    } as unknown as Window & typeof globalThis;
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      writable: true,
+      value: { getGamepads: origGetGamepads },
+    });
+
+    try {
+      const ctrlA = createHandheldController(true);
+      const ctrlB = createHandheldController(true);
+      ctrlB.setStick('left', 0.7, 0);
+
+      const shimA = installVirtualGamepadShim(ctrlA);
+      const shimB = installVirtualGamepadShim(ctrlB);
+      shimA.syncConnection(true);
+      shimB.syncConnection(true);
+
+      // Uninstall A BEFORE B -> B stays live on navigator.getGamepads()
+      shimA.uninstall();
+      const padsWithB = navigator.getGamepads().filter(Boolean);
+      expect(padsWithB).toHaveLength(1);
+      expect(padsWithB[0]!.axes[0]).toBeCloseTo(0.7, 5);
+
+      // Uninstall B -> original getGamepads function is cleanly restored
+      shimB.uninstall();
+      expect(navigator.getGamepads).toBe(origGetGamepads);
+
+      // No colliding gamepaddisconnected at index 0 when a physical gamepad occupies slot 0
+      dispatched.length = 0;
+      const ctrlC = createHandheldController(true);
+      const shimC = installVirtualGamepadShim(ctrlC);
+      shimC.syncConnection(true);
+      expect(dispatched).toEqual([{ type: 'gamepadconnected', index: 0, connected: true }]);
+
+      // Physical controller plugs into index 0 before virtual shell folds
+      physPads = [
+        {
+          id: 'Xbox Wireless Controller (STANDARD GAMEPAD)',
+          index: 0,
+          connected: true,
+          mapping: 'standard',
+          axes: [0, 0, 0, 0],
+          buttons: [],
+        } as unknown as Gamepad,
+      ];
+      shimC.syncConnection(false);
+      expect(dispatched.filter((e) => e.type === 'gamepaddisconnected')).toHaveLength(0);
+      shimC.uninstall();
+    } finally {
+      globalThis.window = prevWin;
+      Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        writable: true,
+        value: prevNav,
+      });
+    }
+  });
+
+  it('[SDK-7B] handles repeat mountHandheld(), layout-switch pointer aborts, narrow embedded hosts, and <gamepadly-handheld> attributes', () => {
+    const env = makeFakeShadowDomEnv();
+    const hid = new DualSenseControllerManager();
+
+    try {
+      // 1. Repeat mountHandheld() auto-disposes prior mount; stale dispose() does not wipe active mount
+      const h1 = mountHandheld(env.host as unknown as HTMLElement, { target: hid, theme: 'graphite' });
+      const listenersAfterFirst = env.winListeners.get('resize')?.size ?? 0;
+      const h2 = mountHandheld(env.host as unknown as HTMLElement, { target: hid, theme: 'classic' });
+      expect(env.winListeners.get('resize')?.size).toBe(listenersAfterFirst);
+      h1.dispose(); // stale dispose must be a no-op
+      expect(env.host.shadowRoot!.querySelector('.gp-hh')?.getAttribute('data-theme')).toBe('classic');
+      expect(hid.getVirtualInputSource()).toBe(h2.controller);
+
+      // 2. Switching layout aborts active pointers cleanly
+      const stick = env.host.shadowRoot!.querySelector('[data-gp-control="leftStick"]')!;
+      stick.dispatchEvent(
+        Object.assign(new Event('pointerdown'), {
+          pointerId: 7,
+          clientX: 174,
+          clientY: 120,
+          preventDefault() {},
+          stopPropagation() {},
+        })
+      );
+      expect(hid.getInputState().lx).toBeGreaterThan(0.9);
+      h2.setLayout('pocket');
+      expect(hid.getInputState().lx).toBe(0);
+
+      // 3. Narrow embedded non-fullscreen host (< 500px) in a wide desktop viewport resolves to 'pocket';
+      //    wide embedded host resolves to 'switch'; fullscreen ignores narrow host rect and uses viewport.
+      env.fakeWin.innerWidth = 1440;
+      env.fakeWin.innerHeight = 900;
+      env.setHostRect({ left: 0, top: 0, width: 390, height: 220 });
+      h2.setLayout('auto');
+      expect(h2.getLayout()).toBe('pocket');
+
+      env.setHostRect({ left: 0, top: 0, width: 960, height: 540 });
+      env.fakeWin.dispatchEvent(new Event('resize'));
+      expect(h2.getLayout()).toBe('switch');
+
+      env.setHostRect({ left: 0, top: 0, width: 390, height: 220 });
+      h2.setFullscreen(true);
+      expect(h2.getLayout()).toBe('switch');
+      h2.dispose();
+
+      // 4. <gamepadly-handheld> custom element: preserves activeControls across attachTarget(),
+      //    observes 'inject-gamepad-api', and restores defaults on attribute removal.
+      const prevCustomElements = (globalThis as { customElements?: unknown }).customElements;
+      const prevHtmlElement = (globalThis as { HTMLElement?: unknown }).HTMLElement;
+      const prevNav = globalThis.navigator;
+      const registry = new Map<string, CustomElementConstructor>();
+      class FakeHTMLElement {
+        isConnected = true;
+        shadowRoot: ReturnType<typeof document.createElement> | null = null;
+        private _attrs = new Map<string, string>();
+        attachShadow() {
+          this.shadowRoot = document.createElement('shadow-root');
+          return this.shadowRoot;
+        }
+        getAttribute(name: string) {
+          return this._attrs.get(name) ?? null;
+        }
+        hasAttribute(name: string) {
+          return this._attrs.has(name);
+        }
+        setAttribute(name: string, val: string) {
+          const oldVal = this._attrs.get(name) ?? null;
+          this._attrs.set(name, val);
+          (this as unknown as { attributeChangedCallback?: (n: string, o: string | null, v: string | null) => void }).attributeChangedCallback?.(
+            name,
+            oldVal,
+            val
+          );
+        }
+        removeAttribute(name: string) {
+          const oldVal = this._attrs.get(name) ?? null;
+          this._attrs.delete(name);
+          (this as unknown as { attributeChangedCallback?: (n: string, o: string | null, v: string | null) => void }).attributeChangedCallback?.(
+            name,
+            oldVal,
+            null
+          );
+        }
+        getBoundingClientRect() {
+          return { left: 0, top: 0, width: 844, height: 390 };
+        }
+      }
+      (globalThis as { HTMLElement?: unknown }).HTMLElement = FakeHTMLElement;
+      (globalThis as { customElements?: unknown }).customElements = {
+        get: (tag: string) => registry.get(tag),
+        define: (tag: string, ctor: CustomElementConstructor) => registry.set(tag, ctor),
+      };
+      Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        writable: true,
+        value: { getGamepads: () => [] },
+      });
+      try {
+        defineHandheldElement('gamepadly-handheld-test');
+        const Ctor = registry.get('gamepadly-handheld-test') as unknown as {
+          new (): FakeHTMLElement & {
+            connectedCallback(): void;
+            disconnectedCallback(): void;
+            attachTarget(t: DualSenseControllerManager | null): void;
+            handheld: ReturnType<typeof mountHandheld> | null;
+          };
+          observedAttributes: string[];
+        };
+        expect(Ctor.observedAttributes).toContain('inject-gamepad-api');
+        const el = new Ctor();
+        el.setAttribute('theme', 'classic');
+        el.setAttribute('layout', 'pocket');
+        el.setAttribute('label-style', 'standard');
+        el.connectedCallback();
+        expect(el.handheld?.getTheme()).toBe('classic');
+        expect(el.handheld?.getLayout()).toBe('pocket');
+
+        el.handheld?.setActiveControls({ activeButtons: ['cross'], analogTriggers: true });
+        el.attachTarget(hid);
+        expect(
+          el.shadowRoot!.querySelector('[data-gp-control="cross"]')?.getAttribute('data-active')
+        ).toBe('true');
+        expect(
+          el.shadowRoot!.querySelector('[data-gp-control="square"]')?.getAttribute('data-active')
+        ).toBe('false');
+
+        // Toggling inject-gamepad-api remounts with W3C Gamepad shim active and keeps activeControls
+        el.setAttribute('inject-gamepad-api', '');
+        expect(navigator.getGamepads().filter(Boolean)).toHaveLength(1);
+        expect(
+          el.shadowRoot!.querySelector('[data-gp-control="square"]')?.getAttribute('data-active')
+        ).toBe('false');
+        el.removeAttribute('inject-gamepad-api');
+        expect(navigator.getGamepads().filter(Boolean)).toHaveLength(0);
+
+        // Removing theme / layout / label-style restores defaults ('graphite', 'auto', 'nintendo')
+        el.removeAttribute('theme');
+        expect(el.handheld?.getTheme()).toBe('graphite');
+        el.removeAttribute('layout');
+        expect(el.handheld?.getLayout()).toBe('switch');
+        el.removeAttribute('label-style');
+        expect(el.shadowRoot!.querySelector('[data-gp-trigger-label="r2"]')?.textContent).toBe('ZR');
+
+        el.disconnectedCallback();
+      } finally {
+        (globalThis as { customElements?: unknown }).customElements = prevCustomElements;
+        (globalThis as { HTMLElement?: unknown }).HTMLElement = prevHtmlElement;
+        Object.defineProperty(globalThis, 'navigator', {
+          configurable: true,
+          writable: true,
+          value: prevNav,
+        });
+      }
+    } finally {
+      env.restore();
     }
   });
 });

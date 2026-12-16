@@ -48,6 +48,7 @@ export const HANDHELD_STYLES = /* css */ `
   --gp-hinge-bg: linear-gradient(180deg, rgba(0, 0, 0, 0.56) 0%, rgba(255, 255, 255, 0.09) 38%, rgba(255, 255, 255, 0.03) 62%, rgba(0, 0, 0, 0.45) 100%);
   --gp-hinge-seam: rgba(0, 0, 0, 0.52);
   --gp-grip-w: clamp(168px, 20.5vw, 198px);
+  --gp-grip-w: clamp(168px, 20.5cqw, 198px);
   width: 100%;
   user-select: none;
   -webkit-user-select: none;
@@ -137,6 +138,7 @@ export const HANDHELD_STYLES = /* css */ `
   overflow: hidden;
   overscroll-behavior: contain;
   touch-action: none;
+  container-type: inline-size;
 }
 
 .gp-hh[data-enabled="true"][data-fullscreen="true"] {

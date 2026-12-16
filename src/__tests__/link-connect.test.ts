@@ -407,4 +407,41 @@ describe('@gamepadly/sdk/link connect helpers', () => {
     expect(engine.dsMode).toBe('none');
     expect(engine.dsCtx).toBeNull();
   });
+
+  it('[SDK-7D] cancels pending runThreeLayerCalibration() timers on teardownDsOutput() and dispose()', async () => {
+    vi.useFakeTimers();
+    try {
+      const engine = new ThreeLayerAudioEngine();
+      vi.spyOn(engine, 'resumeAll').mockResolvedValue(undefined);
+      const pcToneSpy = vi.spyOn(engine, 'playPcTone').mockImplementation(() => {});
+      const spkToneSpy = vi.spyOn(engine, 'playControllerSpeakerTone').mockImplementation(() => {});
+      const hapticSpy = vi.spyOn(engine, 'playHapticPulse').mockImplementation(() => {});
+      const sweepSpy = vi.spyOn(engine, 'playHapticSweep').mockImplementation(() => {});
+
+      const steps: number[] = [];
+      await engine.runThreeLayerCalibration((step) => steps.push(step));
+      expect(steps).toEqual([1]);
+      expect(pcToneSpy).toHaveBeenCalledTimes(2);
+
+      // Teardown before step 2 cancels all remaining scheduled calibration callbacks
+      await engine.teardownDsOutput();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(steps).toEqual([1]);
+      expect(spkToneSpy).not.toHaveBeenCalled();
+      expect(hapticSpy).not.toHaveBeenCalled();
+      expect(sweepSpy).not.toHaveBeenCalled();
+
+      // Re-running calibration and calling dispose() also cancels pending steps cleanly
+      steps.length = 0;
+      await engine.runThreeLayerCalibration((step) => steps.push(step));
+      expect(steps).toEqual([1]);
+      await vi.advanceTimersByTimeAsync(800);
+      expect(steps).toEqual([1, 2]);
+      await engine.dispose();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(steps).toEqual([1, 2]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

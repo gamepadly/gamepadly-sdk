@@ -66,6 +66,9 @@ describe('encodeSwitchHdRumbleSide (Switch Pro HD Rumble)', () => {
     expect([...encodeSwitchHdRumbleSide({ ...base, highFreqHz: NaN, lowFreqHz: NaN })]).toEqual([
       ...encodeSwitchHdRumbleSide({ ...base, highFreqHz: 320, lowFreqHz: 160 }),
     ]);
+    expect([...encodeSwitchHdRumbleSide({ highFreqHz: 320, highAmp: NaN, lowFreqHz: 160, lowAmp: NaN })]).toEqual(
+      NEUTRAL
+    );
   });
 });
 
@@ -1103,5 +1106,118 @@ describe('DualSenseControllerManager multi-slot & resetTriggers', () => {
     // If dual-rumble itself resolves 'not-supported', playDualRumble returns false
     playEffect.mockResolvedValueOnce('not-supported');
     expect(await mgr.playDualRumble(0.5, 0.5, 200, 'gp-1')).toBe(false);
+  });
+
+  it('[SDK-5] guards Switch Pro HD Rumble & sequences against async generation races and NaN/Infinity durations', async () => {
+    vi.useFakeTimers();
+    try {
+      const NEUTRAL_BOTH = [0x00, 0x01, 0x40, 0x40, 0x00, 0x01, 0x40, 0x40];
+      const sent: Array<{ reportId: number; data: Uint8Array }> = [];
+      let pendingSend: (() => void) | null = null;
+      let holdNextRumble = false;
+
+      const swDevice = {
+        vendorId: 0x057e,
+        productId: 0x2009,
+        productName: 'Pro Controller',
+        opened: false,
+        collections: [
+          {
+            outputReports: [
+              { reportId: 0x01, items: [{ reportSize: 8, reportCount: 48 }] },
+              { reportId: 0x10, items: [{ reportSize: 8, reportCount: 9 }] },
+            ],
+            inputReports: [{ reportId: 0x30 }, { reportId: 0x21 }],
+            featureReports: [],
+          },
+        ],
+        open: vi.fn(async () => {
+          swDevice.opened = true;
+        }),
+        close: vi.fn(async () => {
+          swDevice.opened = false;
+        }),
+        sendReport: vi.fn((reportId: number, data: BufferSource) => {
+          const view = ArrayBuffer.isView(data)
+            ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+            : new Uint8Array(data);
+          sent.push({ reportId, data: view.slice() });
+          if (reportId === 0x10 && holdNextRumble) {
+            holdNextRumble = false;
+            return new Promise<void>((resolve) => {
+              pendingSend = resolve;
+            });
+          }
+          return Promise.resolve();
+        }),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      };
+
+      vi.stubGlobal('navigator', {
+        hid: {
+          getDevices: vi.fn(async () => [swDevice]),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        },
+      });
+
+      const mgr = new DualSenseControllerManager();
+      const reconnect = mgr.reconnectAuthorized();
+      await vi.runAllTimersAsync();
+      await reconnect;
+      sent.length = 0;
+
+      // 1. In-flight playSwitchHdRumble interrupted by emergencyReset() must NOT schedule a late stop timer
+      holdNextRumble = true;
+      const stalePlay = mgr.playSwitchHdRumble({
+        left: { highFreqHz: 320, highAmp: 0.6, lowFreqHz: 160, lowAmp: 0.6 },
+        durationMs: 200,
+      });
+      await Promise.resolve();
+      mgr.emergencyReset(); // sends neutral stop immediately & increments switchRumbleSeq
+      const afterReset = sent.length;
+      pendingSend!();
+      expect(await stalePlay).toBe(false);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(sent.length).toBe(afterReset);
+
+      // 2. In-flight playSwitchHdRumbleSequence interrupted during delayMs=0 await must NOT schedule later steps
+      sent.length = 0;
+      holdNextRumble = true;
+      const staleSeq = mgr.playSwitchHdRumbleSequence([
+        { delayMs: 0, durationMs: 80, left: { highFreqHz: 320, highAmp: 0.5, lowFreqHz: 160, lowAmp: 0.5 } },
+        { delayMs: 100, durationMs: 80, right: { highFreqHz: 320, highAmp: 0.7, lowFreqHz: 160, lowAmp: 0.7 } },
+      ]);
+      await Promise.resolve();
+      mgr.stopSwitchHdRumble();
+      const afterStop = sent.length;
+      pendingSend!();
+      expect(await staleSeq).toBe(false);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(sent.length).toBe(afterStop);
+
+      // 3. NaN / Infinity durations and delays still end with the neutral mute packet [00 01 40 40]
+      sent.length = 0;
+      const okNan = await mgr.playSwitchHdRumbleSequence([
+        {
+          delayMs: Number.NaN,
+          durationMs: Number.NaN,
+          left: { highFreqHz: 320, highAmp: 0.5, lowFreqHz: 160, lowAmp: 0.5 },
+        },
+        {
+          delayMs: 120,
+          durationMs: Number.POSITIVE_INFINITY,
+          right: { highFreqHz: 320, highAmp: 1.0, lowFreqHz: 160, lowAmp: 1.0 },
+        },
+      ]);
+      expect(okNan).toBe(true);
+      await vi.advanceTimersByTimeAsync(2000);
+      const rumblePackets = sent.filter((p) => p.reportId === 0x10);
+      expect(rumblePackets.length).toBeGreaterThanOrEqual(3);
+      expect([...rumblePackets.at(-1)!.data.slice(1, 9)]).toEqual(NEUTRAL_BOTH);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

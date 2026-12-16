@@ -210,9 +210,19 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
     }
   }
 
-  // Track active continuous handles & graph lifecycle subscribers
+  // Track active continuous handles, calibration timers & graph lifecycle subscribers
   private activeContinuous = new Set<ContinuousHapticHandle>();
+  private calibrationTimers = new Set<ReturnType<typeof setTimeout>>();
+  private calibrationSeq = 0;
   private audioGraphListeners = new Set<(event: AudioGraphEvent) => void>();
+
+  private clearCalibrationTimers(): void {
+    this.calibrationSeq++;
+    for (const t of this.calibrationTimers) {
+      clearTimeout(t);
+    }
+    this.calibrationTimers.clear();
+  }
 
   public onAudioGraphChange(listener: (event: AudioGraphEvent) => void): () => void {
     this.audioGraphListeners.add(listener);
@@ -864,6 +874,7 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
 
   public async teardownDsOutput(): Promise<void> {
     this.intentionalWsClose = true;
+    this.clearCalibrationTimers();
     if (this.reconnectTimer !== null) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -1414,33 +1425,66 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
     this.playHapticPulse({ pan: 0.95, freqHz: 180, endFreqHz: 55, durationMs: 520, intensity: 0.95, delayMs: 560 });
   }
 
+  /** Tears down DualSense 4ch output, cancels any pending calibration timers, and closes PC audio. */
+  public async dispose(): Promise<void> {
+    this.clearCalibrationTimers();
+    await this.teardownDsOutput();
+    const pcToClose = this.pcCtx;
+    this.pcCtx = null;
+    this.pcMasterGain = null;
+    this.pcAnalysers = [];
+    this.pcNoiseBuffer = null;
+    this.audioGraphListeners.clear();
+    this.streamStateListeners.clear();
+    if (pcToClose) {
+      try {
+        await pcToClose.close();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
   public async runThreeLayerCalibration(onStep: (stepIndex: number) => void): Promise<void> {
+    this.clearCalibrationTimers();
+    const seq = this.calibrationSeq;
     await this.resumeAll();
+    if (this.calibrationSeq !== seq) return;
+
     onStep(1); // PC Speakers L->R
     this.playPcTone({ freqHz: 523.25, durationMs: 320, intensity: 0.5, pan: -0.9 });
     this.playPcTone({ freqHz: 659.25, durationMs: 320, intensity: 0.5, pan: 0.9, delayMs: 340 });
 
-    setTimeout(() => {
+    const schedule = (delayMs: number, fn: () => void) => {
+      const t = setTimeout(() => {
+        this.calibrationTimers.delete(t);
+        if (this.calibrationSeq !== seq) return;
+        fn();
+      }, delayMs);
+      this.calibrationTimers.add(t);
+    };
+
+    schedule(760, () => {
       onStep(2); // DualSense Ch1/Ch2 Speaker
       this.playControllerSpeakerTone({ freqHz: 880, endFreqHz: 1174.66, durationMs: 480, intensity: 0.95, wave: 'triangle' });
-    }, 760);
+    });
 
-    setTimeout(() => {
+    schedule(1350, () => {
       onStep(3); // DualSense Ch3 Left VCM
       this.playHapticPulse({ pan: -1, freqHz: 45, endFreqHz: 210, durationMs: 650, intensity: 0.95 });
-    }, 1350);
+    });
 
-    setTimeout(() => {
+    schedule(2100, () => {
       onStep(4); // DualSense Ch4 Right VCM
       this.playHapticPulse({ pan: 1, freqHz: 210, endFreqHz: 45, durationMs: 650, intensity: 0.95 });
-    }, 2100);
+    });
 
-    setTimeout(() => {
+    schedule(2850, () => {
       onStep(5); // Full 3-layer combined sweep
       this.playHapticSweep({ fromPan: -1, toPan: 1, fromHz: 110, toHz: 145, durationMs: 850, intensity: 0.95 });
       this.playPcTone({ freqHz: 392, endFreqHz: 523.25, durationMs: 820, intensity: 0.35, wave: 'triangle' });
-    }, 2850);
+    });
 
-    setTimeout(() => onStep(6), 3800);
+    schedule(3800, () => onStep(6));
   }
 }

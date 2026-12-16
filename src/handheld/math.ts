@@ -29,6 +29,10 @@ export interface HandheldController extends VirtualInputSource {
   /** Disables `active` and clears all inputs. */
   reset(): void;
   getSnapshot(): Readonly<VirtualInputSnapshot>;
+  /** Side-effect-free read that does not consume one-frame fast-tap latches. */
+  peekSnapshot(): Readonly<VirtualInputSnapshot>;
+  /** Notifies listener when `active` or `brand` changes. */
+  subscribe(listener: () => void): () => void;
 }
 
 function clampAxis(v: number): number {
@@ -73,17 +77,29 @@ export function createHandheldController(
   const physicalButtons = new Set<ButtonName>();
   const observedButtons = new Set<ButtonName>();
   const latchedButtons = new Map<ButtonName, { releasedAt: number; seenAt: number | null }>();
+  const stateListeners = new Set<() => void>();
+
+  const notifyStateChange = () => {
+    for (const fn of stateListeners) {
+      try {
+        fn();
+      } catch {
+        // isolate subscriber errors
+      }
+    }
+  };
 
   const triggerLatches: Record<
     'l2' | 'r2',
     {
       physical: number;
+      observed: boolean;
       peakUnobserved: number;
       latched: { value: number; releasedAt: number; seenAt: number | null } | null;
     }
   > = {
-    l2: { physical: 0, peakUnobserved: 0, latched: null },
-    r2: { physical: 0, peakUnobserved: 0, latched: null },
+    l2: { physical: 0, observed: false, peakUnobserved: 0, latched: null },
+    r2: { physical: 0, observed: false, peakUnobserved: 0, latched: null },
   };
 
   const applyTriggerState = (side: 'l2' | 'r2', value: number) => {
@@ -107,17 +123,21 @@ export function createHandheldController(
     physicalButtons.clear();
     observedButtons.clear();
     latchedButtons.clear();
-    triggerLatches.l2 = { physical: 0, peakUnobserved: 0, latched: null };
-    triggerLatches.r2 = { physical: 0, peakUnobserved: 0, latched: null };
+    triggerLatches.l2 = { physical: 0, observed: false, peakUnobserved: 0, latched: null };
+    triggerLatches.r2 = { physical: 0, observed: false, peakUnobserved: 0, latched: null };
   };
 
   return {
     setActive(active) {
+      const changed = state.active !== active;
       state.active = active;
       if (!active) clearInputs();
+      if (changed) notifyStateChange();
     },
     setBrand(brand) {
+      if (state.brand === brand) return;
       state.brand = brand;
+      notifyStateChange();
     },
     setStick(side, x, y) {
       const cx = clampAxis(x);
@@ -133,29 +153,40 @@ export function createHandheldController(
     setTrigger(side, value) {
       const v = clampTrigger(value);
       const tracker = triggerLatches[side];
+      const wasPressed = tracker.physical > 0.1;
       tracker.physical = v;
       if (v > 0.1) {
-        tracker.peakUnobserved = Math.max(tracker.peakUnobserved, v);
+        if (!wasPressed) {
+          tracker.observed = false;
+          tracker.peakUnobserved = v;
+        } else if (!tracker.observed) {
+          tracker.peakUnobserved = Math.max(tracker.peakUnobserved, v);
+        }
         tracker.latched = null;
         applyTriggerState(side, v);
         return;
       }
       // If a quick tap on ZL/ZR finished before any rAF frame polled `getSnapshot()`,
       // keep the peak press latched for one frame so 30fps/low-power iOS never drops it.
-      if (tracker.peakUnobserved > 0.1) {
+      // Multi-frame holds already observed by a game poll slide smoothly down to 0..10% with no spike.
+      if (!tracker.observed && tracker.peakUnobserved > 0.1) {
         const latchedVal = tracker.peakUnobserved;
         tracker.peakUnobserved = 0;
+        tracker.observed = false;
         tracker.latched = { value: latchedVal, releasedAt: readNowMs(), seenAt: null };
         applyTriggerState(side, latchedVal);
         return;
       }
+      tracker.observed = false;
+      tracker.peakUnobserved = 0;
       tracker.latched = null;
       applyTriggerState(side, v);
     },
     setButton(button, pressed) {
       if (pressed) {
+        const wasPhysical = physicalButtons.has(button);
         physicalButtons.add(button);
-        observedButtons.delete(button);
+        if (!wasPhysical) observedButtons.delete(button);
         latchedButtons.delete(button);
         state.buttons[button] = true;
         return;
@@ -177,8 +208,19 @@ export function createHandheldController(
     },
     clearInputs,
     reset() {
+      const changed = state.active !== false;
       state.active = false;
       clearInputs();
+      if (changed) notifyStateChange();
+    },
+    peekSnapshot() {
+      return state;
+    },
+    subscribe(listener) {
+      stateListeners.add(listener);
+      return () => {
+        stateListeners.delete(listener);
+      };
     },
     getSnapshot() {
       const now = readNowMs();
@@ -201,6 +243,7 @@ export function createHandheldController(
       for (const side of ['l2', 'r2'] as const) {
         const tracker = triggerLatches[side];
         if (tracker.physical > 0.1) {
+          tracker.observed = true;
           tracker.peakUnobserved = 0;
         } else if (tracker.latched) {
           if (tracker.latched.seenAt === null) {

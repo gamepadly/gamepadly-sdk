@@ -3,6 +3,7 @@ import { reconcileSeats, type SeatSlotCandidate } from './game/seats.js';
 import {
   DualSenseControllerManager,
   applyDeadzone,
+  mergeVirtualInputState,
   type CapabilityId,
   type ConnectWebHidOptions,
   type GamepadMappingRule,
@@ -202,19 +203,28 @@ const NOOP_CONTINUOUS: ContinuousHapticHandle = {
   stop() {},
 };
 
-function computeCapabilities(
+/** @internal shared by the hub and `createGameHost()`. */
+export function computeCapabilities(
   hid: DualSenseControllerManager,
   audio: HapticAudioSink | null,
   slotId: string | undefined,
   allow4ChAudio: boolean,
-  connected = true
+  connected = true,
+  includeVirtual = false
 ): PlayerCapabilities {
   const has4Ch = connected && allow4ChAudio && Boolean(audio && audio.dsMode !== 'none' && audio.dsMaxChannelCount >= 4);
   const hasSpk = connected && allow4ChAudio && Boolean(audio && audio.dsMode !== 'none');
-  const input = hid.getInputState(slotId);
+  const peekVirtual = () => {
+    const src = hid.getVirtualInputSource();
+    if (!src) return null;
+    return typeof src.peekSnapshot === 'function' ? src.peekSnapshot() : src.getSnapshot();
+  };
+  const baseInput = typeof hid.peekInputState === 'function' ? hid.peekInputState(slotId) : hid.getInputState(slotId);
+  const input = slotId !== undefined && includeVirtual ? mergeVirtualInputState(baseInput, peekVirtual()) : baseInput;
   const matrix = hid.getCapabilityMatrixForSlot(slotId, {
     has4ChAudio: has4Ch,
     hasControllerSpeaker: hasSpk,
+    includeVirtual,
   });
   const has = (cap: CapabilityId) => matrix[cap]?.availability === 'ready';
 
@@ -347,6 +357,7 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
   });
 
   const createPlayerHandle = (target: number | string | 'active'): PlayerHandle => {
+    const isPrimarySeat = target === 0;
     let lastLightbarColor: [number, number, number] = [23, 23, 23];
     let lastLightbarSentAt = 0;
     let activeFlashTimer: ReturnType<typeof setTimeout> | null = null;
@@ -387,13 +398,17 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
 
       getCapabilities() {
         const r = resolveTarget();
-        return computeCapabilities(hid, audio, r.slotId, canTargetDualSenseAudio(r), r.connected);
+        return computeCapabilities(hid, audio, r.slotId, canTargetDualSenseAudio(r), r.connected, isPrimarySeat);
       },
 
       input: {
         getState: () => {
           const r = resolveTarget();
-          return hid.getInputState(r.slotId);
+          const state = hid.getInputState(r.slotId);
+          if (isPrimarySeat) {
+            return mergeVirtualInputState(state, hid.getVirtualInputSource()?.getSnapshot());
+          }
+          return state;
         },
         applyDeadzone,
       },

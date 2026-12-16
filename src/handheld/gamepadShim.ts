@@ -80,10 +80,42 @@ function dispatchGamepadEvent(type: 'gamepadconnected' | 'gamepaddisconnected', 
   }
 }
 
+/** Internal symbol matching `@gamepadly/sdk` core HID so physical polling reads base gamepads without consuming virtual latches. */
+const BASE_GAMEPADS_SYMBOL = Symbol.for('gamepadly.getBaseGamepads');
+
+interface NavigatorShimEntry {
+  source: VirtualInputSource;
+  announcedConnected: boolean;
+  lastIndex: number | null;
+}
+
+interface NavigatorShimState {
+  hadOwn: boolean;
+  prevDescriptor: PropertyDescriptor | undefined;
+  readBasePads: () => (Gamepad | null)[];
+  entries: Set<NavigatorShimEntry>;
+  shimmedFn: (() => (Gamepad | null)[]) & { [BASE_GAMEPADS_SYMBOL]?: () => (Gamepad | null)[] };
+}
+
+const navShimRegistry = new WeakMap<object, NavigatorShimState>();
+
+function findSlotIndex(base: (Gamepad | null)[], reserved?: ReadonlySet<number>): number {
+  const limit = Math.max(4, base.length);
+  for (let i = 0; i < limit; i++) {
+    if (reserved?.has(i)) continue;
+    if (!base[i] || !base[i]!.connected) return i;
+  }
+  let idx = limit;
+  while (reserved?.has(idx)) idx++;
+  return idx;
+}
+
 /**
  * Installs a reversible `navigator.getGamepads()` shim backed by `source`.
  * Physical gamepads keep their original slots; the virtual handheld fills the first free slot
  * (`0..3`) whenever `source.getSnapshot().active` is `true`.
+ *
+ * Multiple shims may be installed and uninstalled in any order on the same `navigator`.
  */
 export function installVirtualGamepadShim(source: VirtualInputSource): VirtualGamepadShimHandle {
   if (typeof navigator === 'undefined') {
@@ -91,62 +123,94 @@ export function installVirtualGamepadShim(source: VirtualInputSource): VirtualGa
   }
 
   const nav = navigator as Navigator & { getGamepads?: () => (Gamepad | null)[] };
-  const hadOwn = Object.prototype.hasOwnProperty.call(nav, 'getGamepads');
-  const prevDescriptor = hadOwn ? Object.getOwnPropertyDescriptor(nav, 'getGamepads') : undefined;
-  const origGetGamepads = typeof nav.getGamepads === 'function' ? nav.getGamepads.bind(nav) : () => [];
+  let state = navShimRegistry.get(nav);
 
-  let installed = true;
-  let announcedConnected = false;
-  let lastIndex = 0;
+  if (!state) {
+    const hadOwn = Object.prototype.hasOwnProperty.call(nav, 'getGamepads');
+    const prevDescriptor = hadOwn ? Object.getOwnPropertyDescriptor(nav, 'getGamepads') : undefined;
+    const origGetGamepads = typeof nav.getGamepads === 'function' ? nav.getGamepads.bind(nav) : () => [];
 
-  const readBasePads = (): (Gamepad | null)[] => {
-    try {
-      const raw = origGetGamepads();
-      return raw ? Array.from(raw) : [];
-    } catch {
-      return [];
-    }
-  };
+    const readBasePads = (): (Gamepad | null)[] => {
+      try {
+        const raw = origGetGamepads();
+        return raw ? Array.from(raw) : [];
+      } catch {
+        return [];
+      }
+    };
 
-  const findSlotIndex = (base: (Gamepad | null)[]): number => {
-    for (let i = 0; i < Math.max(4, base.length); i++) {
-      if (!base[i] || !base[i]!.connected) return i;
-    }
-    return base.length;
-  };
+    const entries = new Set<NavigatorShimEntry>();
+    const shimmedFn = (() => {
+      const base = readBasePads();
+      for (const entry of entries) {
+        const snap = entry.source.getSnapshot();
+        if (!snap.active) continue;
+        const idx = findSlotIndex(base);
+        entry.lastIndex = idx;
+        while (base.length <= idx) base.push(null);
+        base[idx] = buildStandardGamepad(snap, idx);
+      }
+      return base;
+    }) as (() => (Gamepad | null)[]) & { [BASE_GAMEPADS_SYMBOL]?: () => (Gamepad | null)[] };
 
-  const shimmedGetGamepads = (): (Gamepad | null)[] => {
-    const base = readBasePads();
-    const snap = source.getSnapshot();
-    if (!snap.active) return base;
-    const idx = findSlotIndex(base);
-    lastIndex = idx;
-    while (base.length <= idx) base.push(null);
-    base[idx] = buildStandardGamepad(snap, idx);
-    return base;
-  };
-
-  try {
-    Object.defineProperty(nav, 'getGamepads', {
+    Object.defineProperty(shimmedFn, BASE_GAMEPADS_SYMBOL, {
+      value: readBasePads,
       configurable: true,
-      writable: true,
-      value: shimmedGetGamepads,
     });
-  } catch {
-    return { syncConnection() {}, uninstall() {} };
+
+    try {
+      Object.defineProperty(nav, 'getGamepads', {
+        configurable: true,
+        writable: true,
+        value: shimmedFn,
+      });
+    } catch {
+      return { syncConnection() {}, uninstall() {} };
+    }
+
+    state = {
+      hadOwn,
+      prevDescriptor,
+      readBasePads,
+      entries,
+      shimmedFn,
+    };
+    navShimRegistry.set(nav, state);
   }
 
+  const entry: NavigatorShimEntry = {
+    source,
+    announcedConnected: false,
+    lastIndex: null,
+  };
+  state.entries.add(entry);
+  let installed = true;
+
+  const peekSnap = () => (typeof source.peekSnapshot === 'function' ? source.peekSnapshot() : source.getSnapshot());
+
   const syncConnection = (active: boolean) => {
-    if (!installed || active === announcedConnected) return;
-    announcedConnected = active;
-    const snap = source.getSnapshot();
+    if (!installed || active === entry.announcedConnected) return;
+    entry.announcedConnected = active;
+    const snap = peekSnap();
     if (active) {
-      const idx = findSlotIndex(readBasePads());
-      lastIndex = idx;
+      const reserved = new Set<number>();
+      for (const other of state!.entries) {
+        if (other !== entry && other.announcedConnected && other.lastIndex !== null) {
+          reserved.add(other.lastIndex);
+        }
+      }
+      const idx = findSlotIndex(state!.readBasePads(), reserved);
+      entry.lastIndex = idx;
       dispatchGamepadEvent('gamepadconnected', buildStandardGamepad(snap, idx));
     } else {
+      const prevIdx = entry.lastIndex;
+      entry.lastIndex = null;
+      if (prevIdx === null) return;
+      const base = state!.readBasePads();
+      // Never emit a colliding disconnect for a slot currently owned by a live physical controller.
+      if (base[prevIdx] && base[prevIdx]!.connected) return;
       const disconnected = {
-        ...buildStandardGamepad(snap, lastIndex),
+        ...buildStandardGamepad(snap, prevIdx),
         connected: false,
       } as unknown as Gamepad;
       dispatchGamepadEvent('gamepaddisconnected', disconnected);
@@ -157,18 +221,24 @@ export function installVirtualGamepadShim(source: VirtualInputSource): VirtualGa
     syncConnection,
     uninstall() {
       if (!installed) return;
-      if (announcedConnected) {
+      if (entry.announcedConnected) {
         syncConnection(false);
       }
       installed = false;
-      try {
-        if (hadOwn && prevDescriptor) {
-          Object.defineProperty(nav, 'getGamepads', prevDescriptor);
-        } else {
-          delete (nav as { getGamepads?: unknown }).getGamepads;
+      state!.entries.delete(entry);
+      if (state!.entries.size === 0) {
+        navShimRegistry.delete(nav);
+        try {
+          if (nav.getGamepads === state!.shimmedFn) {
+            if (state!.hadOwn && state!.prevDescriptor) {
+              Object.defineProperty(nav, 'getGamepads', state!.prevDescriptor);
+            } else {
+              delete (nav as { getGamepads?: unknown }).getGamepads;
+            }
+          }
+        } catch {
+          // Ignore non-configurable environments
         }
-      } catch {
-        // Ignore non-configurable environments
       }
     },
   };

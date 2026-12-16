@@ -296,4 +296,177 @@ describe('ActionTracker ignoreHeldOnStart and helpers', () => {
       (globalThis as { window?: unknown }).window = prevWindow;
     }
   });
+
+  it('[SDK-6] handles pointercancel/contextmenu/visibilitychange, preserves interactive button/summary Space/Enter, scopes clearHeld() to active controller actions, and resets state on dispose()', () => {
+    const winListeners = new Map<string, Set<EventListener>>();
+    const docListeners = new Map<string, Set<EventListener>>();
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    const prevDocument = (globalThis as { document?: unknown }).document;
+    const fakeDoc = {
+      hidden: false,
+      addEventListener(type: string, fn: EventListener) {
+        if (!docListeners.has(type)) docListeners.set(type, new Set());
+        docListeners.get(type)!.add(fn);
+      },
+      removeEventListener(type: string, fn: EventListener) {
+        docListeners.get(type)?.delete(fn);
+      },
+    };
+    const fakeWindow = {
+      addEventListener(type: string, fn: EventListener) {
+        if (!winListeners.has(type)) winListeners.set(type, new Set());
+        winListeners.get(type)!.add(fn);
+      },
+      removeEventListener(type: string, fn: EventListener) {
+        winListeners.get(type)?.delete(fn);
+      },
+    };
+    (globalThis as { window?: unknown }).window = fakeWindow;
+    (globalThis as { document?: unknown }).document = fakeDoc;
+
+    try {
+      const actions = createActionTracker({
+        actions: {
+          jump: ['south', 'Space', 'Enter'],
+          pause: ['start', 'Escape'],
+          boost: ['r1'],
+          aim: ['MouseRight'],
+          fire: ['MouseLeft'],
+        },
+        axes: { moveX: { positiveKeys: ['KeyD'], negativeKeys: ['KeyA'] } },
+      });
+      const emitWin = (type: string, ev: Record<string, unknown>) => {
+        for (const fn of winListeners.get(type) ?? []) fn(ev as unknown as Event);
+      };
+      const emitDoc = (type: string, ev: Record<string, unknown>) => {
+        for (const fn of docListeners.get(type) ?? []) fn(ev as unknown as Event);
+      };
+      const empty = createEmptyInput();
+
+      // 1. pointercancel clears mouseDown (even with button: -1), contextmenu clears MouseRight,
+      //    and canvas pointerdown with defaultPrevented: true is still tracked.
+      emitWin('pointerdown', { button: 0, defaultPrevented: true, target: { tagName: 'CANVAS' } });
+      emitWin('pointerdown', { button: 2, target: { tagName: 'CANVAS' } });
+      actions.update(empty, 16);
+      expect(actions.isPressed('fire')).toBe(true);
+      expect(actions.isPressed('aim')).toBe(true);
+
+      emitWin('contextmenu', {});
+      actions.update(empty, 32);
+      expect(actions.isPressed('aim')).toBe(false);
+      expect(actions.isPressed('fire')).toBe(true);
+
+      emitWin('pointercancel', { button: -1 });
+      actions.update(empty, 48);
+      expect(actions.isPressed('fire')).toBe(false);
+
+      // 2. document visibilitychange (hidden: true) clears held keyboard/mouse inputs
+      emitWin('keydown', { code: 'KeyD', target: { tagName: 'CANVAS' }, preventDefault: () => {} });
+      actions.update(empty, 64);
+      expect(actions.axis('moveX')).toBe(1);
+      fakeDoc.hidden = true;
+      emitDoc('visibilitychange', {});
+      expect(actions.axis('moveX')).toBe(0);
+      actions.update(empty, 80);
+      expect(actions.axis('moveX')).toBe(0);
+      fakeDoc.hidden = false;
+
+      // 3. Game/document-level preventDefault() on Escape MUST still be tracked by ActionTracker
+      emitWin('keydown', {
+        code: 'Escape',
+        defaultPrevented: true,
+        target: { tagName: 'BODY' },
+        preventDefault: () => {},
+      });
+      actions.update(empty, 88);
+      expect(actions.justPressed('pause')).toBe(true);
+      emitWin('keyup', { code: 'Escape' });
+      actions.update(empty, 92);
+      expect(actions.isPressed('pause')).toBe(false);
+
+      // 4. Interactive UI controls pass through Space/Enter/Tab, and menu/tab/expanded controls pass through Escape/Arrow/Home/End
+      let prevented = false;
+      const mkRole = (role: string, expanded = false) => ({
+        tagName: 'DIV',
+        getAttribute: (n: string) => (n === 'role' ? role : n === 'aria-expanded' && expanded ? 'true' : null),
+      });
+      for (const target of [
+        { tagName: 'BUTTON' },
+        { tagName: 'SUMMARY' },
+        { tagName: 'A' },
+        mkRole('button'),
+        mkRole('menuitem'),
+        mkRole('menuitemradio'),
+        mkRole('menuitemcheckbox'),
+        mkRole('tab'),
+        mkRole('option'),
+        mkRole('listbox'),
+      ]) {
+        emitWin('keydown', {
+          code: 'Space',
+          target,
+          preventDefault: () => {
+            prevented = true;
+          },
+        });
+        emitWin('keydown', {
+          code: 'Enter',
+          target,
+          preventDefault: () => {
+            prevented = true;
+          },
+        });
+      }
+      // Escape on an expanded button trigger or inside menu/tab/listbox is ignored so UI dropdowns close cleanly
+      for (const target of [
+        { tagName: 'BUTTON', getAttribute: (n: string) => (n === 'aria-expanded' ? 'true' : null) },
+        mkRole('menuitem'),
+        mkRole('tab'),
+        mkRole('listbox'),
+      ]) {
+        emitWin('keydown', {
+          code: 'Escape',
+          target,
+          preventDefault: () => {
+            prevented = true;
+          },
+        });
+      }
+      actions.update(empty, 96);
+      expect(prevented).toBe(false);
+      expect(actions.isPressed('jump')).toBe(false);
+      expect(actions.isPressed('pause')).toBe(false);
+
+      // 4. clearHeld() suppresses ONLY actions whose own controller binding was held, not unrelated keyboard-held actions
+      const s = pad();
+      s.buttons.r1 = true; // boost is held on controller; jump is held ONLY via Space on keyboard
+      emitWin('keydown', { code: 'Space', target: { tagName: 'CANVAS' }, preventDefault: () => {} });
+      actions.update(s, 112);
+      expect(actions.isPressed('boost')).toBe(true);
+      expect(actions.isPressed('jump')).toBe(true);
+
+      actions.clearHeld();
+      // On resume, r1 is still held (boost stays suppressed), while fresh Space or south fires jump immediately!
+      s.buttons.cross = true;
+      actions.update(s, 128);
+      expect(actions.isPressed('boost')).toBe(false);
+      expect(actions.justPressed('jump')).toBe(true);
+
+      // 5. dispose() resets states & axisValues and removes all window/document listeners
+      emitWin('keydown', { code: 'KeyD', target: { tagName: 'CANVAS' }, preventDefault: () => {} });
+      actions.update(s, 144);
+      expect(actions.isPressed('jump')).toBe(true);
+      expect(actions.axis('moveX')).toBe(1);
+
+      actions.dispose();
+      expect(actions.isPressed('jump')).toBe(false);
+      expect(actions.action('jump').value).toBe(0);
+      expect(actions.axis('moveX')).toBe(0);
+      for (const set of winListeners.values()) expect(set.size).toBe(0);
+      for (const set of docListeners.values()) expect(set.size).toBe(0);
+    } finally {
+      (globalThis as { window?: unknown }).window = prevWindow;
+      (globalThis as { document?: unknown }).document = prevDocument;
+    }
+  });
 });

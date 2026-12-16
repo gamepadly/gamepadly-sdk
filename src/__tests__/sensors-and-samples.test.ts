@@ -64,6 +64,11 @@ function createMockAudioContext(sampleRate = 48000) {
       createdSplitters.push(node);
       return node;
     }),
+    createChannelMerger: vi.fn((channels = 2) => ({
+      channels,
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+    })),
     createBuffer: vi.fn((numberOfChannels: number, length: number, sr: number) => {
       const data = Array.from({ length: numberOfChannels }, () => new Float32Array(length));
       return {
@@ -532,13 +537,69 @@ describe('decoupled audio routing & per-player sample isolation', () => {
 
     const quad = bank.playSample('ice', { route: 'quad', gain: 1 });
     expect(quad.active).toBe(true);
-    expect(pcMock.createdSplitters).toHaveLength(0);
+    // 4-channel quad sample falling back to PC must split and route ONLY speaker ch0/ch1 (never ch2/ch3 VCM)
+    expect(pcMock.createdSplitters).toHaveLength(1);
+    expect(pcMock.createdSplitters[0].channels).toBe(4);
+    const pcSplitterOutputs = (pcMock.createdSplitters[0].connect.mock.calls as Array<[unknown, number]>).map(
+      ([, out]) => out
+    );
+    expect(pcSplitterOutputs).toEqual([0, 1]);
     expect(pcMock.ctx.createStereoPanner).toHaveBeenCalled();
 
     bank.dispose();
     expect(quad.active).toBe(false);
     routing.dispose();
     expect(routing.getAudioRouting().pcCtx).toBeNull();
+  });
+
+  it('[SDK-7A] isolates 4-channel sample speaker (ch0/ch1) and VCM (ch2/ch3) channels across pc, speaker, and vcm routes', async () => {
+    const pcMock = createMockAudioContext(48000);
+    const dsMock = createMockAudioContext(48000);
+    const engine = new ThreeLayerAudioEngine();
+    engine.pcCtx = pcMock.ctx as unknown as AudioContext;
+    (engine as unknown as { pcMasterGain: unknown }).pcMasterGain = pcMock.ctx.createGain();
+    engine.dsCtx = dsMock.ctx as unknown as AudioContext;
+    engine.dsMode = 'companion';
+    engine.dsMaxChannelCount = 4;
+    const dsGains = [0, 1, 2, 3].map(() => dsMock.ctx.createGain());
+    (engine as unknown as { dsChGains: unknown[] }).dsChGains = dsGains;
+
+    const bank = createSampleBank(engine);
+    await bank.loadSample('quad_fx', createTactileBuffer('footstep_metal'));
+
+    // 1. 'pc' route splits 4ch and forwards ONLY ch0 & ch1 (never ch2/ch3 VCM)
+    const hPc = bank.playSample('quad_fx', { route: 'pc' });
+    expect(hPc.active).toBe(true);
+    expect(pcMock.createdSplitters).toHaveLength(1);
+    expect(
+      (pcMock.createdSplitters[0].connect.mock.calls as Array<[unknown, number]>).map(([, out]) => out)
+    ).toEqual([0, 1]);
+
+    // 2. 'speaker' route splits 4ch and feeds ONLY ch0/ch1 mono-safe equally to dsChGains[0] & [1]
+    const hSpk = bank.playSample('quad_fx', { route: 'speaker' });
+    expect(hSpk.active).toBe(true);
+    expect(dsMock.createdSplitters).toHaveLength(1);
+    const spkCalls = dsMock.createdSplitters[0].connect.mock.calls as Array<
+      [{ connect: ReturnType<typeof vi.fn>; gain: { value: number } }, number]
+    >;
+    expect(spkCalls.map(([, out]) => out)).toEqual([0, 1]);
+    expect(spkCalls[0][0]).toBe(spkCalls[1][0]);
+    expect(spkCalls[0][0].gain.value).toBe(0.5);
+    expect(spkCalls[0][0].connect).toHaveBeenCalledWith(dsGains[0]);
+    expect(spkCalls[0][0].connect).toHaveBeenCalledWith(dsGains[1]);
+
+    // 3. 'vcm' route splits 4ch and forwards ONLY ch2 & ch3 to dsChGains[2] & [3]
+    const hVcm = bank.playSample('quad_fx', { route: 'vcm', pan: 0 });
+    expect(hVcm.active).toBe(true);
+    expect(dsMock.createdSplitters).toHaveLength(2);
+    const vcmCalls = dsMock.createdSplitters[1].connect.mock.calls as Array<
+      [{ connect: ReturnType<typeof vi.fn>; gain: { value: number } }, number]
+    >;
+    expect(vcmCalls.map(([, out]) => out)).toEqual([2, 3]);
+    expect(vcmCalls[0][0].connect).toHaveBeenCalledWith(dsGains[2]);
+    expect(vcmCalls[1][0].connect).toHaveBeenCalledWith(dsGains[3]);
+
+    bank.dispose();
   });
 
   it('never routes a non-primary player\'s controller samples into the primary DualSense', async () => {

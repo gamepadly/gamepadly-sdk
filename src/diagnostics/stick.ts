@@ -272,6 +272,7 @@ export class StickDriftTracker {
   }
 
   private updateAxis(state: StickRestState, x: number, y: number, now: number): void {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(now)) return;
     const mag = Math.hypot(x, y);
     if (mag >= this.restMaxMag) {
       if (!state.returningFromActive) {
@@ -359,6 +360,7 @@ export class StickDriftTracker {
   }
 
   public update(lx: number, ly: number, rx: number, ry: number, now: number): void {
+    if (!Number.isFinite(now)) return;
     this.updateAxis(this.left, lx, ly, now);
     this.updateAxis(this.right, rx, ry, now);
   }
@@ -427,6 +429,7 @@ export class ButtonBounceTracker {
     now: number,
     ignoredButtons?: ReadonlySet<ButtonName>
   ): void {
+    if (!Number.isFinite(now)) return;
     for (const [key, pressed] of Object.entries(buttons) as Array<[ButtonName, boolean]>) {
       if (ignoredButtons?.has(key)) {
         this.counts.delete(key);

@@ -300,24 +300,71 @@ export function createSampleBank(provider: AudioRoutingProvider): SampleBank {
         pcPanner = ctx.createStereoPanner();
         pcPanner.pan.value = initPan;
         src.connect(masterGain);
-        masterGain.connect(pcPanner);
+        if (buffer.numberOfChannels >= 4) {
+          // Isolate speaker channels (ch0/ch1) so ch2/ch3 VCM waveforms never downmix into audible speakers.
+          const splitter = ctx.createChannelSplitter(4);
+          masterGain.connect(splitter);
+          if (typeof ctx.createChannelMerger === 'function') {
+            const merger = ctx.createChannelMerger(2);
+            splitter.connect(merger, 0, 0);
+            splitter.connect(merger, 1, 1);
+            merger.connect(pcPanner);
+            cleanupNodes.push(splitter, merger);
+          } else {
+            const spkMono = ctx.createGain();
+            spkMono.gain.value = 0.5;
+            splitter.connect(spkMono, 0);
+            splitter.connect(spkMono, 1);
+            spkMono.connect(pcPanner);
+            cleanupNodes.push(splitter, spkMono);
+          }
+        } else {
+          masterGain.connect(pcPanner);
+        }
         pcPanner.connect(snap.pcMasterGain!);
         cleanupNodes.push(pcPanner);
       } else if (effectiveRoute === 'speaker') {
         src.connect(masterGain);
-        masterGain.connect(snap.dsChGains[0]);
-        masterGain.connect(snap.dsChGains[1]);
+        if (buffer.numberOfChannels >= 4) {
+          // DualSense speaker is mono (Ch0+Ch1 equal): downmix only speaker pair ch0/ch1, never ch2/ch3 VCM.
+          const splitter = ctx.createChannelSplitter(4);
+          const spkMono = ctx.createGain();
+          spkMono.gain.value = 0.5;
+          masterGain.connect(splitter);
+          splitter.connect(spkMono, 0);
+          splitter.connect(spkMono, 1);
+          spkMono.connect(snap.dsChGains[0]);
+          spkMono.connect(snap.dsChGains[1]);
+          cleanupNodes.push(splitter, spkMono);
+        } else {
+          masterGain.connect(snap.dsChGains[0]);
+          masterGain.connect(snap.dsChGains[1]);
+        }
       } else if (effectiveRoute === 'vcm') {
         vcmGainL = ctx.createGain();
         vcmGainR = ctx.createGain();
-        vcmGainL.gain.value = Math.cos(((initPan + 1) * Math.PI) / 4);
-        vcmGainR.gain.value = Math.sin(((initPan + 1) * Math.PI) / 4);
-        src.connect(masterGain);
-        masterGain.connect(vcmGainL);
-        masterGain.connect(vcmGainR);
-        vcmGainL.connect(snap.dsChGains[2]);
-        vcmGainR.connect(snap.dsChGains[3]);
-        cleanupNodes.push(vcmGainL, vcmGainR);
+        if (buffer.numberOfChannels >= 4) {
+          // Route only ch2/ch3 VCM channels to the left/right voice coils, never ch0/ch1 speaker audio.
+          const splitter = ctx.createChannelSplitter(4);
+          vcmGainL.gain.value = Math.cos(((initPan + 1) * Math.PI) / 4) * Math.SQRT2;
+          vcmGainR.gain.value = Math.sin(((initPan + 1) * Math.PI) / 4) * Math.SQRT2;
+          src.connect(masterGain);
+          masterGain.connect(splitter);
+          splitter.connect(vcmGainL, 2);
+          splitter.connect(vcmGainR, 3);
+          vcmGainL.connect(snap.dsChGains[2]);
+          vcmGainR.connect(snap.dsChGains[3]);
+          cleanupNodes.push(splitter, vcmGainL, vcmGainR);
+        } else {
+          vcmGainL.gain.value = Math.cos(((initPan + 1) * Math.PI) / 4);
+          vcmGainR.gain.value = Math.sin(((initPan + 1) * Math.PI) / 4);
+          src.connect(masterGain);
+          masterGain.connect(vcmGainL);
+          masterGain.connect(vcmGainR);
+          vcmGainL.connect(snap.dsChGains[2]);
+          vcmGainR.connect(snap.dsChGains[3]);
+          cleanupNodes.push(vcmGainL, vcmGainR);
+        }
       } else {
         if (buffer.numberOfChannels >= 4) {
           const splitter = ctx.createChannelSplitter(4);
@@ -394,7 +441,10 @@ export function createSampleBank(provider: AudioRoutingProvider): SampleBank {
               pcPanner.pan.setTargetAtTime(p, now, 0.02);
             }
             if (vcmGainL && vcmGainR) {
-              const mult = effectiveRoute === 'quad' && buffer.numberOfChannels >= 4 ? Math.SQRT2 : 1;
+              const mult =
+                (effectiveRoute === 'quad' || effectiveRoute === 'vcm') && buffer.numberOfChannels >= 4
+                  ? Math.SQRT2
+                  : 1;
               vcmGainL.gain.setTargetAtTime(Math.cos(((p + 1) * Math.PI) / 4) * mult, now, 0.02);
               vcmGainR.gain.setTargetAtTime(Math.sin(((p + 1) * Math.PI) / 4) * mult, now, 0.02);
             }

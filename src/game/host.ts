@@ -13,6 +13,7 @@ import {
 import type { ContinuousHapticHandle } from '../haptics/router.js';
 import { NOOP_SAMPLE_HANDLE, type SamplePlaybackHandle } from '../haptics/samples.js';
 import {
+  computeCapabilities,
   createGamepadly,
   toPcBusSampleOptions,
   type CapabilitiesChangeEvent,
@@ -341,6 +342,13 @@ export function createGameHost<TLocale extends string = string>(
     return h;
   };
 
+  const readVirtualSnapshot = (consumeLatch: boolean) => {
+    const src = hub.hid.getVirtualInputSource();
+    if (!src) return null;
+    if (!consumeLatch && typeof src.peekSnapshot === 'function') return src.peekSnapshot();
+    return src.getSnapshot();
+  };
+
   const unassignedHandle = hub.player('__unassigned_seat__');
   const createDynamicSeatHandle = (seatIndex: number): PlayerHandle => {
     const resolveHandle = (): PlayerHandle | null => {
@@ -355,6 +363,9 @@ export function createGameHost<TLocale extends string = string>(
       getCapabilities: () => {
         const h = resolveHandle();
         if (h) return h.getCapabilities();
+        if (seatIndex === 0) {
+          return computeCapabilities(hub.hid, null, '__unassigned_seat__', false, false, true);
+        }
         return { ...unassignedHandle.getCapabilities(), slotId: null };
       },
       input: {
@@ -362,13 +373,15 @@ export function createGameHost<TLocale extends string = string>(
           const h = resolveHandle();
           if (h) {
             const st = h.input.getState();
-            if (seatIndex === 0 && foreground) {
-              return mergeVirtualInputState(st, hub.hid.getVirtualInputSource()?.getSnapshot());
+            if (seatIndex === 0) {
+              const merged = mergeVirtualInputState(st, readVirtualSnapshot(foreground));
+              return foreground ? merged : neutralizeInput(merged);
             }
             return st;
           }
-          if (seatIndex === 0 && foreground) {
-            return mergeVirtualInputState(idleDisconnectedState, hub.hid.getVirtualInputSource()?.getSnapshot());
+          if (seatIndex === 0) {
+            const merged = mergeVirtualInputState(idleDisconnectedState, readVirtualSnapshot(foreground));
+            return foreground ? merged : neutralizeInput(merged);
           }
           return idleDisconnectedState;
         },
@@ -489,20 +502,7 @@ export function createGameHost<TLocale extends string = string>(
         if (typeof indexOrSlotId === 'string') {
           return getCachedSlotHandle(indexOrSlotId);
         }
-        const wrapped = wrapPlayerHandle(hub.player(indexOrSlotId));
-        if (indexOrSlotId !== 0) return wrapped;
-        return {
-          ...wrapped,
-          input: {
-            getState: () => {
-              const st = wrapped.input.getState();
-              return foreground
-                ? mergeVirtualInputState(st, hub.hid.getVirtualInputSource()?.getSnapshot())
-                : st;
-            },
-            applyDeadzone: wrapped.input.applyDeadzone,
-          },
-        };
+        return wrapPlayerHandle(hub.player(indexOrSlotId));
       },
     },
 
