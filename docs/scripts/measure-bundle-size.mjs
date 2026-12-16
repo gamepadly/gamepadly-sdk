@@ -18,6 +18,7 @@ const cases = {
   bridge: `import { createGamepadly } from '${src('index.ts')}'; import { createKeyMouseBridge } from '${src('bridge/index.ts')}'; console.log(createGamepadly, createKeyMouseBridge);`,
   game: `import { createMockGameSDK } from '${src('game/index.ts')}'; console.log(createMockGameSDK);`,
   loop: `import { createGameLoop } from '${src('loop/index.ts')}'; console.log(createGameLoop);`,
+  handheld: `import { mountHandheld } from '${src('handheld/index.ts')}'; console.log(mountHandheld);`,
   audio: `import { createSampleBank } from '${src('audio/index.ts')}'; console.log(createSampleBank);`,
   mic: `import { createMicBlowSensor } from '${src('mic/index.ts')}'; console.log(createMicBlowSensor);`,
   diagnostics: `import { createControllerTelemetry } from '${src('diagnostics/index.ts')}'; console.log(createControllerTelemetry);`,

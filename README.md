@@ -156,6 +156,7 @@ Each subpath is tree-shakeable ([measured bundle sizes](https://gamepadly.com/sd
 | `@gamepadly/sdk/bridge` | Drive existing keyboard & mouse games with a controller |
 | `@gamepadly/sdk/game` | Mock controllers for tests, portable game contract & reference host |
 | `@gamepadly/sdk/loop` | Fixed-step game loop, DPR-aware canvas stage & disposables |
+| `@gamepadly/sdk/handheld` | Zero-dependency Shadow DOM Switch / Pocket virtual handheld shell & `<gamepadly-handheld>` |
 | `@gamepadly/sdk/diagnostics` | 0% deadzone circularity, stick drift & button bounce analysis |
 | `@gamepadly/sdk/audio` / `/mic` | Sample routing on `AudioContext` & microphone blow/level sensing |
 | `@gamepadly/sdk/link` | Optional Windows USB DualSense 4-channel voice-coil & speaker bridge |

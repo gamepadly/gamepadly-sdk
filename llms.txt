@@ -42,6 +42,7 @@ Subpath imports (bundlers only include what you import):
 | `@gamepadly/sdk/bridge` | `createKeyMouseBridge()` and built-in profiles |
 | `@gamepadly/sdk/game` | `createMockPlayerHandle()`, `createMockGameSDK()`, `defineGame()`, `createGameHost()` |
 | `@gamepadly/sdk/loop` | `createGameLoop()`, `createCanvasStage()`, `createDisposables()` |
+| `@gamepadly/sdk/handheld` | `mountHandheld()`, `defineHandheldElement()`, `createHandheldController()`, `installVirtualGamepadShim()` |
 | `@gamepadly/sdk/diagnostics` | Controller tester core: stick circularity, drift, button bounce |
 | `@gamepadly/sdk/audio`, `/mic`, `/link` | Samples, microphone blow detection, optional DualSense 4-channel audio |
 | `@gamepadly/sdk/browser` | Everything above in one ESM file for CDN use |

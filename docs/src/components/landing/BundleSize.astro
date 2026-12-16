@@ -3,7 +3,7 @@
 import sizes from '../../data/bundle-size.json';
 
 interface Props {
-  entry: 'core' | 'bridge' | 'game' | 'loop' | 'audio' | 'mic' | 'diagnostics' | 'link' | 'browser';
+  entry: 'core' | 'bridge' | 'game' | 'loop' | 'handheld' | 'audio' | 'mic' | 'diagnostics' | 'link' | 'browser';
   kind?: 'gzipKB' | 'minKB';
 }
 const { entry, kind = 'gzipKB' } = Astro.props;
