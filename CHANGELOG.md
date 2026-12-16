@@ -6,6 +6,16 @@ and tooling changes are not listed.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). While the SDK is at `0.x`, a minor
 version (`0.x.0`) can change behavior, always with migration notes here; a patch version (`0.x.y`) only fixes bugs.
 
+## [0.15.0] - 2026-12-17
+
+### Added
+- Added Android mobile browser `navigator.vibrate()` fallback (`'mobile_vibrate'` tier in `HapticRouteTier` and optional `allowMobileVibrate` on `HapticRouteContext`) across `routeHapticPulse()`, `routeHapticSweep()`, `routeTactilePreset()`, `GamepadlyHub` (`rumble`, `playComboPreset`, `playSample` VCM/Quad fallback, `player(0)`), and `createGameHost()` dynamic seat 0 when playing on touch viewports with no physical controller attached (throttled with strong-impact preemption, `navigator.userActivation.hasBeenActive` gating, `NaN`/0ms guards, and automatic `navigator.vibrate(0)` stop on `haptics.stop()`, blur, and `dispose()`).
+- Added synchronous `ThreeLayerAudioEngine.unlockPcOutputSync()` in `@gamepadly/sdk/link` for unlocking Web Audio inside iOS Safari / Chrome iOS user-gesture stacks without crossing an `await` microtask, including `navigator.audioSession.type` (`'playback'` / `'ambient'`) synchronization, 1-sample WebKit priming, same-tick resume deduplication, and `'interrupted'` / `'closed'` AudioContext recovery.
+
+### Fixed
+- Fixed `ThreeLayerAudioEngine.initPcOutput()` to construct the PC master bus (`pcMasterGain`) and emit `'pc_ready'` before awaiting `pcCtx.resume()`, while guarding `playPcTone()`, `playPcNoiseBurst()`, and non-looping PC `SampleBank.playSample()` calls against queueing audio while `pcCtx.state !== 'running'`.
+- Coordinated `@gamepadly/sdk/handheld` Android button tactile ticks (`10-14ms`) with active in-game `mobile_vibrate` patterns so virtual button presses never truncate ongoing game explosions or sweeps, and wired explicit `label.htmlFor` / `input.id` binding on the iOS switch bridge.
+
 ## [0.14.2] - 2026-12-16
 
 ### Fixed
