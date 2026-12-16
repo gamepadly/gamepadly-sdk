@@ -6,6 +6,16 @@ and tooling changes are not listed.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). While the SDK is at `0.x`, a minor
 version (`0.x.0`) can change behavior, always with migration notes here; a patch version (`0.x.y`) only fixes bugs.
 
+## [0.14.2] - 2026-12-16
+
+### Fixed
+- Fixed `@gamepadly/sdk/handheld` fast-tap latches being consumed by background 250 ms capability polling via read-only `peekSnapshot()` / `peekInputState()` paths, and fixed linear `ZL`/`ZR` triggers snapping back up when sliding an observed hold down to `0-10%`.
+- Fixed two-thumb stuck digital buttons and ABXY diamond-seam hover leaks in `@gamepadly/sdk/handheld`, added multi-touch leaked-pointer garbage collection, per-host `WeakMap` auto-disposal on repeated `mountHandheld()`, layout-switch pointer reset, and `<gamepadly-handheld>` custom element state/attribute sync.
+- Fixed `DualSenseControllerManager.getGamepadForSlot()` to filter out shimmed virtual gamepads, fused virtual handheld input & capabilities into `hub.player(0)` and `createGameHost().sdk.players.get(0)`, and replaced `installVirtualGamepadShim()` patching with an order-independent per-Navigator registry that avoids colliding `index: 0` disconnect events.
+- Fixed Switch Pro `playSwitchHdRumble()` / `playSwitchHdRumbleSequence()` async generation races and non-finite `NaN` duration/amplitude edge cases so `stopSwitchHdRumble()` and `emergencyReset()` always halt LRA motors cleanly.
+- Fixed `createActionTracker()` to clean up on `pointercancel`, `contextmenu`, and `visibilitychange`, allow native keyboard activation on focused interactive UI controls (`button`, `summary`, `a`, menus, tabs) without breaking game `Escape` pause handlers, scope `clearHeld()` controller suppression per action, and reset outputs on `dispose()`.
+- Fixed `SampleBank.playSample()` 4-channel channel isolation (`pc` / `speaker` / `vcm`), `StickDriftTracker` non-finite input guards, and `ThreeLayerAudioEngine.runThreeLayerCalibration()` timer cleanup on teardown/dispose.
+
 ## [0.14.1] - 2026-12-16
 
 ### Fixed
