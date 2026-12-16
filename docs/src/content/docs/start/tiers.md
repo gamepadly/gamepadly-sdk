@@ -56,6 +56,7 @@ which one played:
 | `'hd_rumble'` | Switch Pro HD Rumble (L1) |
 | `'impulse_triggers'` | Xbox trigger motors (L0, Chrome / Edge) |
 | `'dual_rumble'` | Standard dual-motor rumble (L0) |
+| `'mobile_vibrate'` | Android browser `navigator.vibrate()` fallback on touch devices with no physical pad (iOS WebKit unsupported) |
 | `'none'` | Nothing: no controller, or no rumble support |
 
 Log it, show it in a debug HUD, or assert on it in tests.

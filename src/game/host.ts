@@ -11,6 +11,7 @@ import {
   type UnifiedInputState,
 } from '../hid/index.js';
 import type { ContinuousHapticHandle } from '../haptics/router.js';
+import { stopMobileVibrate } from '../haptics/mobileVibrate.js';
 import { NOOP_SAMPLE_HANDLE, type SamplePlaybackHandle } from '../haptics/samples.js';
 import {
   computeCapabilities,
@@ -358,6 +359,14 @@ export function createGameHost<TLocale extends string = string>(
       return slotId ? getCachedSlotHandle(slotId) : null;
     };
 
+    const resolveHapticHandle = (): PlayerHandle | null => {
+      const h = resolveHandle();
+      if (h) return h;
+      // When no physical controller is connected, P1 (seat 0) shares the active mobile/virtual fallback path.
+      if (seatIndex === 0 && hub.getSlots().length === 0) return active;
+      return null;
+    };
+
     return {
       getSlotId: () => resolveHandle()?.getSlotId() ?? null,
       getCapabilities: () => {
@@ -396,19 +405,20 @@ export function createGameHost<TLocale extends string = string>(
         pulseImpulse: (spec) => resolveHandle()?.triggers.pulseImpulse(spec),
       },
       haptics: {
-        pulse: (spec) => resolveHandle()?.haptics.pulse(spec) ?? 'none',
-        sweep: (spec) => resolveHandle()?.haptics.sweep(spec) ?? 'none',
-        rumble: (o) => resolveHandle()?.haptics.rumble(o),
-        hdRumble: (spec) => resolveHandle()?.haptics.hdRumble(spec),
-        hdSequence: (steps) => resolveHandle()?.haptics.hdSequence(steps),
-        playPreset: (presetId, o) => resolveHandle()?.haptics.playPreset(presetId, o) ?? 'none',
+        pulse: (spec) => resolveHapticHandle()?.haptics.pulse(spec) ?? 'none',
+        sweep: (spec) => resolveHapticHandle()?.haptics.sweep(spec) ?? 'none',
+        rumble: (o) => resolveHapticHandle()?.haptics.rumble(o),
+        hdRumble: (spec) => resolveHapticHandle()?.haptics.hdRumble(spec),
+        hdSequence: (steps) => resolveHapticHandle()?.haptics.hdSequence(steps),
+        playPreset: (presetId, o) => resolveHapticHandle()?.haptics.playPreset(presetId, o) ?? 'none',
         createContinuous: (preset) =>
           resolveHandle()?.haptics.createContinuous(preset) ?? NOOP_CONTINUOUS_HANDLE,
-        playComboPreset: (presetId, pan) => resolveHandle()?.haptics.playComboPreset(presetId, pan),
-        stop: () => resolveHandle()?.haptics.stop(),
+        playComboPreset: (presetId, pan) => resolveHapticHandle()?.haptics.playComboPreset(presetId, pan),
+        stop: () => resolveHapticHandle()?.haptics.stop(),
       },
       // PC-bus sounds stay audible for an unassigned seat (they don't belong to a controller);
-      // controller outputs (speaker tone, VCM, haptics, triggers, lightbar) stay inert.
+      // controller outputs (speaker tone, VCM, haptics, triggers, lightbar) stay inert, except P1's
+      // mobile vibration fallback when no physical controller is connected.
       audio: {
         playPcTone: (spec) => (resolveHandle() ?? active).audio.playPcTone(spec),
         playPcNoise: (o) => (resolveHandle() ?? active).audio.playPcNoise(o),
@@ -419,6 +429,9 @@ export function createGameHost<TLocale extends string = string>(
         playSample: (id, o = {}) => {
           const h = resolveHandle();
           if (h) return h.audio.playSample(id, o);
+          if (seatIndex === 0 && hub.getSlots().length === 0 && (o.route === 'vcm' || o.route === 'quad')) {
+            return active.audio.playSample(id, o);
+          }
           if (o.route === 'vcm') return NOOP_SAMPLE_HANDLE;
           return active.audio.playSample(id, toPcBusSampleOptions(o));
         },
@@ -467,6 +480,7 @@ export function createGameHost<TLocale extends string = string>(
       // resetTriggers() already stops Gamepad rumble and Switch Pro HD Rumble internally.
       hub.hid.resetTriggers().catch(() => {});
     }
+    stopMobileVibrate();
   };
 
   const unsubGate = tabGate.subscribe((next) => {

@@ -280,6 +280,11 @@ export function createSampleBank(provider: AudioRoutingProvider): SampleBank {
       }
 
       const ctx = target === 'pc' ? snap.pcCtx! : snap.dsCtx!;
+      // Prevent one-shot PC SFX from piling up at frozen currentTime while AudioContext is suspended/interrupted
+      // (eager sample decoding on 'pc_ready' still runs normally).
+      if (target === 'pc' && !loop && ctx.state && ctx.state !== 'running') {
+        return NOOP_SAMPLE_HANDLE;
+      }
       const buffer = getSampleBufferSync(id, target);
       if (!buffer) return NOOP_SAMPLE_HANDLE;
 

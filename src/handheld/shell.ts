@@ -12,6 +12,7 @@
  */
 import type { ButtonName, DualSenseControllerManager, VirtualInputSnapshot } from '../hid/index.js';
 import type { GamepadlyHub } from '../hub.js';
+import { triggerMobileUiTick } from '../haptics/mobileVibrate.js';
 import { installVirtualGamepadShim, type VirtualGamepadShimHandle } from './gamepadShim.js';
 import {
   computeDpadDirections,
@@ -95,11 +96,13 @@ interface TouchHapticsEngine {
   dispose(): void;
 }
 
+let iosSwitchCounter = 0;
+
 /**
  * Tactile feedback on button/stick presses:
- * - Android browsers: `navigator.vibrate(4..12ms)`
- * - iOS 17.4+/18+ Safari & Chrome iOS: native WebKit Taptic tick via light-DOM
- *   `<label><input type="checkbox" switch></label>` clicked synchronously inside `pointerdown`.
+ * - Android browsers: `navigator.vibrate(10..16ms)` (reliable spin-up across both LRA & ERM motors)
+ * - iOS 17.4+/18+ Safari: best-effort native WebKit Taptic tick via light-DOM
+ *   `<label for="..."><input id="..." type="checkbox" switch></label>`
  * - Desktop / unsupported environments: zero-DOM silent no-op.
  */
 function createTouchHaptics(enabled: boolean): TouchHapticsEngine {
@@ -131,9 +134,13 @@ function createTouchHaptics(enabled: boolean): TouchHapticsEngine {
       hostWrap.addEventListener('input', stopBubble);
       hostWrap.addEventListener('change', stopBubble);
 
+      const switchId = `gp-hh-ios-haptic-${++iosSwitchCounter}`;
       const label = document.createElement('label');
       label.setAttribute('aria-hidden', 'true');
+      label.setAttribute('for', switchId);
+      label.htmlFor = switchId;
       const input = document.createElement('input');
+      input.id = switchId;
       input.type = 'checkbox';
       input.setAttribute('switch', '');
       input.tabIndex = -1;
@@ -152,15 +159,11 @@ function createTouchHaptics(enabled: boolean): TouchHapticsEngine {
   };
 
   return {
-    pulse(ms = 8) {
+    pulse(ms = 14) {
       if (!enabled) return;
       if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-        try {
-          navigator.vibrate(Math.max(4, Math.min(12, Math.round(ms))));
-          return;
-        } catch {
-          // fall through
-        }
+        triggerMobileUiTick(ms);
+        return;
       }
       if (!isIosTouchDevice()) return;
       const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -232,7 +235,7 @@ export function mountHandheld(
   let activeControls = options.activeControls;
   const hapticsEnabled = options.haptics !== false;
   const touchHaptics = createTouchHaptics(hapticsEnabled);
-  const pulseVibrate = (ms = 8) => touchHaptics.pulse(ms);
+  const pulseVibrate = (ms = 14) => touchHaptics.pulse(ms);
   let disposed = false;
 
   const resolveLegendSet = (style: HandheldLabelStyle) =>
@@ -569,7 +572,7 @@ export function mountHandheld(
       drag = createLinearTriggerDragState(e.clientY, { travelPx });
       controller.setTrigger(side, drag.value);
       syncVisual(drag.value, true);
-      pulseVibrate(8);
+      pulseVibrate(14);
     });
     on(btn, 'pointermove', (ev) => handleMove(ev as PointerEvent));
     on(btn, 'pointerup', endHandler);
@@ -681,7 +684,7 @@ export function mountHandheld(
         // ignore
       }
       syncPressed();
-      if (!wasDown) pulseVibrate(8);
+      if (!wasDown) pulseVibrate(14);
     });
     on(btn, 'pointerup', endHandler);
     on(btn, 'pointercancel', endHandler);
@@ -694,7 +697,7 @@ export function mountHandheld(
         const wasDown = isPressed();
         externalPointers.add(id);
         syncPressed();
-        if (!wasDown) pulseVibrate(7);
+        if (!wasDown) pulseVibrate(12);
       },
       releaseExternal(id: number) {
         if (!externalPointers.has(id)) return;
@@ -809,7 +812,7 @@ export function mountHandheld(
         // ignore
       }
       updateFromClient(e.clientX, e.clientY);
-      pulseVibrate(6);
+      pulseVibrate(10);
     });
     on(well, 'pointermove', (ev) => handleMove(ev as PointerEvent));
     on(well, 'pointerup', endHandler);
@@ -902,7 +905,7 @@ export function mountHandheld(
         leftFlash.setHeld(next.left);
         rightFlash.setHeld(next.right);
       }
-      if (gained) pulseVibrate(7);
+      if (gained) pulseVibrate(12);
     };
 
     const updateFromClient = (clientX: number, clientY: number) => {

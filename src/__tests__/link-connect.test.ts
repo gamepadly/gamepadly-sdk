@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createSampleBank } from '../audio/index.js';
 import {
   CompanionRequestError,
   ThreeLayerAudioEngine,
@@ -440,6 +441,139 @@ describe('@gamepadly/sdk/link connect helpers', () => {
       await engine.dispose();
       await vi.advanceTimersByTimeAsync(5000);
       expect(steps).toEqual([1, 2]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('unlockPcOutputSync() synchronously builds the master graph, prevents suspended audio blasts, deduplicates same-tick resumes, handles closed/interrupted states, and syncs iOS audioSession', async () => {
+    vi.useFakeTimers();
+    try {
+      const graphEvents: string[] = [];
+      const resumeSpy = vi.fn(async () => {});
+      const primeStartSpy = vi.fn();
+      const oscStartSpy = vi.fn();
+      const audioSession = { type: 'ambient' };
+      let createdCount = 0;
+
+      class FakeMobileAudioContext {
+        state: string = 'suspended';
+        sampleRate = 48000;
+        currentTime = 0.25;
+        destination = {};
+        constructor() {
+          createdCount++;
+        }
+        createGain = () => ({
+          gain: {
+            value: 1,
+            setValueAtTime: vi.fn(),
+            linearRampToValueAtTime: vi.fn(),
+            exponentialRampToValueAtTime: vi.fn(),
+            setTargetAtTime: vi.fn(),
+          },
+          connect: vi.fn(),
+          disconnect: vi.fn(),
+        });
+        createStereoPanner = () => ({ pan: { value: 0, setTargetAtTime: vi.fn() }, connect: vi.fn(), disconnect: vi.fn() });
+        createOscillator = () => ({
+          type: 'sine',
+          frequency: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() },
+          connect: vi.fn(),
+          start: oscStartSpy,
+          stop: vi.fn(),
+        });
+        createDynamicsCompressor = () => ({
+          threshold: { value: 0 },
+          knee: { value: 0 },
+          ratio: { value: 1 },
+          connect: vi.fn(),
+        });
+        createChannelSplitter = () => ({ connect: vi.fn() });
+        createAnalyser = () => ({ fftSize: 256, smoothingTimeConstant: 0.5, connect: vi.fn() });
+        createBuffer = (_ch: number, len: number) => ({
+          numberOfChannels: 1,
+          getChannelData: () => new Float32Array(len),
+        });
+        createBufferSource = () => ({
+          buffer: null,
+          loop: false,
+          playbackRate: { value: 1, setTargetAtTime: vi.fn() },
+          onended: null,
+          connect: vi.fn(),
+          disconnect: vi.fn(),
+          start: primeStartSpy,
+          stop: vi.fn(),
+        });
+        resume = () => {
+          resumeSpy();
+          return new Promise<void>(() => {});
+        };
+        close = vi.fn(async () => {});
+      }
+
+      vi.stubGlobal('window', { AudioContext: FakeMobileAudioContext });
+      vi.stubGlobal('navigator', { audioSession });
+
+      const engine = new ThreeLayerAudioEngine();
+      const samples = createSampleBank(engine);
+      await samples.loadSample('beep', { sampleRate: 22050, channels: [new Float32Array(64)] });
+      engine.onAudioGraphChange((ev) => graphEvents.push(ev));
+
+      // 1. Synchronously creates pcCtx, builds pcMasterGain + emits 'pc_ready' BEFORE resume() settles
+      engine.unlockPcOutputSync();
+      expect(engine.pcCtx).not.toBeNull();
+      expect(engine.getAudioRouting().pcMasterGain).not.toBeNull();
+      expect(graphEvents).toEqual(['pc_ready']);
+      expect(audioSession.type).toBe('playback');
+      expect(resumeSpy).toHaveBeenCalledTimes(1);
+      expect(primeStartSpy).toHaveBeenCalledTimes(1);
+
+      // 2. Duplicate call in the exact same tick (< 16ms, e.g. window capture + shell onUserGesture) is deduped
+      engine.unlockPcOutputSync();
+      expect(resumeSpy).toHaveBeenCalledTimes(1);
+      expect(primeStartSpy).toHaveBeenCalledTimes(1);
+
+      // 3. While pcCtx is still suspended, one-shot tones and non-looping samples do NOT pile up at frozen currentTime
+      engine.playPcTone({ freqHz: 440, durationMs: 80 });
+      expect(oscStartSpy).not.toHaveBeenCalled();
+      expect(samples.playSample('beep', { route: 'pc' }).active).toBe(false);
+
+      // Once running, tones and samples play immediately and unlockPcOutputSync() is an O(1) no-op
+      (engine.pcCtx as unknown as { state: string }).state = 'running';
+      engine.playPcTone({ freqHz: 440, durationMs: 80 });
+      expect(oscStartSpy).toHaveBeenCalledTimes(1);
+      expect(samples.playSample('beep', { route: 'pc' }).active).toBe(true);
+      expect(engine.unlockPcOutputSync()).toBe(true);
+      expect(resumeSpy).toHaveBeenCalledTimes(1);
+
+      // 4. Recovers cleanly after >= 16ms when iOS WebKit transitions AudioContext into `'interrupted'`
+      vi.advanceTimersByTime(30);
+      (engine.pcCtx as unknown as { state: string }).state = 'interrupted';
+      engine.unlockPcOutputSync();
+      expect(resumeSpy).toHaveBeenCalledTimes(2);
+
+      // 5. Muting restores iOS `'ambient'` session and prevents unlockPcOutputSync() from hijacking audio while muted
+      vi.advanceTimersByTime(30);
+      engine.setAudioMuted(true);
+      expect(audioSession.type).toBe('ambient');
+      resumeSpy.mockClear();
+      expect(engine.unlockPcOutputSync()).toBe(false);
+      expect(resumeSpy).not.toHaveBeenCalled();
+
+      // 6. Unmuting + unlock immediately restores `'playback'` and resumes
+      engine.setAudioMuted(false);
+      expect(audioSession.type).toBe('playback');
+      engine.unlockPcOutputSync();
+      expect(resumeSpy).toHaveBeenCalledTimes(1);
+
+      // 7. Externally closed AudioContext is cleanly recreated instead of hammering a dead context
+      vi.advanceTimersByTime(30);
+      (engine.pcCtx as unknown as { state: string }).state = 'closed';
+      engine.unlockPcOutputSync();
+      expect(createdCount).toBe(2);
+      expect(graphEvents).toEqual(['pc_ready', 'pc_ready']);
+      samples.dispose();
     } finally {
       vi.useRealTimers();
     }

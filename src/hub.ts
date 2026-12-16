@@ -36,6 +36,7 @@ import {
   type SampleAudioSink,
   type ToneSpec,
 } from './haptics/router.js';
+import { stopMobileVibrate, triggerMobileVibratePulse } from './haptics/mobileVibrate.js';
 import {
   createActionTracker,
   type ActionMapSpec,
@@ -379,6 +380,11 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
     const canTargetDualSenseAudio = (r: { slotId: string | undefined; connected: boolean; isPrimary: boolean }): boolean =>
       r.connected && r.isPrimary;
 
+    const canTargetMobileVibrate = (r: { slotId: string | undefined; connected: boolean; isPrimary: boolean }): boolean => {
+      if (hid.getConnectedControllers().length > 0) return false;
+      return target === 'active' || isPrimarySeat;
+    };
+
     const getRouteCtx = () => {
       const r = resolveTarget();
       return {
@@ -386,6 +392,7 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
         audio,
         slotId: r.slotId,
         allow4ChAudio: canTargetDualSenseAudio(r),
+        allowMobileVibrate: canTargetMobileVibrate(r),
       };
     };
 
@@ -469,7 +476,15 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
         rumble: (opts) => {
           if (disposed) return;
           const r = resolveTarget();
-          hid.triggerGamepadRumbleFallback(opts.weak, opts.strong, opts.durationMs, r.slotId);
+          const matrix = hid.getCapabilityMatrixForSlot(r.slotId);
+          if (matrix.dual_motor_rumble?.availability === 'ready' || hid.getConnectedControllers().length > 0) {
+            hid.triggerGamepadRumbleFallback(opts.weak, opts.strong, opts.durationMs, r.slotId);
+            return;
+          }
+          if (canTargetMobileVibrate(r)) {
+            const intensity = Math.max(opts.strong ?? 0, (opts.weak ?? 0) * 0.75);
+            triggerMobileVibratePulse({ intensity, durationMs: opts.durationMs });
+          }
         },
         hdRumble: (spec) => {
           if (disposed) return;
@@ -505,7 +520,8 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
         playComboPreset: (presetId, pan = 0) => {
           if (disposed) return;
           const r = resolveTarget();
-          if (!r.connected) return;
+          const allowMobile = canTargetMobileVibrate(r);
+          if (!r.connected && !allowMobile) return;
           const ownsDsAudio = Boolean(audio && canTargetDualSenseAudio(r) && audio.dsMode !== 'none');
           const has4Ch = Boolean(ownsDsAudio && audio && audio.dsMaxChannelCount >= 4);
           if (audio && (ownsDsAudio || audio.dsMode === 'none')) {
@@ -525,6 +541,9 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
         stop: () => {
           const r = resolveTarget();
           hid.stopGamepadRumble(r.slotId);
+          // Safe O(1) no-op when mobile vibration was never started; cancels cleanly even if a
+          // physical controller connected mid-vibration.
+          stopMobileVibrate();
         },
       },
 
@@ -571,8 +590,8 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
           const ownsControllerAudio = Boolean(audio && canTargetDualSenseAudio(r) && audio.dsMode !== 'none');
           const can4Ch = Boolean(ownsControllerAudio && audio && audio.dsMaxChannelCount >= 4);
 
-          // Cross-brand fallback haptics when a game plays a VCM/Quad sample on Switch Pro / Xbox / standard pad
-          if (r.connected && (route === 'vcm' || route === 'quad') && !can4Ch) {
+          // Cross-brand fallback haptics when a game plays a VCM/Quad sample on Switch Pro / Xbox / standard pad / mobile
+          if ((r.connected || canTargetMobileVibrate(r)) && (route === 'vcm' || route === 'quad') && !can4Ch) {
             const fb = opts.fallbackHaptic;
             routeHapticPulse(getRouteCtx(), {
               pan: opts.pan ?? 0,
@@ -770,6 +789,7 @@ export function createGamepadly(options: GamepadlyHubOptions = {}): GamepadlyHub
 
       // Always silence ALL actuators across every controller (triggers, lightbar, mute LED, HD Rumble & rumble)
       hid.emergencyReset();
+      stopMobileVibrate();
 
       if (ownsHid && options.attachKeyboardFallback) hid.detachKeyboardFallback();
     },

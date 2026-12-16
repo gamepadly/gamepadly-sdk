@@ -51,7 +51,8 @@ Every call to `p1.haptics.pulse()`, `p1.haptics.sweep()`, `p1.haptics.playPreset
 2. `'hd_rumble'` — Nintendo Switch Pro WebHID dual-band LRA HD Rumble
 3. `'impulse_triggers'` — Xbox Series L/R Impulse Triggers (`trigger-rumble`)
 4. `'dual_rumble'` — Standard Gamepad API dual-motor rumble
-5. `'none'` — No connected actuator (e.g. keyboard/mouse mode)
+5. `'mobile_vibrate'` — Android browser `navigator.vibrate()` fallback on touch devices with no physical controller attached (iOS WebKit does not support the Vibration API)
+6. `'none'` — No connected actuator (e.g. desktop keyboard/mouse or iOS)
 
 ## 5. Non-Standard Gamepad API Mappings
 

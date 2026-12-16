@@ -7,6 +7,10 @@ import {
   buildSwitchHdFromPulse,
   type TactilePresetId,
 } from './presets.js';
+import {
+  triggerMobileVibratePulse,
+  triggerMobileVibrateSweep,
+} from './mobileVibrate.js';
 import type {
   PlaySampleOptions,
   SamplePlaybackHandle,
@@ -112,7 +116,13 @@ export interface HapticAudioSink {
   playSample?(id: string, options?: PlaySampleOptions): SamplePlaybackHandle;
 }
 
-export type HapticRouteTier = '4ch_vcm' | 'hd_rumble' | 'impulse_triggers' | 'dual_rumble' | 'none';
+export type HapticRouteTier =
+  | '4ch_vcm'
+  | 'hd_rumble'
+  | 'impulse_triggers'
+  | 'dual_rumble'
+  | 'mobile_vibrate'
+  | 'none';
 
 export interface HapticRouteContext {
   hid: DualSenseControllerManager;
@@ -120,11 +130,25 @@ export interface HapticRouteContext {
   slotId?: string;
   /** Whether this slot can use the attached 4ch audio stream (true for active/primary DualSense). */
   allow4ChAudio?: boolean;
+  /**
+   * Whether this slot may fall back to `navigator.vibrate()` on supported touch devices when no
+   * physical controller is connected. Defaults to `true` when `slotId` is omitted (active slot).
+   */
+  allowMobileVibrate?: boolean;
 }
 
 function canUse4Ch(ctx: HapticRouteContext): boolean {
   if (ctx.allow4ChAudio === false) return false;
   return Boolean(ctx.audio && ctx.audio.dsMode !== 'none' && ctx.audio.dsMaxChannelCount >= 4);
+}
+
+function canFallbackToMobileVibrate(ctx: HapticRouteContext): boolean {
+  const allowed = ctx.allowMobileVibrate ?? ctx.slotId === undefined;
+  if (!allowed) return false;
+  if (typeof ctx.hid.getConnectedControllers === 'function' && ctx.hid.getConnectedControllers().length > 0) {
+    return false;
+  }
+  return true;
 }
 
 /**
@@ -133,6 +157,7 @@ function canUse4Ch(ctx: HapticRouteContext): boolean {
  * 2. Nintendo Switch Pro dual-band LRA HD Rumble (preserves pan + freqHz)
  * 3. Xbox Series Impulse Triggers (maps pan + crisp frequencies into L/R trigger motors)
  * 4. Standard Gamepad / DualSense legacy dual-motor fallback
+ * 5. Android browser `navigator.vibrate()` fallback on touch devices with no physical pad
  *
  * Returns the actual hardware tier selected (`HapticRouteTier`).
  */
@@ -177,7 +202,20 @@ export function routeHapticPulse(ctx: HapticRouteContext, spec: HapticPulseSpec)
   const strong = spec.freqHz < 120 ? intensity * 0.8 : intensity * 0.3;
   const weak = spec.freqHz >= 120 ? intensity * 0.85 : intensity * 0.4;
   ctx.hid.triggerGamepadRumbleFallback(weak, strong, durationMs, ctx.slotId);
-  return matrix.dual_motor_rumble?.availability === 'ready' ? 'dual_rumble' : 'none';
+  if (matrix.dual_motor_rumble?.availability === 'ready') {
+    return 'dual_rumble';
+  }
+  if (
+    canFallbackToMobileVibrate(ctx) &&
+    triggerMobileVibratePulse({
+      intensity: spec.intensity,
+      durationMs: spec.durationMs,
+      freqHz: spec.freqHz,
+    })
+  ) {
+    return 'mobile_vibrate';
+  }
+  return 'none';
 }
 
 /**
@@ -185,6 +223,7 @@ export function routeHapticPulse(ctx: HapticRouteContext, spec: HapticPulseSpec)
  * 1. DualSense 4ch VCM audio sweep
  * 2. Switch Pro multi-step stereo HD Rumble sequence (interpolating pan & frequency)
  * 3. Xbox / standard dual-motor fallback
+ * 4. Android browser `navigator.vibrate()` 2-pulse sweep fallback on touch devices with no physical pad
  *
  * Returns the actual hardware tier selected (`HapticRouteTier`).
  */
@@ -231,7 +270,16 @@ export function routeHapticSweep(ctx: HapticRouteContext, spec: HapticSweepSpec)
   }
 
   ctx.hid.triggerGamepadRumbleFallback(intensity * 0.55, intensity * 0.65, durationMs, ctx.slotId);
-  return matrix.dual_motor_rumble?.availability === 'ready' ? 'dual_rumble' : 'none';
+  if (matrix.dual_motor_rumble?.availability === 'ready') {
+    return 'dual_rumble';
+  }
+  if (
+    canFallbackToMobileVibrate(ctx) &&
+    triggerMobileVibrateSweep({ intensity: spec.intensity, durationMs: spec.durationMs })
+  ) {
+    return 'mobile_vibrate';
+  }
+  return 'none';
 }
 
 /**

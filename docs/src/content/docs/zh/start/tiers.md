@@ -50,6 +50,7 @@ hub.onCapabilitiesChange(({ active }) => updateHud(active));
 | `'hd_rumble'` | Switch Pro HD 震动（L1） |
 | `'impulse_triggers'` | Xbox 扳机马达（L0，Chrome / Edge） |
 | `'dual_rumble'` | 标准双马达震动（L0） |
+| `'mobile_vibrate'` | 无实体手柄时安卓触屏浏览器的 `navigator.vibrate()` 回退（iOS WebKit 不支持） |
 | `'none'` | 没有播放：没有手柄，或者不支持震动 |
 
 可以把它打到日志里、显示在调试面板上，或者在测试里断言它。

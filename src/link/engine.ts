@@ -188,6 +188,7 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
   public dsSpeakerGainValue = 0.65;
   public dsHapticGainValue = 0.95;
   public audioMuted = false;
+  private lastPcResumeAt = -Infinity;
 
   constructor(options: ThreeLayerAudioEngineOptions = {}) {
     this.httpBase = (options.httpBase || COMPANION_HTTP_BASE).replace(/\/+$/, '');
@@ -195,11 +196,38 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
     this.workletUrl = options.workletUrl;
   }
 
+  private syncIosAudioSession(mode: 'playback' | 'ambient'): void {
+    if (typeof navigator === 'undefined') return;
+    const nav = navigator as Navigator & { audioSession?: { type: string } };
+    if (!nav.audioSession) return;
+    try {
+      if (nav.audioSession.type !== mode) {
+        nav.audioSession.type = mode;
+      }
+    } catch {
+      // Ignore environments where audioSession.type is unsupported or read-only
+    }
+  }
+
+  private primeContextSync(ctx: AudioContext): void {
+    try {
+      if (typeof ctx.createBuffer !== 'function' || typeof ctx.createBufferSource !== 'function') return;
+      const buf = ctx.createBuffer(1, 1, 22050);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      src.start(0);
+    } catch {
+      // Ignore synthetic test stubs or closed contexts
+    }
+  }
+
   /**
    * Mutes or unmutes audible outputs (PC speakers & controller speaker) while keeping tactile VCM haptics active.
    */
   public setAudioMuted(muted: boolean): void {
     this.audioMuted = muted;
+    this.syncIosAudioSession(muted ? 'ambient' : 'playback');
     if (this.pcMasterGain && this.pcCtx) {
       this.pcMasterGain.gain.setTargetAtTime(muted ? 0 : this.pcGainValue, this.pcCtx.currentTime, 0.015);
     }
@@ -482,24 +510,98 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
   // =========================================================================
   // OUTPUT A: PC MAIN SPEAKERS / HEADPHONES
   // =========================================================================
+
+  private resetClosedPcContext(): void {
+    if (this.pcCtx && (this.pcCtx.state as string) === 'closed') {
+      this.pcCtx = null;
+      this.pcMasterGain = null;
+      this.pcAnalysers = [];
+      this.pcNoiseBuffer = null;
+      this.lastPcResumeAt = -Infinity;
+    }
+  }
+
+  private nowMs(): number {
+    return typeof performance !== 'undefined' && typeof performance.now === 'function'
+      ? performance.now()
+      : Date.now();
+  }
+
+  /**
+   * Synchronously creates the PC/mobile `AudioContext`, builds the master graph, configures the
+   * iOS `playback` audio session (bypassing the hardware ringer switch when unmuted), and triggers
+   * `resume()` + a 1-sample silent prime buffer inside the active user-gesture call stack.
+   *
+   * Unlike `async` initialization that yields across an `await` microtask before constructing or
+   * resuming the context, calling this synchronously inside `pointerdown` / `touchend` / `click` /
+   * `keydown` preserves transient user activation on iOS Safari and Chrome iOS (WebKit) and also
+   * recovers from iOS `'interrupted'` audio states.
+   */
+  public unlockPcOutputSync(): boolean {
+    if (this.audioMuted || typeof window === 'undefined') return false;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return false;
+
+    this.resetClosedPcContext();
+    this.syncIosAudioSession('playback');
+    if (!this.pcCtx) {
+      this.pcCtx = new AudioCtx({ latencyHint: 'interactive' });
+    }
+    if (!this.pcMasterGain) {
+      this.buildPcGraph();
+    }
+    const state = this.pcCtx.state as string;
+    if (state !== 'running') {
+      const now = this.nowMs();
+      // Deduplicate redundant calls within the exact same event dispatch (e.g. window capture + shell),
+      // while allowing subsequent gestures (touchend / click / next tap) to retry cleanly.
+      if (now - this.lastPcResumeAt >= 16) {
+        this.lastPcResumeAt = now;
+        try {
+          const res = this.pcCtx.resume();
+          if (res && typeof res.catch === 'function') {
+            res.catch(() => {});
+          }
+        } catch {
+          // ignore if gesture is not yet active
+        }
+        this.primeContextSync(this.pcCtx);
+      }
+    }
+    return this.pcCtx.state === 'running';
+  }
+
   public async initPcOutput(sinkId = '', sinkLabel = 'PC Default Speakers'): Promise<{
     sinkId: string;
     sinkLabel: string;
     sampleRate: number;
   }> {
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    this.resetClosedPcContext();
+    if (!this.audioMuted) {
+      this.syncIosAudioSession('playback');
+    }
     if (!this.pcCtx) {
       this.pcCtx = new AudioCtx({ latencyHint: 'interactive' });
+    }
+    // Always construct the master bus and emit 'pc_ready' BEFORE awaiting resume() so a suspended
+    // or pending resume never leaves `pcMasterGain` null or blocks SampleBank sample decoding.
+    if (!this.pcMasterGain) {
+      this.buildPcGraph();
     }
     const ctxWithSink = this.pcCtx as AudioContext & { setSinkId?: (id: string) => Promise<void> };
     if (sinkId && typeof ctxWithSink.setSinkId === 'function') {
       await ctxWithSink.setSinkId(sinkId);
     }
-    if (this.pcCtx.state === 'suspended') {
+    if (!this.audioMuted && (this.pcCtx.state as string) !== 'running') {
+      const now = this.nowMs();
+      if (now - this.lastPcResumeAt >= 16) {
+        this.lastPcResumeAt = now;
+        this.primeContextSync(this.pcCtx);
+      }
       await this.pcCtx.resume();
-    }
-    if (!this.pcMasterGain) {
-      this.buildPcGraph();
     }
     this.pcSinkId = sinkId;
     this.pcSinkLabel = sinkLabel;
@@ -927,11 +1029,22 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
   }
 
   public async resumeAll(): Promise<void> {
+    this.resetClosedPcContext();
     if (!this.pcCtx) {
       await this.initPcOutput('', this.pcSinkLabel);
     }
-    if (this.pcCtx && this.pcCtx.state === 'suspended') await this.pcCtx.resume();
-    if (this.dsCtx && this.dsCtx.state === 'suspended') await this.dsCtx.resume();
+    if (this.pcCtx && !this.audioMuted && (this.pcCtx.state as string) !== 'running') {
+      this.syncIosAudioSession('playback');
+      this.primeContextSync(this.pcCtx);
+      await this.pcCtx.resume();
+    }
+    if (
+      this.dsCtx &&
+      (this.dsCtx.state as string) !== 'running' &&
+      (this.dsCtx.state as string) !== 'closed'
+    ) {
+      await this.dsCtx.resume();
+    }
   }
 
   public setGains(gains: { pc?: number; dsSpeaker?: number; dsHaptic?: number }): void {
@@ -1039,7 +1152,10 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
   // SEMANTIC 3-LAYER SYNTHESIS PRIMITIVES (USED BY @gamepadly/game-sdk)
   // =========================================================================
   public playPcTone(spec: ToneSpec): void {
-    if (!this.pcCtx) return;
+    if (!this.pcCtx || !this.pcMasterGain) return;
+    // Never queue one-shot oscillators while the AudioContext is suspended/interrupted/closed
+    // (otherwise queued sounds pile up at frozen currentTime and blast together on resume).
+    if (this.pcCtx.state && this.pcCtx.state !== 'running') return;
     const ctx = this.pcCtx;
     const start = ctx.currentTime + (spec.delayMs || 0) / 1000;
     const dur = Math.max(0.015, spec.durationMs / 1000);
@@ -1070,7 +1186,8 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
     pan?: number;
     delayMs?: number;
   }): void {
-    if (!this.pcCtx || !this.pcNoiseBuffer) return;
+    if (!this.pcCtx || !this.pcMasterGain || !this.pcNoiseBuffer) return;
+    if (this.pcCtx.state && this.pcCtx.state !== 'running') return;
     const ctx = this.pcCtx;
     const start = ctx.currentTime + (opts.delayMs || 0) / 1000;
     const dur = Math.max(0.02, opts.durationMs / 1000);
