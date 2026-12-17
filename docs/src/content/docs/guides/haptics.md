@@ -6,8 +6,8 @@ sidebar:
 ---
 
 Every haptic call picks the best output the controller has (DualSense voice coils, Switch Pro HD Rumble, Xbox
-trigger motors, or dual-motor rumble) and returns which one it used. See
-[haptic routing](/sdk/start/tiers#haptic-routing).
+trigger motors, dual-motor rumble, or Android phone vibration when playing on touch with no controller) and returns
+which one it used. See [haptic routing](/sdk/start/tiers#haptic-routing).
 
 ## Presets
 
@@ -67,7 +67,26 @@ with `intensity`, `speed`, `pan`, or `freqScale`.
 - `p1.triggers.pulseImpulse({ left, right, durationMs })`: Xbox impulse trigger motors.
 - `p1.haptics.stop()`: stop everything on this controller.
 
+## Mobile fallback
+
+On touch phones and tablets with no physical controller attached, `playPreset()`, `pulse()`, `sweep()`, `rumble()`,
+`playComboPreset()`, and VCM/Quad sample routes automatically fall back to Android `navigator.vibrate()` and return
+`'mobile_vibrate'`.
+
+- **Gesture-safe and throttled.** Calls wait for user activation (`navigator.userActivation.hasBeenActive`) so cold
+  page loads never trigger browser intervention warnings. Overlapping bursts are throttled while stronger impacts
+  preempt weaker ones.
+- **Coordinated with `@gamepadly/sdk/handheld`.** Short virtual button ticks never cancel an active in-game impact or
+  sweep.
+- **iOS WebKit limitation.** iOS Safari and Chrome iOS do not implement `navigator.vibrate()`, so in-game haptics
+  return `'none'` there (`@gamepadly/sdk/handheld` still provides WebKit Taptic ticks on iOS 17.4+ for button
+  presses).
+
+If you call low-level routing helpers directly (`routeTactilePreset()`, `routeHapticPulse()`, `routeHapticSweep()`),
+pass `allowMobileVibrate: true` on `HapticRouteContext` to enable the same fallback.
+
 ## Safety
 
-The SDK clamps Switch Pro amplitudes, ends every effect with a neutral packet, and resets rumble, triggers, and
-continuous effects on `pagehide` and `hub.dispose()`. You do not need to stop effects on page exit yourself.
+The SDK clamps Switch Pro amplitudes, ends every effect with a neutral packet, and resets rumble, triggers,
+continuous effects, and active mobile vibrations (`navigator.vibrate(0)`) on `pagehide`, blur, and `hub.dispose()`.
+You do not need to stop effects on page exit yourself.

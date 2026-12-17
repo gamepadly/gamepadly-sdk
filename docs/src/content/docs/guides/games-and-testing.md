@@ -33,6 +33,9 @@ export default defineGame({
     loop.start();
 
     return {
+      reset() {
+        // Optional soft-reset hook: restart a round in place without recreating the canvas or WebGL context.
+      },
       unmount() {
         loop.dispose();
         stage.dispose();
@@ -43,8 +46,9 @@ export default defineGame({
 ```
 
 `sdk` exposes the active player's `input`, `haptics`, `triggers`, `audio`, and `lightbar`, plus
-`players.get(n)` for local multiplayer, `createActions()`, `createMicBlowSensor()`, `storage` for best scores, and
-`locale`. Action maps and sensors created through `sdk` are disposed with the game.
+`players.get(n)` for local multiplayer, `createActions()`, `createMicBlowSensor()`, `storage` for best scores
+(cached in memory after first read so it is safe to query in 60 fps loops), and `locale`. Action maps and sensors
+created through `sdk` are disposed with the game.
 
 ## Host it
 

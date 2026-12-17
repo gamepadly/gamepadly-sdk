@@ -32,6 +32,9 @@ export default defineGame({
     loop.start();
 
     return {
+      reset() {
+        // 可选的软重置钩子：原地重开一局，无需销毁重建 Canvas 或 WebGL 上下文。
+      },
       unmount() {
         loop.dispose();
         stage.dispose();
@@ -41,7 +44,7 @@ export default defineGame({
 });
 ```
 
-`sdk` 提供活动玩家的 `input`、`haptics`、`triggers`、`audio` 和 `lightbar`，以及用于本地多人的 `players.get(n)`、`createActions()`、`createMicBlowSensor()`、保存最高分的 `storage` 和 `locale`。通过 `sdk` 创建的动作映射和传感器会随游戏一起释放。
+`sdk` 提供活动玩家的 `input`、`haptics`、`triggers`、`audio` 和 `lightbar`，以及用于本地多人的 `players.get(n)`、`createActions()`、`createMicBlowSensor()`、保存最高分的 `storage`（首次读取后会缓存到内存，在 60 fps 循环里读取也不会反复读 `localStorage`）和 `locale`。通过 `sdk` 创建的动作映射和传感器会随游戏一起释放。
 
 ## 运行游戏
 

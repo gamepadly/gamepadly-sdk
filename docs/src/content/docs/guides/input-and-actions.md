@@ -55,8 +55,16 @@ screen.
 Axis sticks use a `0.08` deadzone unless you set `deadzone` on the axis, and `invert: true` flips the sign.
 
 By default the tracker listens for keyboard and mouse events on `window` and calls `preventDefault()` on Space,
-arrow keys, and Tab (outside form fields) so the page does not scroll. Pass `attachWindowListeners: false`,
-`mouseTarget`, or `preventDefaultKeys: false` to change that.
+arrow keys, and Tab (outside form fields) so the page does not scroll. Keystrokes and pointer presses starting inside
+editable form fields (`<input>`, `<textarea>`, `<select>`, `contentEditable`, including inside Shadow DOM) are
+ignored automatically, and focused interactive controls (`<button>`, `<a>`, `<summary>`) keep native Space/Enter
+activation without blocking game `Escape` pause handlers. Pass `attachWindowListeners: false`, `mouseTarget`, or
+`preventDefaultKeys: false` to change listener behavior.
+
+Call `actions.clearHeld()` when opening a modal or switching focus if you want to release stuck keyboard/mouse
+inputs and repeat timers without detaching DOM listeners; physical controller buttons that stay held across
+`clearHeld()` or `window.blur` remain edge-suppressed until released so they never re-fire `justPressed()` or
+`repeated()`.
 
 ## Raw state
 

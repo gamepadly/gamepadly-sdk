@@ -19,12 +19,22 @@ const audio = createLinkAudio();
 const hub = createGamepadly({ audio });
 const p1 = hub.player(0);
 
-soundButton.onclick = () => audio.initPcOutput(); // browsers only start audio after a click
+soundButton.onclick = () => {
+  audio.unlockPcOutputSync(); // synchronous unlock for iOS Safari / Chrome iOS and desktop
+};
 
 p1.audio.playPcTone({ freqHz: 880, durationMs: 80, intensity: 0.4 });
 p1.audio.playPcNoise({ durationMs: 200, freqHz: 1200, filterType: 'bandpass', pan: -0.3 });
 p1.audio.playControllerSpeakerTone({ freqHz: 660, durationMs: 120 }); // DualSense speaker with 4-channel audio
 ```
+
+Call `audio.unlockPcOutputSync()` synchronously inside a `pointerdown`, `touchend`, `click`, or `keydown` handler.
+Unlike an `async` initializer that crosses an `await` microtask before resuming, it builds the PC master bus, sets
+`navigator.audioSession.type` to `'playback'` on iOS (bypassing the hardware mute switch while unmuted), primes the
+context, and recovers from `'interrupted'` or `'closed'` states within the same gesture stack. Use
+`await audio.initPcOutput(sinkId)` when you need to bind a specific desktop output sink. Calls to `playPcTone()`,
+`playPcNoise()`, and non-looping PC `playSample()` are skipped while the context is not running, so sounds never
+pile up and blast all at once after unlock.
 
 ## Samples
 

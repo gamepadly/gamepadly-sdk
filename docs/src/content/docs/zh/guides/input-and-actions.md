@@ -49,7 +49,9 @@ actions.axis('moveX'); // -1..1，取摇杆、按键和键盘中最强的那个
 
 轴上的摇杆默认有 `0.08` 的死区，可以在轴上设置 `deadzone` 修改；`invert: true` 会反转符号。
 
-默认情况下，动作映射在 `window` 上监听键盘和鼠标事件，并对空格、方向键和 Tab 调用 `preventDefault()`（焦点在表单里时除外），这样页面不会滚动。传 `attachWindowListeners: false`、`mouseTarget` 或 `preventDefaultKeys: false` 可以改变这些行为。
+默认情况下，动作映射在 `window` 上监听键盘和鼠标事件，并对空格、方向键和 Tab 调用 `preventDefault()`（焦点在表单里时除外），这样页面不会滚动。源自可编辑表单（`<input>`、`<textarea>`、`<select>`、`contentEditable`，包括 Shadow DOM 内）的按键和点击会被自动忽略，获得焦点的交互控件（`<button>`、`<a>`、`<summary>`）也保留原生的空格和回车激活行为，同时不影响游戏里的 `Escape` 暂停键。传 `attachWindowListeners: false`、`mouseTarget` 或 `preventDefaultKeys: false` 可以改变监听行为。
+
+如果游戏打开弹窗或切走焦点时可能拦住 `keyup`，可以调用 `actions.clearHeld()`：它会清空按住的键鼠状态和长按计时器，但保留 DOM 监听；在 `clearHeld()` 或失焦期间仍被按住的实体手柄按键也会保持边沿抑制，松开前不会再次触发 `justPressed()` 或 `repeated()`。
 
 ## 原始状态
 

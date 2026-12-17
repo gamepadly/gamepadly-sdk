@@ -5,7 +5,7 @@ sidebar:
   order: 4
 ---
 
-每次触觉调用都会选用手柄最好的输出（DualSense 音圈、Switch Pro HD 震动、Xbox 扳机马达或双马达震动），并返回实际用的是哪一路。见[触觉路由](/sdk/zh/start/tiers#触觉路由)。
+每次触觉调用都会选用当前最好的输出（DualSense 音圈、Switch Pro HD 震动、Xbox 扳机马达、双马达震动，或无实体手柄时的安卓手机振动回退），并返回实际用的是哪一路。见[触觉路由](/sdk/zh/start/tiers#触觉路由)。
 
 ## 预设
 
@@ -61,6 +61,16 @@ engine.stop();
 - `p1.triggers.pulseImpulse({ left, right, durationMs })`：Xbox 扳机马达。
 - `p1.haptics.stop()`：停止这个手柄上的所有效果。
 
+## 移动端回退
+
+在未连接实体手柄的触屏手机和平板上，`playPreset()`、`pulse()`、`sweep()`、`rumble()`、`playComboPreset()` 以及 VCM/Quad 样本路由会自动回退到安卓浏览器的 `navigator.vibrate()`，并返回 `'mobile_vibrate'`。
+
+- **手势门控与节流**：调用前会检查用户激活状态（`navigator.userActivation.hasBeenActive`），避免冷启动触发浏览器拦截警告；高频连续事件会自动节流，但更强的重击会抢占当前弱振动。
+- **与 `@gamepadly/sdk/handheld` 协作**：虚拟掌机的按键短促触感不会打断正在播放的游戏爆炸或扫频效果。
+- **iOS WebKit 限制**：iOS Safari 和 Chrome iOS 不支持 `navigator.vibrate()`，游戏内触觉调用会返回 `'none'`（`@gamepadly/sdk/handheld` 在 iOS 17.4+ 上仍可为按键提供 WebKit Taptic 轻触反馈）。
+
+如果直接调用底层路由函数（`routeTactilePreset()`、`routeHapticPulse()`、`routeHapticSweep()`），在 `HapticRouteContext` 里传入 `allowMobileVibrate: true` 即可启用同样的移动端回退。
+
 ## 安全
 
-SDK 会限制 Switch Pro 的振幅，每个效果结束时发送一个中性数据包，并在 `pagehide` 和 `hub.dispose()` 时复位震动、扳机和持续效果。你不需要自己在页面退出时停止效果。
+SDK 会限制 Switch Pro 的振幅，每个效果结束时发送中性数据包，并在 `pagehide`、失焦和 `hub.dispose()` 时复位震动、扳机、持续效果以及正在进行的手机振动（`navigator.vibrate(0)`）。你不需要自己在页面退出时停止效果。

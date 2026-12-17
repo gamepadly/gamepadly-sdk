@@ -16,6 +16,7 @@ This file is written for coding agents. Follow it top to bottom: pick a recipe, 
 | A game already works with keyboard (and maybe mouse), and you should not rewrite its input code | **Recipe A: bridge** (`@gamepadly/sdk/bridge`) |
 | You are writing the game's input code (new game, or a game you are refactoring) | **Recipe B: action map** (`p1.createActions()`) |
 | The user wants DualSense adaptive triggers, Switch Pro HD Rumble, gyro or touchpad | Add **Recipe C: WebHID upgrade** on top of A or B |
+| The game should also work on touch phones without a physical controller | Add **Virtual handheld** (`@gamepadly/sdk/handheld`, section 9) |
 | Any of the above | Always add **Recipe D: test without a controller** |
 | A single HTML file with no build step | Import from the CDN (section 2), then use A or B |
 | The game uses Three.js, Phaser or React | A or B as above, plus the framework recipe: [Three.js](https://gamepadly.com/sdk/recipes/three-js.md), [Phaser](https://gamepadly.com/sdk/recipes/phaser.md), [React](https://gamepadly.com/sdk/recipes/react.md) |
@@ -299,9 +300,32 @@ Also: `l1`, `r1`, `l2Btn`, `r2Btn` (digital), `l3`, `r3`, D-pad `up` / `down` / 
 
 If `p1.input.getState().mapping` is `'nonstandard'` (more common in Firefox, Safari and some third-party pads), button positions may be wrong. Show a hint, offer WebHID for DualSense / Switch Pro, or pass `createGamepadly({ gamepadMappings: [...] })` (see https://gamepadly.com/sdk/guides/buttons-and-layouts.md).
 
-## 9. Optional: DualSense speaker and 4-channel audio
+## 9. Optional modules: virtual handheld and DualSense 4-channel audio
 
-Only when the user asks for it. Windows + USB DualSense only; everything else falls back automatically. Import from `@gamepadly/sdk/link`, connect only from a click, and never make gameplay depend on it. Guide: https://gamepadly.com/sdk/guides/link.md
+### Virtual handheld (`@gamepadly/sdk/handheld`)
+
+When a game needs touch controls on phones without overlapping the canvas, wrap the container with `mountHandheld()` (or the `<gamepadly-handheld>` element via `defineHandheldElement()`). It auto-switches between landscape Switch grips (`'switch'`) and portrait Pocket layout (`'pocket'`), fuses into `hub.active` / `hub.player(0)` without polluting `hub.getSlots()`, and can also inject into `navigator.getGamepads()` (`injectGamepadApi: true`) for non-SDK games.
+
+```ts
+import { createGamepadly } from '@gamepadly/sdk';
+import { mountHandheld } from '@gamepadly/sdk/handheld';
+
+const hub = createGamepadly();
+const shell = mountHandheld(container, {
+  target: hub,
+  layout: 'auto',
+  theme: 'graphite',
+  labelStyle: 'nintendo',
+});
+// Fold to transparent passthrough when a physical controller connects:
+hub.onCapabilitiesChange(() => shell.setEnabled(hub.getSlots().length === 0));
+```
+
+Guide: https://gamepadly.com/sdk/guides/handheld.md
+
+### DualSense speaker and 4-channel audio (`@gamepadly/sdk/link`)
+
+Only when the user asks for it. Windows + USB DualSense only; everything else falls back automatically. Import from `@gamepadly/sdk/link`, connect only from a click, and never make gameplay depend on it. On iOS Safari / Chrome iOS, call `audio.unlockPcOutputSync()` synchronously inside a touch/click gesture to unlock PC/mobile Web Audio without crossing an `await`. Guide: https://gamepadly.com/sdk/guides/link.md
 
 ## 10. Rules
 
@@ -329,6 +353,7 @@ Only when the user asks for it. Windows + USB DualSense only; everything else fa
 - Add a controller in 5 minutes: https://gamepadly.com/sdk/start/add-controller.md
 - Framework recipes: https://gamepadly.com/sdk/recipes/three-js.md, https://gamepadly.com/sdk/recipes/phaser.md, https://gamepadly.com/sdk/recipes/react.md
 - Controller UX (button prompts, pause on disconnect, menus, remapping): https://gamepadly.com/sdk/guides/controller-ux.md
+- Virtual handheld shell for touch screens: https://gamepadly.com/sdk/guides/handheld.md
 - Examples (single HTML files you can copy): https://gamepadly.com/sdk/examples
 - All docs as one text file: https://gamepadly.com/sdk/llms-full.txt (guides only: https://gamepadly.com/sdk/llms-small.txt)
 - Troubleshooting (controller not detected, game ignores it, WebHID fails in an iframe, haptics return 'none'): https://gamepadly.com/sdk/troubleshooting.md

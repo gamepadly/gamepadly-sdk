@@ -50,6 +50,8 @@ hub.onCapabilitiesChange(({ slots, active }) => {
 
 ```ts
 connectButton.onclick = () => hub.connectWebHID(); // 必须在点击里调用
+// 或者把浏览器设备选择器限定到单个品牌：
+ps5Button.onclick = () => hub.connectWebHID({ brand: 'sony' }); // 'sony' | 'nintendo'
 await hub.reconnectAuthorized(); // 重新连接玩家之前授权过的手柄，不会弹窗
 await hub.disconnectWebHID(); // 断开活动手柄；传入槽位 ID 断开其他手柄
 await hub.disconnectWebHID('hid-1', { forget: true }); // 同时撤销浏览器授权

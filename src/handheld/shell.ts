@@ -52,7 +52,7 @@ export interface HandheldShellOptions {
   fullscreen?: boolean;
   /** Optional active-button/axis highlighting metadata so players immediately spot the controls a game uses. */
   activeControls?: HandheldControlHighlight;
-  /** Optional tactile vibration pulse on supported Android browsers (default `true`; silent no-op on iOS/desktop). */
+  /** Optional tactile feedback on button/stick presses: `navigator.vibrate()` on Android and WebKit Taptic tick on iOS 17.4+ (default `true`; silent no-op on desktop). */
   haptics?: boolean;
   /** Fired on first/any user gesture inside the handheld controls (useful for unlocking host Web Audio). */
   onUserGesture?: () => void;

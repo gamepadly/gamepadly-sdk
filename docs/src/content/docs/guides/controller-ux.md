@@ -114,6 +114,8 @@ menu closes, it sees South held and jumps on the first frame. Two ways to avoid 
 
 - Or, if you create the game's action map when the game starts, pass `ignoreHeldOnStart: true`. Actions whose
   inputs are held at that moment stay released until they are let go.
+- When opening a host modal or overlay mid-game that may intercept `keyup`, call `actions.clearHeld()` to release
+  stuck keys and repeat timers while keeping any still-held controller buttons suppressed until released.
 
 ## Let players remap buttons
 

@@ -91,6 +91,7 @@ One call — `p1.haptics.playPreset('recoil')` — automatically picks the best 
 | DualSense | One WebHID click in desktop Chrome / Edge (L1) | Adaptive triggers, gyro, touchpad, lightbar + dual-motor rumble | `'dual_rumble'` |
 | Xbox Series (Chrome / Edge) | Nothing — Gamepad API (L0) | Trigger motors + dual-motor rumble | `'impulse_triggers'` |
 | Any standard controller | Nothing — Gamepad API (L0) | Dual-motor rumble (up to 4 players) | `'dual_rumble'` |
+| Touch phone / tablet (Android, no physical controller) | Nothing (`navigator.vibrate()`) | Short phone vibration for game events (iOS WebKit unsupported) | `'mobile_vibrate'` |
 | No controller | Nothing | No-op; game keeps running | `'none'` |
 
 Verified on real hardware on **Windows (Chrome & Edge)**; macOS, Linux, Firefox, Safari, and mobile are implemented but not yet hardware-verified ([compatibility matrix](https://github.com/gamepadly/gamepadly-sdk/blob/main/COMPATIBILITY.md)). Built to be hardware-safe: never writes firmware or NVRAM, caps Switch Pro rumble at `0.85`, resets motors/triggers/lightbar on page close, and never probes local ports on load.

@@ -59,6 +59,8 @@ A DualSense or Switch Pro connected through both the Gamepad API and WebHID appe
 
 ```ts
 connectButton.onclick = () => hub.connectWebHID(); // must be inside a click
+// Or restrict the browser picker to a single brand:
+ps5Button.onclick = () => hub.connectWebHID({ brand: 'sony' }); // 'sony' | 'nintendo'
 await hub.reconnectAuthorized(); // reattach controllers the player approved before, no prompt
 await hub.disconnectWebHID(); // the active controller; pass a slot ID for another
 await hub.disconnectWebHID('hid-1', { forget: true }); // also revoke the browser permission

@@ -17,12 +17,16 @@ const audio = createLinkAudio();
 const hub = createGamepadly({ audio });
 const p1 = hub.player(0);
 
-soundButton.onclick = () => audio.initPcOutput(); // 浏览器只在点击后才开始播放音频
+soundButton.onclick = () => {
+  audio.unlockPcOutputSync(); // 同步解锁，兼容 iOS Safari / Chrome iOS 和桌面浏览器
+};
 
 p1.audio.playPcTone({ freqHz: 880, durationMs: 80, intensity: 0.4 });
 p1.audio.playPcNoise({ durationMs: 200, freqHz: 1200, filterType: 'bandpass', pan: -0.3 });
 p1.audio.playControllerSpeakerTone({ freqHz: 660, durationMs: 120 }); // 有四声道音频时从 DualSense 扬声器播放
 ```
+
+建议在 `pointerdown`、`touchend`、`click` 或 `keydown` 回调里同步调用 `audio.unlockPcOutputSync()`。与跨 `await` 微任务的异步初始化不同，它会在当前用户手势调用栈里直接建好 PC 总线、在 iOS 上同步 `navigator.audioSession.type` 为 `'playback'`（未静音时不受硬件静音拨片影响）、预热 `AudioContext`，并从 `'interrupted'` 或 `'closed'` 状态恢复。如果需要指定桌面输出设备（`sinkId`），再使用 `await audio.initPcOutput(sinkId)`。当 `AudioContext` 尚未进入 `'running'` 状态时，`playPcTone()`、`playPcNoise()` 和非循环 PC `playSample()` 会自动跳过，不会积压在解锁瞬间同时炸响。
 
 ## 音频样本
 
