@@ -95,7 +95,7 @@
     </footer>
 
     <script type="module">
-      import { createGamepadly, getButtonLabel, mountHandheld } from 'https://esm.sh/@gamepadly/sdk@0.15.0/browser';
+      import { createGamepadly, getButtonLabel, mountHandheld } from 'https://esm.sh/@gamepadly/sdk@0.15.1/browser';
 
       const $ = (id) => document.getElementById(id);
       const canvas = $('game');
@@ -122,7 +122,7 @@
       let resolvedLayout = 'switch';
 
       const ACTIVE_CONTROLS = {
-        activeButtons: ['cross', 'square', 'up', 'down', 'left', 'right'],
+        activeButtons: ['south', 'west', 'up', 'down', 'left', 'right'],
         activeAxes: ['leftStick', 'r2'],
         analogTriggers: true,
       };

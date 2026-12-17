@@ -6,6 +6,12 @@ and tooling changes are not listed.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). While the SDK is at `0.x`, a minor
 version (`0.x.0`) can change behavior, always with migration notes here; a patch version (`0.x.y`) only fixes bugs.
 
+## [0.15.1] - 2026-12-17
+
+### Fixed
+- Widened `@gamepadly/sdk/handheld` `HandheldControlHighlight.activeButtons`, `isHandheldControlActive()`, and `HandheldController.setButton()` to accept position-based `ButtonInput` aliases (`south`, `east`, `west`, `north`, `start`, `select`, `home`) alongside SDK base button names (`cross`, `circle`, `square`, `triangle`, ...).
+- Standardized listener error log prefixes in `DualSenseControllerManager` to `[@gamepadly/sdk]`.
+
 ## [0.15.0] - 2026-12-17
 
 ### Added
