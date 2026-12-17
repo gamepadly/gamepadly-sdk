@@ -105,6 +105,27 @@ for (const file of exampleFiles) {
     const code = m[0].replace(/https:\/\/esm\.sh\/@gamepadly\/sdk@[\w.-]+\/browser/g, '@gamepadly/sdk/browser');
     blocks.push({ where: `${rel}:${line}`, code, tsx: false });
   }
+  // Ensure playground.html preset button values stay valid against TACTILE_PRESETS / TRIGGER_PRESETS.
+  if (path.basename(file) === 'playground.html') {
+    const collectBtnValues = (id) => {
+      const m = text.match(new RegExp(`<div[^>]*id="${id}"[^>]*>([\\s\\S]*?)<\\/div>`));
+      return m ? [...m[1].matchAll(/value="([^"]+)"/g)].map((x) => x[1]) : [];
+    };
+    const hapticVals = collectBtnValues('presets');
+    const triggerVals = collectBtnValues('triggers');
+    if (hapticVals.length && triggerVals.length) {
+      blocks.push({
+        where: `${rel}:1`,
+        code: [
+          `import type { TactilePresetId, TriggerPresetId } from '@gamepadly/sdk';`,
+          `const _h: TactilePresetId[] = ${JSON.stringify(hapticVals)};`,
+          `const _t: TriggerPresetId[] = ${JSON.stringify(triggerVals)};`,
+          `void _h; void _t;`,
+        ].join('\n'),
+        tsx: false,
+      });
+    }
+  }
 }
 
 fs.rmSync(work, { recursive: true, force: true });

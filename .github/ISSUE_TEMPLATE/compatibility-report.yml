@@ -1,0 +1,43 @@
+name: Hardware / OS Compatibility Report
+description: Report real-hardware test results for an OS, browser, or controller to update COMPATIBILITY.md
+title: "[Compat]: "
+labels: ["compatibility"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing `@gamepadly/sdk` on real hardware! Confirmed reports help promote entries in `COMPATIBILITY.md` from **Implemented (Untested)** to **Verified**.
+        You can run quick tests without building anything at https://gamepadly.com/sdk/examples.
+  - type: input
+    id: controller
+    attributes:
+      label: Controller model & connection
+      description: Exact controller model, transport (USB-C / Bluetooth / dongle), and Vendor/Product ID if visible in `navigator.getGamepads()[0].id`.
+      placeholder: "e.g. DualSense (Bluetooth), Switch Pro (USB-C), 8BitDo Ultimate 2C (2.4GHz)"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: OS & browser version
+      placeholder: "e.g. macOS 15.2 / Chrome 134, Ubuntu 24.04 / Firefox 136, iOS 18.3 / Safari"
+    validations:
+      required: true
+  - type: checkboxes
+    id: tiers
+    attributes:
+      label: What worked?
+      options:
+        - label: L0 standard input (sticks, triggers, face buttons, D-pad)
+        - label: L0 dual-motor rumble / Xbox impulse triggers
+        - label: L1 WebHID (DualSense adaptive triggers / gyro / touchpad / lightbar, or Switch Pro HD Rumble / gyro)
+        - label: Virtual handheld shell (`@gamepadly/sdk/handheld`) or Android mobile vibration fallback
+        - label: L2 DualSense 4-channel audio (`setSinkId` or Link)
+  - type: textarea
+    id: details
+    attributes:
+      label: What did not work, mapping notes, or raw gamepad.id
+      description: If `mapping` was reported as `nonstandard`, include `pad.id`, `pad.mapping`, and any swapped buttons/axes.
+      placeholder: "Observed behavior, error messages, or console output..."
+    validations:
+      required: true

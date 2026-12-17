@@ -79,6 +79,7 @@ Buttons are named by position (`south` = Xbox A, PlayStation Cross, Nintendo B),
 
 - **No build step?** Load the single-file browser bundle from CDN → [Installation](https://gamepadly.com/sdk/start/installation)
 - **Using a framework?** Recipes for [Three.js](https://gamepadly.com/sdk/recipes/three-js), [Phaser](https://gamepadly.com/sdk/recipes/phaser), and [React](https://gamepadly.com/sdk/recipes/react)
+- **Touch phones & tablets?** Wrap any game with zero screen overlap in a Switch/Pocket [virtual handheld shell](https://gamepadly.com/sdk/guides/handheld) (`@gamepadly/sdk/handheld`)
 
 ## Adaptive haptics & capability tiers
 
@@ -102,15 +103,21 @@ Single HTML files with built-in simulation (no controller required). You can als
 
 <table>
   <tr>
-    <td width="33%" align="center" valign="top">
+    <td width="50%" align="center" valign="top">
       <a href="https://gamepadly.com/sdk/examples/bridge-arcade"><img src="https://raw.githubusercontent.com/gamepadly/gamepadly-sdk/main/docs/src/assets/example-bridge-arcade.png" alt="Keyboard arcade shooter played with a controller" /></a><br />
       <a href="https://gamepadly.com/sdk/examples/bridge-arcade"><b>Keyboard → controller</b></a> · <a href="https://github.com/gamepadly/gamepadly-sdk/blob/main/examples/bridge-arcade.html">Source</a>
     </td>
-    <td width="33%" align="center" valign="top">
+    <td width="50%" align="center" valign="top">
       <a href="https://gamepadly.com/sdk/examples/playground"><img src="https://raw.githubusercontent.com/gamepadly/gamepadly-sdk/main/docs/src/assets/example-playground.png" alt="Haptics playground with presets, triggers and lightbar" /></a><br />
       <a href="https://gamepadly.com/sdk/examples/playground"><b>Haptics playground</b></a> · <a href="https://github.com/gamepadly/gamepadly-sdk/blob/main/examples/playground.html">Source</a>
     </td>
-    <td width="33%" align="center" valign="top">
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="https://gamepadly.com/sdk/examples/handheld"><img src="https://raw.githubusercontent.com/gamepadly/gamepadly-sdk/main/docs/src/assets/example-handheld.png" alt="Virtual handheld Shadow DOM Switch and Pocket chassis wrapping a canvas game" /></a><br />
+      <a href="https://gamepadly.com/sdk/examples/handheld"><b>Virtual handheld shell</b></a> · <a href="https://github.com/gamepadly/gamepadly-sdk/blob/main/examples/handheld.html">Source</a>
+    </td>
+    <td width="50%" align="center" valign="top">
       <a href="https://gamepadly.com/sdk/examples/diagnostics"><img src="https://raw.githubusercontent.com/gamepadly/gamepadly-sdk/main/docs/src/assets/example-diagnostics.png" alt="Custom controller tester with circularity and drift" /></a><br />
       <a href="https://gamepadly.com/sdk/examples/diagnostics"><b>Controller diagnostics</b></a> · <a href="https://github.com/gamepadly/gamepadly-sdk/blob/main/examples/diagnostics.html">Source</a>
     </td>
@@ -174,4 +181,4 @@ pnpm docs:dev     # local docs site at http://127.0.0.1:4321/sdk
 
 ---
 
-While at `0.x`, minor releases may change behavior with migration notes in [`CHANGELOG.md`](https://github.com/gamepadly/gamepadly-sdk/blob/main/CHANGELOG.md). Security reports: [`SECURITY.md`](https://github.com/gamepadly/gamepadly-sdk/blob/main/SECURITY.md). License: [`MIT`](https://github.com/gamepadly/gamepadly-sdk/blob/main/LICENSE).
+While at `0.x`, minor releases may change behavior with migration notes in [`CHANGELOG.md`](https://github.com/gamepadly/gamepadly-sdk/blob/main/CHANGELOG.md). Contributing: [`CONTRIBUTING.md`](https://github.com/gamepadly/gamepadly-sdk/blob/main/CONTRIBUTING.md). Security reports: [`SECURITY.md`](https://github.com/gamepadly/gamepadly-sdk/blob/main/SECURITY.md). License: [`MIT`](https://github.com/gamepadly/gamepadly-sdk/blob/main/LICENSE).

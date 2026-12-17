@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="canonical" href="https://gamepadly.com/sdk/examples/handheld" />
+    <title>Virtual Handheld Shell (Switch / Pocket) - @gamepadly/sdk/handheld</title>
+    <style>
+      /* Shared by the four examples */
+      :root { --ink: #1c1c1e; --muted: #6e6e73; --line: #e5e5ea; --soft: #f2f2f7; --blue: #007aff; color: var(--ink); font: 14px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif; }
+      body { max-width: 992px; margin: auto; padding: 0 24px 40px; }
+      a { color: var(--blue); text-decoration: none; }
+      nav, header, footer, .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+      nav, header, footer { justify-content: space-between; }
+      nav { min-height: 72px; border-bottom: 1px solid var(--line); }
+      nav img { height: 36px; vertical-align: middle; }
+      nav a, footer a { color: var(--muted); font-size: 13px; }
+      header { padding: 32px 0 20px; }
+      footer { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+      h1 { margin: 0 0 6px; font-size: clamp(28px, 4vw, 36px); line-height: 1.15; letter-spacing: -.04em; font-weight: 650; }
+      p { margin: 0; }
+      .muted { color: var(--muted); font-size: 13px; }
+      button, select { min-height: 38px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: inherit; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+      button:hover { background: var(--soft); }
+      .primary, [aria-pressed='true'] { background: var(--blue); border-color: var(--blue); color: #fff; }
+      .primary:hover, [aria-pressed='true']:hover { background: #0066d6; }
+      .pill { padding: 4px 9px; border-radius: 7px; background: var(--soft); color: var(--muted); font-size: 12px; }
+      .ok { background: #e8f8ee; color: #1a7f37; }
+      :focus-visible { outline: 3px solid #007aff66; outline-offset: 2px; }
+      @media (max-width: 640px) { body { padding: 0 16px 28px; } button, select { min-height: 44px; } }
+
+      /* This page */
+      .stage-wrap { margin: 16px auto 14px; width: 100%; }
+      .stage-wrap[data-preview='pocket'] { max-width: 390px; }
+      #handheld-host { width: 100%; }
+      #game { display: block; width: 100%; height: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #0b1220; }
+      .bezel-bar { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 0 4px; color: rgba(255, 255, 255, 0.78); font: 600 11px/1 ui-monospace, Consolas, monospace; letter-spacing: .04em; }
+      .status-bar { justify-content: space-between; margin-top: 12px; }
+    </style>
+  </head>
+  <body>
+    <nav>
+      <a href="https://gamepadly.com/sdk/examples"><img src="https://gamepadly.com/brand/gamepadly-lockup-light.svg" alt="Gamepadly" width="120" height="36" /> / Examples</a>
+      <div class="row"><a href="https://gamepadly.com/sdk">SDK docs ↗</a><a href="https://github.com/gamepadly/gamepadly-sdk" target="_blank" rel="noopener">GitHub ↗</a></div>
+    </nav>
+    <header>
+      <div>
+        <h1>Virtual handheld shell</h1>
+        <p class="muted">Shadow DOM Switch &amp; Pocket touch chassis around any web game. Zero screen overlap.</p>
+      </div>
+      <div class="row">
+        <select id="layout" aria-label="Layout">
+          <option value="auto" selected>Auto (viewport)</option>
+          <option value="switch">Switch (landscape)</option>
+          <option value="pocket">Pocket (portrait)</option>
+        </select>
+        <select id="theme" aria-label="Theme">
+          <option value="graphite" selected>Graphite</option>
+          <option value="classic">Classic</option>
+          <option value="midnight">Midnight</option>
+        </select>
+        <select id="labels" aria-label="Labels">
+          <option value="nintendo" selected>Nintendo</option>
+          <option value="standard">Standard</option>
+          <option value="numbered">Numbered</option>
+        </select>
+      </div>
+    </header>
+
+    <div class="stage-wrap" id="stageWrap" data-preview="auto">
+      <div id="handheld-host">
+        <canvas id="game" width="960" height="540" aria-label="Orb arena controlled by the virtual handheld, keyboard, or a physical controller"></canvas>
+        <div slot="bezel" class="bezel-bar">
+          <span id="hudScore">ORBS 0</span>
+          <span id="hudThrottle">ZR 0%</span>
+          <span id="hudMode">SWITCH · GRAPHITE</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="row status-bar">
+      <div class="row" role="status">
+        <span class="pill ok" id="inputPill">Virtual handheld active · drag stick, slide ZR, or press keys</span>
+        <span class="pill" id="shimPill">Gamepad API shim: off</span>
+      </div>
+      <div class="row">
+        <button id="toggleShell" aria-pressed="true">Shell: On</button>
+        <button id="toggleShim" aria-pressed="false">Inject Gamepad API</button>
+      </div>
+    </div>
+
+    <footer>
+      <span>One HTML file · SDK from npm · No build step</span>
+      <div class="row"><a href="https://gamepadly.com/sdk/guides/handheld">Guide ↗</a><a href="https://github.com/gamepadly/gamepadly-sdk/blob/main/examples/handheld.html" target="_blank" rel="noopener">View source ↗</a></div>
+    </footer>
+
+    <script type="module">
+      import { createGamepadly, getButtonLabel, mountHandheld } from 'https://esm.sh/@gamepadly/sdk@0.15.0/browser';
+
+      const $ = (id) => document.getElementById(id);
+      const canvas = $('game');
+      const ctx = canvas.getContext('2d');
+      const host = $('handheld-host');
+      const stageWrap = $('stageWrap');
+
+      const hub = createGamepadly();
+      const p1 = hub.player(0);
+      const actions = p1.createActions({
+        actions: {
+          boost: ['south', 'Space'],
+          pulse: ['west', 'KeyE', 'ShiftLeft'],
+        },
+        axes: {
+          moveX: { stick: 'lx', negativeKeys: ['KeyA', 'ArrowLeft'], positiveKeys: ['KeyD', 'ArrowRight'] },
+          moveY: { stick: 'ly', negativeKeys: ['KeyW', 'ArrowUp'], positiveKeys: ['KeyS', 'ArrowDown'] },
+        },
+      });
+
+      let shell = null;
+      let shellEnabled = true;
+      let injectShim = false;
+      let resolvedLayout = 'switch';
+
+      const ACTIVE_CONTROLS = {
+        activeButtons: ['cross', 'square', 'up', 'down', 'left', 'right'],
+        activeAxes: ['leftStick', 'r2'],
+        analogTriggers: true,
+      };
+
+      function getCurrentLegends() {
+        const style = $('labels').value;
+        if (style === 'standard') return { trigger: 'RT', boost: 'A', pulse: 'X', brand: 'xbox' };
+        if (style === 'numbered') return { trigger: 'R2', boost: 'A', pulse: 'X', brand: 'generic' };
+        return { trigger: 'ZR', boost: 'B', pulse: 'Y', brand: 'nintendo' };
+      }
+
+      function syncStageWidth() {
+        // Only narrow the desktop preview wrapper when Pocket is explicitly chosen while the shell is visible.
+        stageWrap.dataset.preview = shellEnabled && $('layout').value === 'pocket' ? 'pocket' : 'auto';
+      }
+
+      function syncBezelLabel(mode = resolvedLayout) {
+        resolvedLayout = mode;
+        $('hudMode').textContent = `${mode.toUpperCase()} · ${$('theme').value.toUpperCase()}`;
+      }
+
+      function syncShimPill() {
+        if (!injectShim) {
+          $('shimPill').textContent = 'Gamepad API shim: off';
+          $('shimPill').classList.remove('ok');
+          return;
+        }
+        const pads = typeof navigator.getGamepads === 'function' ? [...navigator.getGamepads()].filter(Boolean) : [];
+        const shimPad = pads.find((p) => p.id.startsWith('Gamepadly Virtual Handheld'));
+        $('shimPill').textContent = !shellEnabled
+          ? 'Gamepad API shim: paused (shell off)'
+          : shimPad
+            ? `Gamepad API shim: on (index ${shimPad.index})`
+            : 'Gamepad API shim: on';
+        $('shimPill').classList.toggle('ok', Boolean(shellEnabled && shimPad));
+      }
+
+      function remountShell() {
+        if (shell) {
+          shell.dispose();
+          shell = null;
+        }
+        syncStageWidth();
+        shell = mountHandheld(host, {
+          target: hub,
+          enabled: shellEnabled,
+          layout: $('layout').value,
+          theme: $('theme').value,
+          labelStyle: $('labels').value,
+          injectGamepadApi: injectShim,
+          activeControls: ACTIVE_CONTROLS,
+          onLayoutChange: (mode) => syncBezelLabel(mode),
+        });
+        syncBezelLabel(shell.getLayout());
+        syncShimPill();
+      }
+
+      remountShell();
+
+      $('layout').onchange = () => {
+        // Update wrapper width before setLayout() so Pocket -> Auto measures full desktop width.
+        syncStageWidth();
+        shell.setLayout($('layout').value);
+        syncBezelLabel(shell.getLayout());
+      };
+      $('theme').onchange = () => { shell.setTheme($('theme').value); syncBezelLabel(); };
+      $('labels').onchange = () => shell.setLabelStyle($('labels').value);
+      $('toggleShell').onclick = () => {
+        shellEnabled = !shellEnabled;
+        syncStageWidth();
+        shell.setEnabled(shellEnabled);
+        $('toggleShell').setAttribute('aria-pressed', String(shellEnabled));
+        $('toggleShell').textContent = shellEnabled ? 'Shell: On' : 'Shell: Off (passthrough)';
+        syncShimPill();
+      };
+      $('toggleShim').onclick = () => {
+        injectShim = !injectShim;
+        $('toggleShim').setAttribute('aria-pressed', String(injectShim));
+        remountShell();
+      };
+
+      // Minimal orb-collector sandbox rendered inside the recessed handheld screen.
+      const craft = { x: 480, y: 270, vx: 0, vy: 0, angle: -Math.PI / 2, boost: 0 };
+      const waves = [];
+      const sparks = [];
+      let score = 0;
+      let last = performance.now();
+
+      const spawnOrb = (i) => ({
+        x: 110 + ((i * 197 + Math.random() * 140) % 740),
+        y: 90 + ((i * 131 + Math.random() * 120) % 360),
+        r: 14,
+        hue: [195, 42, 152, 332, 265][i % 5],
+        phase: i * 1.1,
+      });
+      const orbs = Array.from({ length: 6 }, (_, i) => spawnOrb(i));
+
+      let rafId = 0;
+      function frame(now) {
+        const dt = Math.max(0, Math.min(0.05, (now - last) / 1000));
+        last = now;
+        const input = p1.input.getState();
+        actions.update(input, now);
+
+        const dpadX = (input.buttons.right ? 1 : 0) - (input.buttons.left ? 1 : 0);
+        const dpadY = (input.buttons.down ? 1 : 0) - (input.buttons.up ? 1 : 0);
+        let mx = actions.axis('moveX') + dpadX;
+        let my = actions.axis('moveY') + dpadY;
+        const mag = Math.hypot(mx, my);
+        if (mag > 1) { mx /= mag; my /= mag; }
+        const throttle = input.r2;
+
+        if (actions.justPressed('boost')) {
+          craft.boost = 0.28;
+          craft.vx += Math.cos(craft.angle) * 420;
+          craft.vy += Math.sin(craft.angle) * 420;
+          p1.haptics.playPreset('boost');
+        }
+        if (actions.justPressed('pulse')) {
+          waves.push({ x: craft.x, y: craft.y, r: 24, life: 1 });
+          p1.haptics.playPreset('click');
+        }
+
+        const speed = 320 + throttle * 300 + (craft.boost > 0 ? 220 : 0);
+        craft.boost = Math.max(0, craft.boost - dt);
+        craft.vx += (mx * speed - craft.vx) * Math.min(1, dt * 8);
+        craft.vy += (my * speed - craft.vy) * Math.min(1, dt * 8);
+        if (Math.hypot(mx, my) > 0.12) craft.angle = Math.atan2(my, mx);
+        craft.x = Math.max(36, Math.min(924, craft.x + craft.vx * dt));
+        craft.y = Math.max(36, Math.min(504, craft.y + craft.vy * dt));
+
+        for (const w of waves) {
+          w.r += 420 * dt;
+          w.life -= dt * 1.9;
+          for (const o of orbs) {
+            const dx = craft.x - o.x, dy = craft.y - o.y, d = Math.hypot(dx, dy);
+            if (d < w.r + 36 && d > 8) { o.x += (dx / d) * 240 * dt; o.y += (dy / d) * 240 * dt; }
+          }
+        }
+        for (let i = waves.length - 1; i >= 0; i--) if (waves[i].life <= 0) waves.splice(i, 1);
+
+        for (let i = 0; i < orbs.length; i++) {
+          const o = orbs[i];
+          o.phase += dt * 3;
+          if (Math.hypot(craft.x - o.x, craft.y - o.y) < o.r + 22) {
+            score += 1;
+            p1.haptics.playPreset('marble_click', { pan: (o.x / 960) * 2 - 1 });
+            for (let k = 0; k < 14; k++) {
+              const a = (Math.PI * 2 * k) / 14;
+              sparks.push({ x: o.x, y: o.y, vx: Math.cos(a) * 190, vy: Math.sin(a) * 190, life: 1, hue: o.hue });
+            }
+            orbs[i] = spawnOrb(i + score);
+          }
+        }
+        for (let i = sparks.length - 1; i >= 0; i--) {
+          const s = sparks[i];
+          s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt * 2.2;
+          if (s.life <= 0) sparks.splice(i, 1);
+        }
+
+        // Draw arena
+        const bg = ctx.createRadialGradient(480, 260, 40, 480, 270, 560);
+        bg.addColorStop(0, '#1e3a5f');
+        bg.addColorStop(1, '#0b1220');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, 960, 540);
+
+        ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+        ctx.lineWidth = 1;
+        for (let x = 80; x < 960; x += 80) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 540); ctx.stroke(); }
+        for (let y = 90; y < 540; y += 90) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(960, y); ctx.stroke(); }
+
+        for (const w of waves) {
+          ctx.strokeStyle = `rgba(90, 200, 250, ${Math.max(0, w.life * 0.85)})`;
+          ctx.lineWidth = 4;
+          ctx.beginPath(); ctx.arc(w.x, w.y, w.r, 0, Math.PI * 2); ctx.stroke();
+        }
+        for (const o of orbs) {
+          const pulse = 1 + Math.sin(o.phase) * 0.12;
+          ctx.fillStyle = `hsla(${o.hue}, 92%, 62%, 0.24)`;
+          ctx.beginPath(); ctx.arc(o.x, o.y, o.r * 1.85 * pulse, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = `hsl(${o.hue}, 95%, 64%)`;
+          ctx.beginPath(); ctx.arc(o.x, o.y, o.r * pulse, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,0.75)';
+          ctx.beginPath(); ctx.arc(o.x - 4, o.y - 4, 4, 0, Math.PI * 2); ctx.fill();
+        }
+        for (const s of sparks) {
+          ctx.fillStyle = `hsla(${s.hue}, 95%, 72%, ${Math.max(0, s.life)})`;
+          ctx.beginPath(); ctx.arc(s.x, s.y, 3.5, 0, Math.PI * 2); ctx.fill();
+        }
+
+        // Draw player craft
+        ctx.save();
+        ctx.translate(craft.x, craft.y);
+        ctx.rotate(craft.angle);
+        if (throttle > 0.05 || craft.boost > 0) {
+          ctx.fillStyle = craft.boost > 0 ? '#5ac8fa' : '#ff9f0a';
+          const flame = 14 + throttle * 26 + (craft.boost > 0 ? 18 : 0);
+          ctx.beginPath(); ctx.moveTo(-16, -7); ctx.lineTo(-16 - flame, 0); ctx.lineTo(-16, 7); ctx.closePath(); ctx.fill();
+        }
+        ctx.fillStyle = '#0a84ff';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(24, 0); ctx.lineTo(-16, -15); ctx.lineTo(-9, 0); ctx.lineTo(-16, 15); ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        ctx.restore();
+
+        // Subtle live telemetry inside the canvas (labels follow the active legend style)
+        const legends = getCurrentLegends();
+        ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        ctx.font = '600 18px ui-monospace, Consolas, monospace';
+        ctx.fillText(`ORBS ${score}`, 24, 38);
+        ctx.fillStyle = 'rgba(255,255,255,0.16)';
+        ctx.fillRect(24, 502, 180, 10);
+        ctx.fillStyle = '#5ac8fa';
+        ctx.fillRect(24, 502, 180 * throttle, 10);
+        ctx.fillStyle = 'rgba(255,255,255,0.72)';
+        ctx.font = '600 12px ui-monospace, Consolas, monospace';
+        ctx.fillText(`${legends.trigger} THROTTLE ${Math.round(throttle * 100)}% · STICK MOVE · ${legends.boost} BOOST · ${legends.pulse} PULSE`, 216, 511);
+
+        $('hudScore').textContent = `ORBS ${score}`;
+        $('hudThrottle').textContent = `${legends.trigger} ${Math.round(throttle * 100)}%`;
+
+        const hasPhysical = hub.getSlots().length > 0;
+        const labelBrand = hasPhysical ? input.identity.brand : legends.brand;
+        const activeBtn = Object.entries(input.buttons)
+          .filter(([, v]) => v)
+          .map(([k]) => getButtonLabel(k, labelBrand))
+          .join(', ');
+        const pill = $('inputPill');
+        if (activeBtn) {
+          pill.textContent = `Input: ${activeBtn} · LX ${mx.toFixed(2)} LY ${my.toFixed(2)} ${legends.trigger} ${Math.round(throttle * 100)}%`;
+          pill.classList.add('ok');
+        } else if (hasPhysical) {
+          pill.textContent = `${input.identity.displayName} connected · LX ${mx.toFixed(2)} LY ${my.toFixed(2)}`;
+          pill.classList.add('ok');
+        } else if (shellEnabled) {
+          pill.textContent = `Virtual handheld active · drag stick, slide ${legends.trigger}, or press keys`;
+          pill.classList.add('ok');
+        } else {
+          pill.textContent = 'Shell folded (passthrough) · use keyboard or connect a controller';
+          pill.classList.remove('ok');
+        }
+
+        rafId = requestAnimationFrame(frame);
+      }
+      rafId = requestAnimationFrame(frame);
+
+      addEventListener('pagehide', () => {
+        cancelAnimationFrame(rafId);
+        shell?.dispose();
+        actions.dispose();
+        hub.dispose();
+      });
+    </script>
+  </body>
+</html>

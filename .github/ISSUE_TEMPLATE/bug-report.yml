@@ -1,0 +1,32 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in @gamepadly/sdk
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: "@gamepadly/sdk version"
+      placeholder: "e.g. 0.15.0"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment (OS, browser, controller, bundler/Node)
+      placeholder: "e.g. Windows 11, Edge 134, DualSense USB, Vite 6"
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce / minimal snippet
+      description: A small snippet (or a reference to one of the examples) that reproduces the issue.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs actual behavior
+    validations:
+      required: true

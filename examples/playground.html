@@ -6,7 +6,7 @@
     <link rel="canonical" href="https://gamepadly.com/sdk/examples/playground" />
     <title>Cross-Brand Controller &amp; Haptics Playground — @gamepadly/sdk</title>
     <style>
-      /* Shared by the three examples */
+      /* Shared by the four examples */
       :root { --ink: #1c1c1e; --muted: #6e6e73; --line: #e5e5ea; --soft: #f2f2f7; --blue: #007aff; color: var(--ink); font: 14px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif; }
       body { max-width: 992px; margin: auto; padding: 0 24px 40px; }
       a { color: var(--blue); text-decoration: none; }
@@ -79,8 +79,8 @@
         <h2>Haptic presets</h2>
         <p class="muted">One preset, adapted to each controller.</p>
         <div class="presets" id="presets">
-          <button value="recoil">Recoil</button><button value="heavy_impact">Impact</button><button value="glass_break">Glass</button>
-          <button value="metal_clang">Metal</button><button value="lock_snap">Lock</button><button value="click">Click</button>
+          <button value="recoil">Recoil</button><button value="heavy_impact">Impact</button><button value="wall_hit">Wall hit</button>
+          <button value="boost">Boost</button><button value="lock_unlock">Lock</button><button value="click">Click</button>
         </div>
         <label class="muted" for="pan">Pan: left ← <output id="panValue">0.00</output> → right</label>
         <input id="pan" type="range" min="-1" max="1" step="0.05" value="0" />
@@ -94,8 +94,8 @@
         <h2>Triggers and lightbar</h2>
         <p class="muted">DualSense through WebHID. Xbox controllers have impulse triggers.</p>
         <div class="row" id="triggers">
-          <button value="off" aria-pressed="true">Off</button><button value="weapon">Weapon</button><button value="bow">Bow</button><button value="machine_gun">Pulse</button>
-          <button value="brake">Brake</button><button value="soft_resistance">Soft spring</button><button value="heavy_resistance">Heavy spring</button>
+          <button value="off" aria-pressed="true">Off</button><button value="weapon">Weapon</button><button value="heavy_weapon">Heavy</button><button value="bow">Bow</button>
+          <button value="rapid_pulse">Pulse</button><button value="abs">ABS</button><button value="soft_wall">Soft wall</button><button value="precision_damp">Precision</button>
         </div>
         <div class="row" id="lightbar" role="group" aria-label="Lightbar color">
           <button class="swatch" style="background: #007aff" value="0,122,255" aria-label="Blue"></button>

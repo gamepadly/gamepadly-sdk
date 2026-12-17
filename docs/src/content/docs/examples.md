@@ -1,6 +1,6 @@
 ---
 title: Examples
-description: Three complete single-file HTML examples of @gamepadly/sdk with built-in simulations, hosted on gamepadly.com and GitHub Pages.
+description: Four complete single-file HTML examples of @gamepadly/sdk with built-in simulations, hosted on gamepadly.com and GitHub Pages.
 ---
 
 Each example is **one HTML file** that loads the SDK from a CDN. No build step and no companion app. Open the
@@ -30,6 +30,16 @@ where each shot and hit happens, in about 20 lines, without touching the game lo
 - Live: [gamepadly.com/sdk/examples/bridge-arcade](https://gamepadly.com/sdk/examples/bridge-arcade)
 - GitHub Pages: [gamepadly.github.io/gamepadly-sdk/examples/bridge-arcade.html](https://gamepadly.github.io/gamepadly-sdk/examples/bridge-arcade.html)
 - Source: [`examples/bridge-arcade.html`](https://github.com/gamepadly/gamepadly-sdk/blob/main/examples/bridge-arcade.html)
+
+## Virtual handheld shell
+
+![A Switch-style Shadow DOM virtual handheld chassis wrapping a canvas arena with analog ZR trigger cue and recessed bezel status bar](../../assets/example-handheld.png)
+
+Wrap any web game container in `@gamepadly/sdk/handheld` with zero screen overlap. Switch live between landscape Switch grips and portrait Pocket layouts, try all three industrial themes, toggle zero-overhead passthrough, or inject the virtual pad into `navigator.getGamepads()`. See [Virtual handheld](/sdk/guides/handheld).
+
+- Live: [gamepadly.com/sdk/examples/handheld](https://gamepadly.com/sdk/examples/handheld)
+- GitHub Pages: [gamepadly.github.io/gamepadly-sdk/examples/handheld.html](https://gamepadly.github.io/gamepadly-sdk/examples/handheld.html)
+- Source: [`examples/handheld.html`](https://github.com/gamepadly/gamepadly-sdk/blob/main/examples/handheld.html)
 
 ## Controller diagnostics
 

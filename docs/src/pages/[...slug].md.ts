@@ -21,11 +21,13 @@ const EXAMPLES = {
   en: [
     ['Keyboard game → controller', 'bridge-arcade'],
     ['Haptics playground', 'playground'],
+    ['Virtual handheld shell', 'handheld'],
     ['Custom controller tester', 'diagnostics'],
   ],
   zh: [
     ['键盘游戏接入手柄', 'bridge-arcade'],
     ['触觉游乐场', 'playground'],
+    ['虚拟掌机外壳', 'handheld'],
     ['自定义手柄检测', 'diagnostics'],
   ],
 } as const;

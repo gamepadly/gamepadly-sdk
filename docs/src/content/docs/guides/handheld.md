@@ -71,7 +71,7 @@ import { mountHandheld } from '@gamepadly/sdk/handheld';
 const shell = mountHandheld(container, {
   target: hub,
   activeControls: {
-    activeButtons: ['cross', 'circle', 'options'],
+    activeButtons: ['south', 'east', 'l1'],
     activeAxes: ['leftStick', 'r2'],
     analogTriggers: true,
   },
@@ -79,11 +79,11 @@ const shell = mountHandheld(container, {
 
 // Update highlights dynamically when switching scenes or menus:
 shell.setActiveControls({
-  activeButtons: ['up', 'down', 'cross'],
+  activeButtons: ['up', 'down', 'south'],
 });
 ```
 
-`activeButtons` uses the SDK base button names (`cross`, `circle`, `square`, `triangle`, `l1`, `r1`, `options`, `create`, `up`, `down`, `left`, `right`).
+`activeButtons` highlights gameplay buttons using position names (`south`, `east`, `west`, `north`) or SDK base names (`cross`, `circle`, `square`, `triangle`, `l1`, `r1`, `l2Btn`, `r2Btn`, `up`, `down`, `left`, `right`). System pills (`−` / `+`) remain accessible at their neutral style.
 
 ## Options at a glance
 
@@ -139,6 +139,7 @@ If you prefer to draw your own custom touch controls while reusing the SDK's inp
 
 ## Next steps
 
+- [Virtual handheld live example](/sdk/examples#virtual-handheld-shell): try Switch and Pocket layouts, themes, passthrough, and `navigator.getGamepads()` injection in one HTML file.
 - [Haptics](/sdk/guides/haptics): how `'mobile_vibrate'` and cross-brand haptic presets route on phones and controllers.
 - [Audio and microphone](/sdk/guides/audio-and-mic): synchronous iOS Web Audio unlocking and sample playback.
 - [`@gamepadly/sdk/handheld` API reference](/sdk/api/sdk/handheld): every exported function, option, and type.

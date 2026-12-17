@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: SDK Documentation
+    url: https://gamepadly.com/sdk
+    about: Guides, framework recipes, API reference, and llms.txt for coding agents
+  - name: Live Examples
+    url: https://gamepadly.com/sdk/examples
+    about: Single-file zero-bundler examples with simulation mode
+  - name: Compatibility Matrix
+    url: https://github.com/gamepadly/gamepadly-sdk/blob/main/COMPATIBILITY.md
+    about: Current real-hardware verification scope across OS, browsers, and controllers

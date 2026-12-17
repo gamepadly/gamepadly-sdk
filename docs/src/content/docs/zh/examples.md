@@ -1,6 +1,6 @@
 ---
 title: 示例
-description: 三个完整的 @gamepadly/sdk 单文件 HTML 示例，内置模拟模式，托管在 gamepadly.com 与 GitHub Pages。
+description: 四个完整的 @gamepadly/sdk 单文件 HTML 示例，内置模拟模式，托管在 gamepadly.com 与 GitHub Pages。
 ---
 
 每个示例都是**一个 HTML 文件**，从 CDN 加载 SDK，不需要构建，也不需要伴侣软件。打开源码复制下来就能运行。手边没有手柄？每个示例都内置了模拟模式。
@@ -26,6 +26,16 @@ description: 三个完整的 @gamepadly/sdk 单文件 HTML 示例，内置模拟
 - 在线：[gamepadly.com/sdk/examples/bridge-arcade](https://gamepadly.com/sdk/examples/bridge-arcade)
 - GitHub Pages：[gamepadly.github.io/gamepadly-sdk/examples/bridge-arcade.html](https://gamepadly.github.io/gamepadly-sdk/examples/bridge-arcade.html)
 - 源码：[`examples/bridge-arcade.html`](https://github.com/gamepadly/gamepadly-sdk/blob/main/examples/bridge-arcade.html)
+
+## 虚拟掌机外壳
+
+![横屏 Switch 风格 Shadow DOM 虚拟掌机外壳包裹画布游戏，带线性 ZR 扳机提示与底部边框条](../../../assets/example-handheld.png)
+
+用 `@gamepadly/sdk/handheld` 零遮挡包裹任意网页游戏容器。可在线切换横屏 Switch 分体握把与竖屏 Pocket 布局、三套工业主题、折叠透传模式，以及可选的 `navigator.getGamepads()` 标准手柄注入。参见[虚拟掌机外壳指南](/sdk/zh/guides/handheld)。
+
+- 在线：[gamepadly.com/sdk/examples/handheld](https://gamepadly.com/sdk/examples/handheld)
+- GitHub Pages：[gamepadly.github.io/gamepadly-sdk/examples/handheld.html](https://gamepadly.github.io/gamepadly-sdk/examples/handheld.html)
+- 源码：[`examples/handheld.html`](https://github.com/gamepadly/gamepadly-sdk/blob/main/examples/handheld.html)
 
 ## 手柄诊断
 

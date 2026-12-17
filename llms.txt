@@ -316,12 +316,15 @@ const shell = mountHandheld(container, {
   layout: 'auto',
   theme: 'graphite',
   labelStyle: 'nintendo',
+  activeControls: { activeButtons: ['south', 'east'], activeAxes: ['leftStick', 'r2'], analogTriggers: true },
+  // Optional: unlock Web Audio synchronously inside touch gestures on iOS Safari / Chrome iOS
+  // onUserGesture: () => audio.unlockPcOutputSync(),
 });
 // Fold to transparent passthrough when a physical controller connects:
 hub.onCapabilitiesChange(() => shell.setEnabled(hub.getSlots().length === 0));
 ```
 
-Guide: https://gamepadly.com/sdk/guides/handheld.md
+Guide: https://gamepadly.com/sdk/guides/handheld.md · Live example: https://gamepadly.com/sdk/examples/handheld
 
 ### DualSense speaker and 4-channel audio (`@gamepadly/sdk/link`)
 

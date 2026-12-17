@@ -71,7 +71,7 @@ import { mountHandheld } from '@gamepadly/sdk/handheld';
 const shell = mountHandheld(container, {
   target: hub,
   activeControls: {
-    activeButtons: ['cross', 'circle', 'options'],
+    activeButtons: ['south', 'east', 'l1'],
     activeAxes: ['leftStick', 'r2'],
     analogTriggers: true,
   },
@@ -79,11 +79,11 @@ const shell = mountHandheld(container, {
 
 // 切到菜单或不同场景时动态更新高亮：
 shell.setActiveControls({
-  activeButtons: ['up', 'down', 'cross'],
+  activeButtons: ['up', 'down', 'south'],
 });
 ```
 
-`activeButtons` 使用 SDK 基础按键名（`cross`、`circle`、`square`、`triangle`、`l1`、`r1`、`options`、`create`、`up`、`down`、`left`、`right`）。
+`activeButtons` 高亮游戏操作键，同时支持位置别名（`south`、`east`、`west`、`north`）与 SDK 基础按键名（`cross`、`circle`、`square`、`triangle`、`l1`、`r1`、`l2Btn`、`r2Btn`、`up`、`down`、`left`、`right`）。系统小药丸（`−` / `+`）保持中性样式且始终可点按。
 
 ## 常用配置
 
@@ -139,6 +139,7 @@ const shell = mountHandheld(container, {
 
 ## 下一步
 
+- [虚拟掌机在线示例](/sdk/zh/examples#虚拟掌机外壳)：单文件体验横屏 Switch / 竖屏 Pocket 布局、主题切换、透传模式与 `navigator.getGamepads()` 注入。
 - [触觉反馈](/sdk/zh/guides/haptics)：了解 `'mobile_vibrate'` 移动端回退与跨品牌触觉预设路由。
 - [音频与麦克风](/sdk/zh/guides/audio-and-mic)：iOS 同步解锁 Web Audio 与音频样本播放。
 - [`@gamepadly/sdk/handheld` API 参考](/sdk/api/sdk/handheld)：完整导出函数、选项与类型定义。

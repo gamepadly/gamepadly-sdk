@@ -2,6 +2,7 @@
 import { Image } from 'astro:assets';
 import playground from '../../assets/example-playground.png';
 import bridgeArcade from '../../assets/example-bridge-arcade.png';
+import handheld from '../../assets/example-handheld.png';
 import diagnostics from '../../assets/example-diagnostics.png';
 
 interface Props {
@@ -24,6 +25,13 @@ const examples = [
     title: zh ? '触觉游乐场' : 'Haptics playground',
     text: zh ? '试遍所有震动预设、扳机效果和灯条，看每只手柄走哪条输出。' : 'Every haptic preset, trigger effect and lightbar color, and which output each controller uses.',
     alt: zh ? '触觉游乐场：震动预设按钮、声像滑块与扳机预设' : 'The haptics playground: preset buttons, pan slider and trigger presets',
+  },
+  {
+    href: `${PAGES}/handheld.html`,
+    image: handheld,
+    title: zh ? '虚拟掌机外壳' : 'Virtual handheld shell',
+    text: zh ? '零依赖 Shadow DOM Switch / Pocket 触控掌机壳，零遮挡包裹任意网页游戏。' : 'Zero-dependency Shadow DOM Switch & Pocket touch chassis with zero screen overlap.',
+    alt: zh ? '虚拟掌机示例：横屏 Switch 握把包裹画布游戏与底部边框条' : 'The virtual handheld example: Switch split-grip chassis around a canvas game',
   },
   {
     href: `${PAGES}/diagnostics.html`,
@@ -50,9 +58,14 @@ const examples = [
 <style>
   .gp-gallery {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+    grid-template-columns: 1fr;
     gap: 1rem;
     margin-top: 1rem;
+  }
+  @media (min-width: 40rem) {
+    .gp-gallery {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
   .gp-gallery-card {
     display: flex;
