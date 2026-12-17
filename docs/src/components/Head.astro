@@ -67,6 +67,9 @@ for (const item of head) {
   if (isAlternate && typeof nextAttrs.href === 'string' && nextAttrs.href.endsWith('/')) {
     nextAttrs.href = nextAttrs.href.slice(0, -1);
   }
+  if (item.tag === 'meta' && nextAttrs.property === 'og:site_name') {
+    nextAttrs.content = 'Gamepadly';
+  }
   if (item.tag === 'meta' && nextAttrs.property === 'og:locale') {
     nextAttrs.content = isZh ? 'zh_CN' : 'en_US';
   }
@@ -136,7 +139,12 @@ const jsonLd = isHome
         runtimePlatform: 'Web browser',
         license: 'https://opensource.org/licenses/MIT',
         version: sizes.version,
-        author: { '@type': 'Organization', name: 'Gamepadly', url: SITE },
+        author: {
+          '@type': 'Organization',
+          '@id': `${SITE}/#organization`,
+          name: 'Gamepadly',
+          url: `${SITE}/`,
+        },
       },
       {
         '@context': 'https://schema.org',
