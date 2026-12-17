@@ -1149,7 +1149,7 @@ export class ThreeLayerAudioEngine implements AudioRoutingProvider {
   }
 
   // =========================================================================
-  // SEMANTIC 3-LAYER SYNTHESIS PRIMITIVES (USED BY @gamepadly/game-sdk)
+  // SEMANTIC 3-LAYER SYNTHESIS PRIMITIVES
   // =========================================================================
   public playPcTone(spec: ToneSpec): void {
     if (!this.pcCtx || !this.pcMasterGain) return;

@@ -305,6 +305,19 @@ describe('@gamepadly/sdk/handheld linear L2/R2, stick, dpad & layout math', () =
 
     expect(isHandheldControlActive({ activeButtons: ['cross'], activeAxes: ['r2'] }, 'button', 'r2Btn')).toBe(true);
     expect(isHandheldControlActive({ activeButtons: ['cross'], activeAxes: ['r2'] }, 'button', 'square')).toBe(false);
+    // Position-based aliases (south/east/west/north/start/select) resolve to base button names seamlessly
+    expect(isHandheldControlActive({ activeButtons: ['south', 'start'] }, 'button', 'cross')).toBe(true);
+    expect(isHandheldControlActive({ activeButtons: ['south', 'start'] }, 'button', 'options')).toBe(true);
+    expect(isHandheldControlActive({ activeButtons: ['cross'] }, 'button', 'south')).toBe(true);
+    expect(isHandheldControlActive({ activeButtons: ['south'] }, 'button', 'east')).toBe(false);
+
+    const aliasCtrl = createHandheldController(true);
+    aliasCtrl.setButton('south', true);
+    aliasCtrl.setButton('start', true);
+    expect(aliasCtrl.getSnapshot().buttons.cross).toBe(true);
+    expect(aliasCtrl.getSnapshot().buttons.options).toBe(true);
+    aliasCtrl.setButton('south', false);
+    expect(aliasCtrl.getSnapshot().buttons.cross).toBeUndefined();
 
     expect(resolveHandheldLayoutMode('auto', 844, 390)).toBe('switch');
     expect(resolveHandheldLayoutMode('auto', 568, 320)).toBe('switch');
@@ -397,6 +410,17 @@ describe('@gamepadly/sdk/handheld Shadow DOM shell & multi-finger pointer isolat
       expect(shadow.querySelector('[data-gp-trigger-label="r2"]')?.textContent).toBe('ZR');
       expect(shadow.querySelector('[data-gp-control="cross"]')?.textContent).toBe('B');
       expect(hid.getInputState().identity.brand).toBe('nintendo');
+      // Position aliases highlight the matching Shadow DOM gameplay controls
+      handle.setActiveControls({ activeButtons: ['south', 'west'] });
+      expect(shadow.querySelector('[data-gp-control="cross"]')?.getAttribute('data-active')).toBe('true');
+      expect(shadow.querySelector('[data-gp-control="square"]')?.getAttribute('data-active')).toBe('true');
+      expect(shadow.querySelector('[data-gp-control="circle"]')?.getAttribute('data-active')).toBe('false');
+      expect(shadow.querySelector('[data-gp-control="triangle"]')?.getAttribute('data-active')).toBe('false');
+      handle.setActiveControls({
+        activeButtons: ['cross', 'l1', 'r1'],
+        activeAxes: ['leftStick', 'l2', 'r2'],
+        analogTriggers: true,
+      });
       const allText = shadow.collectText();
       for (const forbidden of ['△', '○', '×', '□']) {
         expect(allText).not.toContain(forbidden);

@@ -1060,7 +1060,7 @@ export class DualSenseControllerManager {
       try {
         fn(evt);
       } catch (err) {
-        console.error('[core-hid] raw input listener error:', err);
+        console.error('[@gamepadly/sdk] raw input listener error:', err);
       }
     }
   }
@@ -1111,7 +1111,7 @@ export class DualSenseControllerManager {
       try {
         fn(evt);
       } catch (err) {
-        console.error('[core-hid] listener error:', err);
+        console.error('[@gamepadly/sdk] listener error:', err);
       }
     }
   }

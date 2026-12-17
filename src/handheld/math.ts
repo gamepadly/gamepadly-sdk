@@ -2,6 +2,7 @@
  * Pure, DOM-free math, layout resolution, and state primitives for `@gamepadly/sdk/handheld`.
  */
 import type { ButtonName, ControllerBrand, VirtualInputSnapshot, VirtualInputSource } from '../hid/index.js';
+import { resolveButtonName, type ButtonInput } from '../input/buttons.js';
 
 export type HandheldAxisId = 'leftStick' | 'rightStick' | 'l2' | 'r2';
 export type HandheldLayoutOption = 'auto' | 'switch' | 'pocket';
@@ -10,8 +11,8 @@ export type HandheldTheme = 'graphite' | 'classic' | 'midnight';
 export type HandheldLabelStyle = 'nintendo' | 'standard' | 'numbered';
 
 export interface HandheldControlHighlight {
-  /** Digital buttons actively used by the game (rendered at high contrast; unused buttons stay usable but subdued). */
-  activeButtons?: readonly ButtonName[];
+  /** Gameplay buttons actively used by the game (rendered at high contrast; unused gameplay buttons stay pressable but subdued). Accepts position names (`south`, `east`, `west`, `north`) or base names (`cross`, `circle`, `square`, `triangle`, `l1`, `r1`, `l2Btn`, `r2Btn`, `up`, `down`, `left`, `right`). */
+  activeButtons?: readonly ButtonInput[];
   /** Analog sticks/triggers actively used by the game. */
   activeAxes?: readonly HandheldAxisId[];
   /** Show subtle vertical linear-slide cue on L2/R2 for precision analog trigger games. */
@@ -23,7 +24,7 @@ export interface HandheldController extends VirtualInputSource {
   setBrand(brand: ControllerBrand): void;
   setStick(side: 'left' | 'right', x: number, y: number): void;
   setTrigger(side: 'l2' | 'r2', value: number): void;
-  setButton(button: ButtonName, pressed: boolean): void;
+  setButton(button: ButtonInput, pressed: boolean): void;
   /** Zeroes all sticks, triggers, and buttons while preserving `active`. */
   clearInputs(): void;
   /** Disables `active` and clears all inputs. */
@@ -183,28 +184,29 @@ export function createHandheldController(
       applyTriggerState(side, v);
     },
     setButton(button, pressed) {
+      const name = resolveButtonName(button);
       if (pressed) {
-        const wasPhysical = physicalButtons.has(button);
-        physicalButtons.add(button);
-        if (!wasPhysical) observedButtons.delete(button);
-        latchedButtons.delete(button);
-        state.buttons[button] = true;
+        const wasPhysical = physicalButtons.has(name);
+        physicalButtons.add(name);
+        if (!wasPhysical) observedButtons.delete(name);
+        latchedButtons.delete(name);
+        state.buttons[name] = true;
         return;
       }
-      physicalButtons.delete(button);
-      if (observedButtons.has(button)) {
-        observedButtons.delete(button);
-        latchedButtons.delete(button);
-        delete state.buttons[button];
+      physicalButtons.delete(name);
+      if (observedButtons.has(name)) {
+        observedButtons.delete(name);
+        latchedButtons.delete(name);
+        delete state.buttons[name];
         return;
       }
       // Fast tap released before a single poll read it: hold until observed once.
-      if (state.buttons[button] === true) {
-        latchedButtons.set(button, { releasedAt: readNowMs(), seenAt: null });
+      if (state.buttons[name] === true) {
+        latchedButtons.set(name, { releasedAt: readNowMs(), seenAt: null });
         return;
       }
-      latchedButtons.delete(button);
-      delete state.buttons[button];
+      latchedButtons.delete(name);
+      delete state.buttons[name];
     },
     clearInputs,
     reset() {
@@ -369,7 +371,7 @@ export function computeDpadDirections(dx: number, dy: number, deadzonePx = 8): D
 export function isHandheldControlActive(
   highlight: HandheldControlHighlight | undefined,
   kind: 'button' | 'axis',
-  id: ButtonName | HandheldAxisId
+  id: ButtonInput | HandheldAxisId
 ): boolean {
   if (!highlight) return true;
   const buttons = highlight.activeButtons;
@@ -377,15 +379,18 @@ export function isHandheldControlActive(
   if ((!buttons || buttons.length === 0) && (!axes || axes.length === 0)) {
     return true;
   }
+  const hasButton = (target: ButtonName): boolean =>
+    Boolean(buttons?.some((btn) => resolveButtonName(btn) === target));
   if (kind === 'axis') {
     if (axes?.includes(id as HandheldAxisId)) return true;
-    if (id === 'l2' && buttons?.includes('l2Btn')) return true;
-    if (id === 'r2' && buttons?.includes('r2Btn')) return true;
+    if (id === 'l2' && hasButton('l2Btn')) return true;
+    if (id === 'r2' && hasButton('r2Btn')) return true;
     return false;
   }
-  if (buttons?.includes(id as ButtonName)) return true;
-  if (id === 'l2Btn' && axes?.includes('l2')) return true;
-  if (id === 'r2Btn' && axes?.includes('r2')) return true;
+  const resolved = resolveButtonName(id as ButtonInput);
+  if (hasButton(resolved)) return true;
+  if (resolved === 'l2Btn' && axes?.includes('l2')) return true;
+  if (resolved === 'r2Btn' && axes?.includes('r2')) return true;
   return false;
 }
 
