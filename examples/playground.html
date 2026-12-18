@@ -13,7 +13,12 @@
       nav, header, footer, .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
       nav, header, footer { justify-content: space-between; }
       nav { min-height: 72px; border-bottom: 1px solid var(--line); }
-      nav img { height: 36px; vertical-align: middle; }
+      .brand { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+      .brand img { display: block; height: 40px; width: auto; margin-inline-end: -3.5px; }
+      .brand .sep, .brand .section { line-height: 1; transform: translateY(0.25px); }
+      .brand .sep { color: #c7c7cc; font-size: 15px; font-weight: 300; user-select: none; }
+      .brand .section { color: var(--muted); font-size: 14.5px; font-weight: 500; letter-spacing: -.01em; }
+      .brand:hover .section { color: var(--ink); }
       nav a, footer a { color: var(--muted); font-size: 13px; }
       header { padding: 36px 0 24px; }
       footer { margin-top: 36px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
@@ -53,7 +58,7 @@
   </head>
   <body>
     <nav>
-      <a href="https://gamepadly.com/sdk/examples"><img src="https://gamepadly.com/brand/gamepadly-lockup-light.svg" alt="Gamepadly" width="120" height="36" /> / Examples</a>
+      <a class="brand" href="https://gamepadly.com/sdk/examples" aria-label="Gamepadly SDK examples"><img src="https://gamepadly.com/brand/gamepadly-lockup-light.svg" alt="Gamepadly" width="1200" height="360" /><span class="sep" aria-hidden="true">/</span><span class="section">Examples</span></a>
       <div class="row"><a href="https://gamepadly.com/sdk">SDK docs ↗</a><a href="https://github.com/gamepadly/gamepadly-sdk" target="_blank" rel="noopener">GitHub ↗</a></div>
     </nav>
     <header>
