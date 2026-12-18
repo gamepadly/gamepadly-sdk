@@ -2,7 +2,7 @@
 title: 虚拟掌机外壳
 description: 用零依赖的 Shadow DOM 虚拟掌机外壳包裹任意网页游戏，横屏自动切换 Switch 分体握把、竖屏切换 Pocket 布局，零遮挡游戏画面。
 sidebar:
-  order: 12
+  order: 8
 ---
 
 `@gamepadly/sdk/handheld` 用零依赖的 Shadow DOM 虚拟掌机外壳包裹游戏容器，不遮挡游戏画面。游戏节点原封不动地保留在标准 `<slot>` 里，触控按键根据屏幕方向自动排布在画面两侧（横屏 `'switch'` 分体握把）或下方（竖屏 `'pocket'` 掌机布局）。

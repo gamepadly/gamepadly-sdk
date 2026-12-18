@@ -2,7 +2,7 @@
 title: Virtual handheld
 description: Wrap any web game in a zero-dependency Shadow DOM virtual handheld shell for touch screens, with Switch landscape and Pocket portrait layouts.
 sidebar:
-  order: 12
+  order: 8
 ---
 
 `@gamepadly/sdk/handheld` wraps your game container in a Shadow DOM virtual handheld chassis with no screen overlap. Your game stays untouched inside a standard `<slot>`, while touch controls appear around it in a split-grip landscape layout (`'switch'`) or a vertical portrait layout (`'pocket'`).

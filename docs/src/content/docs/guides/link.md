@@ -2,7 +2,7 @@
 title: DualSense 4-channel audio (L2)
 description: Drive the DualSense speaker and voice-coil haptics directly in Chrome or Edge as 4-channel audio on Windows, with no companion install required.
 sidebar:
-  order: 11
+  order: 12
 ---
 
 :::note

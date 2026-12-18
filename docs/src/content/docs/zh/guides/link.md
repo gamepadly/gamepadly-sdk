@@ -2,7 +2,7 @@
 title: DualSense 四声道音频（L2）
 description: 在 Windows 上通过桌面版 Chrome 或 Edge 原生驱动 DualSense 扬声器和音圈触觉四声道音频，无需安装伴侣软件。
 sidebar:
-  order: 11
+  order: 12
 ---
 
 :::note

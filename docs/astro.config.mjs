@@ -97,6 +97,7 @@ export default defineConfig({
           translations: { 'zh-CN': '开始使用' },
           items: [{ autogenerate: { directory: 'start' } }],
         },
+        { label: 'Examples', translations: { 'zh-CN': '示例' }, link: '/examples' },
         {
           label: 'Recipes',
           translations: { 'zh-CN': '框架接入' },
@@ -107,15 +108,10 @@ export default defineConfig({
           translations: { 'zh-CN': '指南' },
           items: [{ autogenerate: { directory: 'guides' } }],
         },
-        { label: 'Examples', translations: { 'zh-CN': '示例' }, link: '/examples' },
         {
           label: 'Reference',
           translations: { 'zh-CN': '参考' },
           items: [
-            { label: 'Why not the Gamepad API?', translations: { 'zh-CN': '为什么不直接用 Gamepad API？' }, link: '/why-not-gamepad-api' },
-            { label: 'Troubleshooting', translations: { 'zh-CN': '问题排查' }, link: '/troubleshooting' },
-            { label: 'Compatibility', translations: { 'zh-CN': '兼容性' }, link: '/compatibility' },
-            { label: 'Changelog', translations: { 'zh-CN': '更新日志' }, link: '/changelog' },
             {
               label: 'API',
               collapsed: true,
@@ -132,6 +128,10 @@ export default defineConfig({
                 { label: '@gamepadly/sdk/link', link: '/api/sdk/link' },
               ],
             },
+            { label: 'Compatibility', translations: { 'zh-CN': '兼容性' }, link: '/compatibility' },
+            { label: 'Troubleshooting', translations: { 'zh-CN': '问题排查' }, link: '/troubleshooting' },
+            { label: 'Why not the Gamepad API?', translations: { 'zh-CN': '为什么不直接用 Gamepad API？' }, link: '/why-not-gamepad-api' },
+            { label: 'Changelog', translations: { 'zh-CN': '更新日志' }, link: '/changelog' },
           ],
         },
       ],

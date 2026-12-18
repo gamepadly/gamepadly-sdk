@@ -2,7 +2,7 @@
 title: Audio and microphone
 description: Play tones and samples routed to PC speakers or the DualSense, and detect blowing into a microphone.
 sidebar:
-  order: 10
+  order: 11
 ---
 
 ## Tones and noise
