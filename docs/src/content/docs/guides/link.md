@@ -1,6 +1,6 @@
 ---
-title: Optional Link (L2)
-description: Drive the DualSense speaker and voice-coil haptics as 4-channel audio on Windows, through the browser or the open-source Gamepadly Link companion.
+title: DualSense 4-channel audio (L2)
+description: Drive the DualSense speaker and voice-coil haptics directly in Chrome or Edge as 4-channel audio on Windows, with no companion install required.
 sidebar:
   order: 11
 ---
@@ -15,25 +15,17 @@ and right voice coils, the actuators that make DualSense haptics feel detailed. 
 audio to that device so haptic presets play on the voice coils (`'4ch_vcm'`) and samples can use the controller
 speaker.
 
+## Browser direct (recommended)
+
+Desktop Chrome and Edge can route 4-channel audio straight to the DualSense via `AudioContext.setSinkId()`. No
+desktop companion install is required.
+
 ```ts
 import { createGamepadly } from '@gamepadly/sdk';
-import {
-  LINK_RELEASES_URL,
-  connectDualSenseViaBrowser,
-  connectDualSenseViaCompanion,
-  createLinkAudio,
-} from '@gamepadly/sdk/link';
+import { connectDualSenseViaBrowser, createLinkAudio } from '@gamepadly/sdk/link';
 
 const audio = createLinkAudio();
 const hub = createGamepadly({ audio, teardownAudioOnExit: true });
-```
-
-There are two ways to reach the device. Both must start from a click.
-
-## Through the browser
-
-```ts
-import { connectDualSenseViaBrowser } from '@gamepadly/sdk/link';
 
 browserButton.onclick = async () => {
   const res = await connectDualSenseViaBrowser(audio);
@@ -41,15 +33,30 @@ browserButton.onclick = async () => {
 };
 ```
 
-Chrome and Edge can route audio to a specific device with `setSinkId()`. This needs no install, but Windows must
-be set to a **Quadraphonic** speaker configuration for the DualSense, and the browser asks once for permission to
-read audio device names.
+Two Windows and browser prerequisites apply:
 
-## Through Gamepadly Link
+- **Windows speaker layout**: Open Sound Control Panel (`mmsys.cpl`), select `Speakers (DualSense Wireless Controller)`,
+  click **Configure**, and choose **Quadraphonic (4-channel)** with **Full-range speakers** enabled. If Windows stays
+  on Stereo (2-channel), `res.bind.isQuadraphonicReady` is `false`.
+- **One-time permission**: `connectDualSenseViaBrowser()` must run inside a user click. The browser asks once for
+  microphone permission so it can read audio output device labels; the capture track is released immediately and nothing
+  is recorded.
 
-[Gamepadly Link](https://github.com/gamepadly/gamepadly-link) is an open-source (MIT) Windows tray app that streams
-4-channel audio over a local connection. On sites other than gamepadly.com it asks the user to approve the site
-in the tray first.
+To test USB-C DualSense 4-channel haptics and controller speaker playback directly in the browser first, open the
+[PS5 controller tester](https://gamepadly.com/ps5-controller-tester).
+
+## Archived companion & custom WASAPI bridges
+
+:::caution
+The standalone [Gamepadly Link](https://github.com/gamepadly/gamepadly-link) Windows tray companion (`v0.4.1`) is
+**archived and no longer actively maintained**, because desktop Chrome and Edge now handle USB-C DualSense 4-channel
+audio natively via `setSinkId()`. New apps should use `connectDualSenseViaBrowser()` above instead of asking players to
+install a tray app.
+:::
+
+The open [`protocol/v1.1`](https://github.com/gamepadly/gamepadly-link/blob/main/protocol/v1.1.md) specification,
+existing MIT source code, and `@gamepadly/sdk/link` companion client remain available for legacy integrations or
+self-hosted custom WASAPI bridges:
 
 ```ts
 import { LINK_RELEASES_URL, connectDualSenseViaCompanion } from '@gamepadly/sdk/link';
@@ -66,12 +73,7 @@ linkButton.onclick = async () => {
 };
 ```
 
-Never connect to Link on page load: the browser's local network access rules require a user gesture, and
-players who do not run Link should never see an error for it.
-
-## Your own companion
-
-The [`protocol/v1.1`](https://github.com/gamepadly/gamepadly-link/blob/main/protocol/v1.1.md) specification is open.
-Fork Link or build your own companion, and point the SDK at it with
+Never connect to a local companion on page load: Chrome's Local Network Access rules require a user gesture, and
+players without a local bridge should never see an error. To point the SDK at your own Protocol v1.1 companion, pass
 `createLinkAudio({ httpBase, wsBase })`. If your Content Security Policy blocks `blob:` worklets, host the audio
 worklet yourself and pass `workletUrl`.

@@ -25,7 +25,7 @@ SDK 会通过当前可用的最好通道读取每只手柄，并报告它找到�
 
 ## L2：DualSense 四声道音频（可选）
 
-在 Windows 上用 USB 连接 DualSense 时，`@gamepadly/sdk/link` 可以把手柄扬声器和左右两个音圈当作音频声道来驱动。这完全是可选的。见[可选的 Link（L2）](/sdk/zh/guides/link)。
+在 Windows 上用 USB 连接 DualSense 时，`@gamepadly/sdk/link` 可以在桌面版 Chrome 或 Edge 中直接把手柄扬声器和左右两个音圈当作音频声道来驱动。这完全是可选的。见 [DualSense 四声道音频（L2）](/sdk/zh/guides/link)。
 
 ## 查询可用的能力
 

@@ -1,6 +1,6 @@
 ---
-title: 可选的 Link（L2）
-description: 在 Windows 上把 DualSense 扬声器和音圈触觉当作四声道音频来驱动，通过浏览器或开源的 Gamepadly Link 伴侣软件。
+title: DualSense 四声道音频（L2）
+description: 在 Windows 上通过桌面版 Chrome 或 Edge 原生驱动 DualSense 扬声器和音圈触觉四声道音频，无需安装伴侣软件。
 sidebar:
   order: 11
 ---
@@ -11,25 +11,16 @@ sidebar:
 
 USB 连接的 DualSense 会暴露一个四声道音频设备：声道 0 和 1 驱动扬声器，声道 2 和 3 驱动左右两个音圈，也就是让 DualSense 触觉细腻的那两个执行器。`@gamepadly/sdk/link` 把音频流式传输到这个设备，让触觉预设在音圈上播放（`'4ch_vcm'`），音频样本也能使用手柄扬声器。
 
+## 浏览器直连（推荐）
+
+桌面版 Chrome 和 Edge 可以通过 `AudioContext.setSinkId()` 直接把四声道音频路由到 DualSense，不需要安装任何桌面软件。
+
 ```ts
 import { createGamepadly } from '@gamepadly/sdk';
-import {
-  LINK_RELEASES_URL,
-  connectDualSenseViaBrowser,
-  connectDualSenseViaCompanion,
-  createLinkAudio,
-} from '@gamepadly/sdk/link';
+import { connectDualSenseViaBrowser, createLinkAudio } from '@gamepadly/sdk/link';
 
 const audio = createLinkAudio();
 const hub = createGamepadly({ audio, teardownAudioOnExit: true });
-```
-
-有两种方式连接这个设备，都必须从一次点击开始。
-
-## 通过浏览器
-
-```ts
-import { connectDualSenseViaBrowser } from '@gamepadly/sdk/link';
 
 browserButton.onclick = async () => {
   const res = await connectDualSenseViaBrowser(audio);
@@ -37,11 +28,20 @@ browserButton.onclick = async () => {
 };
 ```
 
-Chrome 和 Edge 可以用 `setSinkId()` 把音频输出到指定设备。这不需要安装任何东西，但 Windows 必须把 DualSense 设为**四声道（Quadraphonic）**扬声器配置，而且浏览器会请求一次读取音频设备名称的权限。
+使用时需要满足两个前提：
 
-## 通过 Gamepadly Link
+- **Windows 扬声器配置**：打开声音控制面板（`mmsys.cpl`），选中 `Speakers (DualSense Wireless Controller)`，点击「配置」，设为**四声道**（Quadraphonic）并勾选「全频扬声器」。如果系统仍是立体声（2 声道），`res.bind.isQuadraphonicReady` 会返回 `false`。
+- **一次性权限授权**：`connectDualSenseViaBrowser()` 必须在用户点击回调里调用。浏览器会请求一次麦克风权限以读取音频输出设备名称；采集轨会立即释放，不会录音。
 
-[Gamepadly Link](https://github.com/gamepadly/gamepadly-link) 是一个开源（MIT）的 Windows 托盘程序，通过本地连接传输四声道音频。在 gamepadly.com 以外的网站上，它会先请用户在托盘里批准这个网站。
+想先在浏览器里直接试听 DualSense 扬声器和四声道音圈触觉，可以打开 [PS5 手柄测试](https://gamepadly.com/zh/ps5-controller-tester) 实机体验。
+
+## 已归档的伴侣软件与自定义 WASAPI 桥接
+
+:::caution
+独立的 [Gamepadly Link](https://github.com/gamepadly/gamepadly-link) Windows 托盘程序（`v0.4.1`）已**归档并停止主动维护**，因为桌面版 Chrome 和 Edge 现已支持通过 `setSinkId()` 原生直连 USB-C DualSense 四声道音频。新项目请直接使用上面的 `connectDualSenseViaBrowser()`，无需再让玩家安装托盘客户端。
+:::
+
+开放的 [`protocol/v1.1`](https://github.com/gamepadly/gamepadly-link/blob/main/protocol/v1.1.md) 协议、MIT 源码以及 `@gamepadly/sdk/link` 的伴侣连接方法仍保留，用于维护既有集成或对接自建的本地 WASAPI 桥接程序：
 
 ```ts
 import { LINK_RELEASES_URL, connectDualSenseViaCompanion } from '@gamepadly/sdk/link';
@@ -58,8 +58,4 @@ linkButton.onclick = async () => {
 };
 ```
 
-不要在页面加载时连接 Link：浏览器的本地网络访问规则要求用户手势，而且没有运行 Link 的玩家不应该因此看到任何错误。
-
-## 你自己的伴侣软件
-
-[`protocol/v1.1`](https://github.com/gamepadly/gamepadly-link/blob/main/protocol/v1.1.md) 规范是公开的。可以 fork Link 或自己写一个伴侣软件，再用 `createLinkAudio({ httpBase, wsBase })` 让 SDK 指向它。如果你的内容安全策略（CSP）禁止 `blob:` worklet，就自己托管音频 worklet，并传入 `workletUrl`。
+不要在页面加载时连接本地伴侣：浏览器的本地网络访问规则要求用户手势，而且没有运行伴侣程序的玩家不应该看到报错。要让 SDK 指向你自己的 Protocol v1.1 伴侣程序，传入 `createLinkAudio({ httpBase, wsBase })` 即可。如果你的内容安全策略（CSP）禁止 `blob:` worklet，就自己托管音频 worklet 并传入 `workletUrl`。

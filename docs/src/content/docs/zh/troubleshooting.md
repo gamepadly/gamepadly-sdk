@@ -131,7 +131,7 @@ connectButton.addEventListener('click', async () => {
 
 ## 可选的四声道音频
 
-DualSense 扬声器和四声道触觉需要 Windows 和 USB 连接。连接函数会返回带类型的错误，比如 `link_not_running` 或 `dualsense_audio_not_found`。每个错误在[权限与失败模式](/sdk/zh/compatibility#3-permissions--failure-modes)里都有说明，设置方法见[可选的 Link](/sdk/zh/guides/link)。
+DualSense 扬声器和四声道触觉需要 Windows、USB 连接和桌面版 Chrome 或 Edge（通过 `AudioContext.setSinkId()` 直连，且 Windows 扬声器需设为四声道）。连接函数会返回带类型的错误，比如 `no_set_sink_id` 或 `dualsense_audio_not_found`。每个错误在[权限与失败模式](/sdk/zh/compatibility#3-permissions--failure-modes)里都有说明，设置方法见 [DualSense 四声道音频（L2）](/sdk/zh/guides/link)。
 
 ## 还是解决不了
 

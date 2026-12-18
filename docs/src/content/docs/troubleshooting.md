@@ -185,10 +185,11 @@ picker.
 
 ## Optional 4-channel audio
 
-The DualSense speaker and its 4-channel haptics need Windows and a USB connection. The connect functions return a
-typed error such as `link_not_running` or `dualsense_audio_not_found`. Each error is explained in
+The DualSense speaker and its 4-channel haptics need Windows, a USB connection, and desktop Chrome or Edge
+(`AudioContext.setSinkId()` with Windows set to Quadraphonic). The connect functions return a typed error such as
+`no_set_sink_id` or `dualsense_audio_not_found`. Each error is explained in
 [Permissions and failure modes](/sdk/compatibility#3-permissions--failure-modes), and the setup is in
-[Optional Link](/sdk/guides/link).
+[DualSense 4-channel audio (L2)](/sdk/guides/link).
 
 ## Still stuck
 
