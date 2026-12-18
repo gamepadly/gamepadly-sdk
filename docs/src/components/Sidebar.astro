@@ -7,8 +7,8 @@ import SidebarSublist from '@astrojs/starlight/components/SidebarSublist.astro';
 
 const { sidebar } = Astro.locals.starlightRoute;
 const isZh = Astro.locals.starlightRoute.lang?.startsWith('zh');
-const href = isZh ? 'https://gamepadly.com/zh' : 'https://gamepadly.com';
-const label = isZh ? '返回 Gamepadly 主站' : 'Back to gamepadly.com';
+const href = isZh ? 'https://gamepadly.com/zh' : 'https://gamepadly.com/';
+const label = isZh ? '在线手柄测试' : 'Online Gamepad Tester';
 ---
 
 <SidebarPersister><SidebarSublist sublist={sidebar} /></SidebarPersister>
@@ -39,6 +39,9 @@ const label = isZh ? '返回 Gamepadly 主站' : 'Back to gamepadly.com';
     color: var(--gp-muted);
     font-size: var(--sl-text-sm);
     text-decoration: none;
+  }
+  .gp-home-link svg {
+    flex-shrink: 0;
   }
   .gp-home-link a:hover {
     background: var(--gp-subtle);

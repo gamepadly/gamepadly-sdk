@@ -67,6 +67,8 @@ with `intensity`, `speed`, `pan`, or `freqScale`.
 - `p1.triggers.pulseImpulse({ left, right, durationMs })`: Xbox impulse trigger motors.
 - `p1.haptics.stop()`: stop everything on this controller.
 
+To feel these hardware tiers on a physical controller without writing code, try the [Switch Pro controller tester](https://gamepadly.com/switch-pro-controller-tester) for HD Rumble or the [Xbox controller tester](https://gamepadly.com/xbox-controller-tester) for impulse triggers.
+
 ## Mobile fallback
 
 On touch phones and tablets with no physical controller attached, `playPreset()`, `pulse()`, `sweep()`, `rumble()`,

@@ -5,7 +5,7 @@ sidebar:
   order: 8
 ---
 
-`@gamepadly/sdk/diagnostics` is the headless core of the [gamepadly.com](https://gamepadly.com) controller tester.
+`@gamepadly/sdk/diagnostics` is the headless core of Gamepadly's [online gamepad tester](https://gamepadly.com/) and its [stick drift & circularity test](https://gamepadly.com/stick-drift-test).
 It measures; you draw.
 
 ```ts

@@ -54,3 +54,5 @@ physical touchpad click (`clicked`, `justClicked`).
 p1.lightbar.setColor(0, 122, 255);
 p1.lightbar.flash(255, 59, 48, 300); // flashes, then returns to the steady color
 ```
+
+To check live DualSense gyro, touchpad, and lightbar readings on a physical controller first, open the [PS5 controller tester](https://gamepadly.com/ps5-controller-tester).

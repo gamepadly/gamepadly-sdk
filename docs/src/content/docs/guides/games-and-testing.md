@@ -103,3 +103,5 @@ Run tests in a DOM environment such as `jsdom` or `happy-dom`.
 | `createGameLoop({ fixedStep, onUpdate, onRender })` | Fixed-step updates independent of display refresh rate, clamped frame deltas, pauses while the tab is hidden, and `step(now)` for deterministic tests |
 | `createCanvasStage(container, options)` | A canvas that fills its container, tracks size changes, and caps device pixel ratio |
 | `createDisposables()` | Collects listeners, timers, and cleanups and releases them in reverse order |
+
+For live games built on this contract, see the [Gamepadly controller mini-games](https://gamepadly.com/mini-games).

@@ -48,3 +48,5 @@ if (t.pinchActive) zoom *= 1 + t.pinchDelta;
 p1.lightbar.setColor(0, 122, 255);
 p1.lightbar.flash(255, 59, 48, 300); // 闪烁后恢复为常亮颜色
 ```
+
+想先看实机 DualSense 陀螺仪、触控板和灯条的实时读数，可以打开 [PS5 手柄测试](https://gamepadly.com/zh/ps5-controller-tester)验证。

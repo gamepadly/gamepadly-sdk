@@ -61,6 +61,8 @@ engine.stop();
 - `p1.triggers.pulseImpulse({ left, right, durationMs })`：Xbox 扳机马达。
 - `p1.haptics.stop()`：停止这个手柄上的所有效果。
 
+想不写代码直接感受各档硬件震动差异，可以在 [Switch Pro 手柄测试](https://gamepadly.com/zh/switch-pro-controller-tester)体验 HD 震动，或在 [Xbox 手柄测试](https://gamepadly.com/zh/xbox-controller-tester)试测扳机马达。
+
 ## 移动端回退
 
 在未连接实体手柄的触屏手机和平板上，`playPreset()`、`pulse()`、`sweep()`、`rumble()`、`playComboPreset()` 以及 VCM/Quad 样本路由会自动回退到安卓浏览器的 `navigator.vibrate()`，并返回 `'mobile_vibrate'`。

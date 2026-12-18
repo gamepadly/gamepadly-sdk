@@ -67,3 +67,5 @@ p1.triggers.pulseImpulse({ left: 0, right: 0.8, durationMs: 80 });
 ```
 
 Haptic presets already use these motors when they are the best output available.
+
+To try DualSense adaptive trigger presets or Xbox impulse triggers in the browser before writing code, open the [PS5 controller tester](https://gamepadly.com/ps5-controller-tester) or [Xbox controller tester](https://gamepadly.com/xbox-controller-tester).

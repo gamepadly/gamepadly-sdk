@@ -95,3 +95,5 @@ describe('my-game', () => {
 | `createGameLoop({ fixedStep, onUpdate, onRender })` | 与屏幕刷新率无关的固定步长更新，限制帧间隔，标签页隐藏时暂停，`step(now)` 用于确定性测试 |
 | `createCanvasStage(container, options)` | 填满容器的 canvas，跟踪尺寸变化，并限制设备像素比 |
 | `createDisposables()` | 收集监听器、定时器和清理函数，按相反顺序释放 |
+
+想看基于这套契约运行的完整实例，可以直接体验 [Gamepadly 手柄小游戏](https://gamepadly.com/zh/mini-games)。

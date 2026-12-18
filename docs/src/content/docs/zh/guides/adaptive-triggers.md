@@ -64,3 +64,5 @@ p1.triggers.pulseImpulse({ left: 0, right: 0.8, durationMs: 80 });
 ```
 
 当扳机马达是最好的可用输出时，触觉预设已经会用上它们。
+
+想在写代码前直接在浏览器里试手感，可以打开 [PS5 手柄测试](https://gamepadly.com/zh/ps5-controller-tester)或 [Xbox 手柄测试](https://gamepadly.com/zh/xbox-controller-tester)实机体验。

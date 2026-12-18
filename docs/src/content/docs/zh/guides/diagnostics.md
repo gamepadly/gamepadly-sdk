@@ -5,7 +5,7 @@ sidebar:
   order: 8
 ---
 
-`@gamepadly/sdk/diagnostics` 是 [gamepadly.com](https://gamepadly.com) 手柄测试工具的无界面核心。它负责测量，你负责绘制。
+`@gamepadly/sdk/diagnostics` 是 Gamepadly [在线手柄测试](https://gamepadly.com/zh)及[摇杆漂移与圆度测试](https://gamepadly.com/zh/stick-drift-test)的无界面核心。它负责测量，你负责绘制。
 
 ```ts
 import { createGamepadly } from '@gamepadly/sdk';
