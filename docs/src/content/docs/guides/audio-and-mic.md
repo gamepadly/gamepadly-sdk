@@ -1,6 +1,6 @@
 ---
 title: Audio and microphone
-description: Play tones and samples routed to PC speakers or the DualSense, and detect blowing into a microphone.
+description: Play synthesized tones and audio samples routed to PC speakers or DualSense 4-channel output, unlock iOS Web Audio, and detect microphone blowing.
 sidebar:
   order: 11
 ---

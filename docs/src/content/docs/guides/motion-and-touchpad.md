@@ -1,6 +1,6 @@
 ---
 title: Motion and touchpad
-description: Use DualSense and Switch Pro gyro and accelerometer for tilt, flick, and shake, and DualSense touchpad gestures.
+description: Use DualSense and Switch Pro 6-axis gyro and accelerometer for tilt, flick, and shake detection, plus DualSense touchpad gestures and RGB lightbar control.
 sidebar:
   order: 6
 ---

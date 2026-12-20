@@ -27,5 +27,10 @@ await syncRootDoc(
   'Compatibility',
   'Which browsers, operating systems, and controllers @gamepadly/sdk supports, and what has been verified on real hardware.'
 );
-await syncRootDoc('CHANGELOG.md', 'changelog', 'Changelog', 'Release notes and migration notes for @gamepadly/sdk.');
+await syncRootDoc(
+  'CHANGELOG.md',
+  'changelog',
+  'Changelog',
+  'Release notes, API changes, bug fixes, and migration notes for every version of @gamepadly/sdk, following Keep a Changelog.'
+);
 await import('./measure-bundle-size.mjs');

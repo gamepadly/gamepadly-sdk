@@ -1,6 +1,6 @@
 ---
 title: 游戏与测试
-description: 按照 GameSDK 契约编写可移植的游戏，用 createGameHost 运行，并且不接手柄也能做单元测试。
+description: 按照 @gamepadly/sdk/game 契约编写可移植网页游戏，用 createGameHost 管理多人与软重置，并通过模拟手柄完成无硬件单元测试。
 sidebar:
   order: 9
 ---

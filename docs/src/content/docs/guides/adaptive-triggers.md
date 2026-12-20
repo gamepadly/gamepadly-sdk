@@ -1,6 +1,6 @@
 ---
 title: Adaptive triggers
-description: Apply DualSense adaptive trigger resistance and Xbox impulse trigger effects with presets or custom zone specs.
+description: Apply PS5 DualSense adaptive trigger resistance with presets or 10-zone custom specs over WebHID, plus Xbox impulse trigger pulses in Chrome and Edge.
 sidebar:
   order: 5
 ---

@@ -1,6 +1,6 @@
 ---
 title: 多名玩家
-description: 处理最多四个本地手柄、热插拔、当前活动手柄和 WebHID 连接。
+description: 使用 hub.player() 管理最多四个本地玩家手柄，处理热插拔、断线暂停与重连恢复、当前活动手柄切换以及 WebHID 设备连接。
 sidebar:
   order: 7
 ---

@@ -1,6 +1,6 @@
 ---
 title: Haptics
-description: Play cross-brand haptic presets, pulses, sweeps, and continuous textures that adapt to each controller's hardware.
+description: Play cross-brand haptic presets, custom pulses, sweeps, combos, and continuous textures that automatically route to each controller's best hardware.
 sidebar:
   order: 4
 ---

@@ -1,6 +1,6 @@
 ---
 title: Input and actions
-description: Read raw controller state or map controller, keyboard, and mouse inputs to named actions and axes.
+description: Read raw zero-deadzone controller state or use createActions() to map gamepad, keyboard, and mouse inputs to named actions, repeat timers, and axes.
 sidebar:
   order: 1
 ---

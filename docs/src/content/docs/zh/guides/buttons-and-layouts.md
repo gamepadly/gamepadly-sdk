@@ -1,6 +1,6 @@
 ---
 title: 按键与布局
-description: 按位置命名按键、按手柄品牌显示屏幕提示，以及处理 Gamepad API 映射不标准的手柄。
+description: 使用按位置命名的通用按键别名编写跨品牌输入逻辑，通过 getButtonLabel() 显示对应手柄按键提示，并兼容非标准 Gamepad API 映射。
 sidebar:
   order: 2
 ---

@@ -1,6 +1,6 @@
 ---
 title: 能力层级
-description: '@gamepadly/sdk 如何从 Gamepad API 逐级增强到 WebHID，以及可选的四声道音频。'
+description: '了解 @gamepadly/sdk 如何从 L0 Gamepad API 逐级增强到 L1 WebHID 与 L2 四声道音频，并查询能力与触觉路由。'
 sidebar:
   order: 5
 ---

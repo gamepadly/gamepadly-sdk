@@ -1,6 +1,6 @@
 ---
 title: 触觉反馈
-description: 播放跨品牌的触觉预设、脉冲、扫频和持续纹理，并自动适配每款手柄的硬件。
+description: 播放跨品牌触觉反馈预设、自定义脉冲、扫频、组合效果与持续纹理，自动路由至 DualSense 音圈、Switch Pro HD 震动或双马达。
 sidebar:
   order: 4
 ---

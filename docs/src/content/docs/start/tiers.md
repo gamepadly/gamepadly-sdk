@@ -1,6 +1,6 @@
 ---
 title: Capability tiers
-description: How @gamepadly/sdk progressively enhances from the Gamepad API to WebHID and optional 4-channel audio.
+description: How @gamepadly/sdk progressively enhances from L0 Gamepad API to L1 WebHID and optional L2 4-channel DualSense audio, with capability and haptic routing.
 sidebar:
   order: 5
 ---

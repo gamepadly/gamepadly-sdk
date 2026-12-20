@@ -1,6 +1,6 @@
 ---
 title: 输入与动作
-description: 读取手柄的原始状态，或者把手柄、键盘和鼠标输入映射成有名字的动作和轴。
+description: 读取零死区原始手柄状态，或用 createActions() 将手柄、键盘与鼠标融合映射为命名动作、长按连发菜单操作及模拟轴输入。
 sidebar:
   order: 1
 ---

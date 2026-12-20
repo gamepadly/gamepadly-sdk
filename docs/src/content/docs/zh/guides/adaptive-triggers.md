@@ -1,6 +1,6 @@
 ---
 title: 自适应扳机
-description: 用预设或自定义区段，设置 DualSense 自适应扳机的阻力，以及 Xbox 扳机马达效果。
+description: 通过 WebHID 用内置预设或 0-9 自定义区段配置 PS5 DualSense 自适应扳机阻力，并调用 Chrome / Edge 原生 Xbox 扳机脉冲震动。
 sidebar:
   order: 5
 ---

@@ -15,13 +15,15 @@ const translatedZhSlugs = new Set(
 );
 
 const API_DESCRIPTIONS: Record<string, string> = {
-  api: 'TypeScript API reference for @gamepadly/sdk across all 8 tree-shakable subpath modules.',
+  api: 'TypeScript API reference for @gamepadly/sdk across all 9 subpath modules: core, bridge, loop, handheld, game, diagnostics, audio, mic, and link.',
   'api/sdk':
     'API reference for @gamepadly/sdk: createGamepadly(), P1-P4 players, action maps, cross-brand haptics, adaptive triggers, gyro, touchpad, and lightbar.',
   'api/sdk/bridge':
     'API reference for @gamepadly/sdk/bridge: createKeyMouseBridge() and built-in profiles to retrofit keyboard and mouse web games for controllers.',
   'api/sdk/loop':
     'API reference for @gamepadly/sdk/loop: fixed-timestep createGameLoop(), HiDPI createCanvasStage(), and createDisposables().',
+  'api/sdk/handheld':
+    'API reference for @gamepadly/sdk/handheld: mountHandheld(), defineHandheldElement(), createHandheldController(), and installVirtualGamepadShim().',
   'api/sdk/game':
     'API reference for @gamepadly/sdk/game: portable defineGame(), createGameHost(), P1-P4 seats, and createMockGameSDK() for hardware-free unit tests.',
   'api/sdk/diagnostics':

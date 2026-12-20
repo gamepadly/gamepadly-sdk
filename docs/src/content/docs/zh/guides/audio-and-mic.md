@@ -1,6 +1,6 @@
 ---
 title: 音频与麦克风
-description: 播放音调和音频样本，输出到电脑扬声器或 DualSense，并检测对着麦克风吹气。
+description: 播放合成音调与音频样本并路由至电脑扬声器或 DualSense 四声道输出，支持 iOS 同步音频解锁以及麦克风吹气与音量检测。
 sidebar:
   order: 11
 ---

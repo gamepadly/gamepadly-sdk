@@ -1,6 +1,6 @@
 ---
 title: Multiple players
-description: Handle up to four local controllers, hotplugging, the active controller, and WebHID connections.
+description: Handle up to four local controllers with hub.player(), hotplugging, disconnect recovery, active slot switching, and WebHID connections in @gamepadly/sdk.
 sidebar:
   order: 7
 ---
