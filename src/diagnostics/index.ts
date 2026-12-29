@@ -38,6 +38,7 @@ export {
   type ControllerTelemetry,
   type ControllerTelemetryOptions,
   type SlotDiagnostics,
+  type TriggerObservation,
   type TelemetryFrame,
   type TelemetrySource,
 } from './telemetry.js';
