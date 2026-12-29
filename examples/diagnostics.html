@@ -206,7 +206,7 @@
 
       // 2. Draw it.
       const TONE = { normal: 'ok', mild: 'warn', drift: 'bad', severe_stuck: 'bad' };
-      const VERDICT = { severe_stuck: 'severe stuck' };
+      const VERDICT = { severe_stuck: 'possible stalled return' };
       function render(f) {
         $('device').textContent = f.device;
         $('device').className = `pill ${f.deviceTone}`;
@@ -216,13 +216,13 @@
           const [x, y] = f.sticks[side];
           $(`dot${side}`).setAttribute('cx', 90 + x * 72);
           $(`dot${side}`).setAttribute('cy', 90 + y * 72);
-          const path = buildSectorPath(circ.sectors, 90, 90, 72);
+          const path = buildSectorPath(circ.sectors, 90, 90, 72, true);
           const sectorEl = $(`sector${side}`);
           sectorEl.setAttribute('d', path);
           sectorEl.setAttribute('fill', path.endsWith('Z') ? (side === 'L' ? '#007aff28' : '#34c75928') : 'none');
           $(`xy${side}`).textContent = `${x.toFixed(3)} / ${y.toFixed(3)}`;
-          $(`coverage${side}`).textContent = `${Math.round(circ.coveragePct)}%`;
-          $(`error${side}`).textContent = circ.avgErrorPct === null ? '—' : `${circ.avgErrorPct.toFixed(1)}%`;
+          $(`coverage${side}`).textContent = `${Math.round(circ.measuredPct ?? circ.coveragePct)}%`;
+          $(`error${side}`).textContent = circ.avgErrorPct === null ? '—' : `${circ.interpolatedCount ? 'Est. ' : ''}${circ.avgErrorPct}%`;
           $(`rest${side}`).textContent = drift?.settled ? `${(drift.peakOffset * 100).toFixed(1)}%` : '—';
           $(`verdict${side}`).textContent = VERDICT[drift?.verdict] ?? drift?.verdict ?? 'waiting';
           $(`verdict${side}`).className = `pill ${TONE[drift?.verdict] ?? ''}`;
@@ -233,7 +233,7 @@
         });
         const tested = BUTTONS.filter((name) => f.tested.has(name)).length;
         $('testedCount').textContent = `${tested} / ${BUTTONS.length} tested`;
-        $('bounce').textContent = f.bounced.length ? `Suspected bounce: ${f.bounced.join(', ')}` : tested ? 'No button bounce' : 'Bounce check · press buttons';
+        $('bounce').textContent = f.bounced.length ? `Suspected bounce: ${f.bounced.join(', ')}` : tested ? 'No bounce observed' : 'Bounce check · press buttons';
         $('bounce').className = `pill ${f.bounced.length ? 'bad' : tested ? 'ok' : ''}`;
       }
 

@@ -18,9 +18,9 @@ function frame(now: number) {
   const f = telemetry.update(now);
 
   const ring = f.diagnostics.circularity.left;
-  leftRing.setAttribute('d', buildSectorPath(ring.sectors, 80, 80, 58));
-  coverage.textContent = `已转过 ${ring.coveragePct.toFixed(0)}%`;
-  error.textContent = ring.avgErrorPct === null ? '—' : `误差 ${ring.avgErrorPct.toFixed(1)}%`;
+  leftRing.setAttribute('d', buildSectorPath(ring.sectors, 80, 80, 58, true));
+  coverage.textContent = `已转过 ${(ring.measuredPct ?? ring.coveragePct).toFixed(0)}%`;
+  error.textContent = ring.avgErrorPct === null ? '待测' : (ring.interpolatedCount ? '估算 ' : '') + ring.avgErrorPct + '%';
 
   const drift = f.diagnostics.drift.getSnapshot();
   leftDrift.textContent = drift.left.verdict; // 'waiting' | 'normal' | 'mild' | 'drift' | 'severe_stuck'
@@ -37,15 +37,21 @@ requestAnimationFrame(frame);
 
 | 测量 | 原理 |
 | :--- | :--- |
-| **圆度** | 摇杆行程分成 72 个扇区。转动摇杆时，每个扇区记录到达的最大半径。`avgErrorPct` 是与正圆的平均偏差，`coveragePct` 是已经转过的比例。 |
-| **漂移** | 摇杆静止时，记录偏离中心的峰值和抖动。结论从 `'waiting'`（还没稳定）到 `'normal'`、`'mild'`、`'drift'` 或 `'severe_stuck'`（长时间卡死在中心区外）。阈值可以用 `drift` 选项配置。 |
-| **回弹** | 松开后几毫秒内又被按下，是磨损的微动开关造成的触点回弹。用 `bounce` 选项调整。 |
-| **已测试** | 至少按过一次的按键集合，用于“把每个键都按一遍”的检查清单。 |
+| **圆度** | 72 个 5° 扇区各取实测最大半径。连续外圈中低于 0.72 的方向保留，短距离插值只补空位。覆盖不足时 `avgErrorPct` 为 null。补齐后对全部方向的半径与 1 的绝对差取平均，再乘 100。`coveragePct` 含插值，`measuredPct` 仅含实测。`interpolatedCount` 非零时标为估算，`shortCount` 非零时提示贴边复测。 |
+| **漂移** | 静置峰值取径向距离，抖动取 1 秒内 X 或 Y 轴最大峰峰值。偏移参考线为 3% 和 8%，抖动为 3.5% 和 6%。结合 `signal` 区分持续输入、跳点、回中变化和重复抖动。回程停在中心区外才可能提示疑似卡滞。 |
+| **按键** | `tested` 仅记录读到的按压，`rawTested` 记录未映射的按钮编号。短暂断触或短脉冲重复只能提示疑似连击。模拟扳机不参与微动判定。 |
+| **扳机** | `triggers` 分左右记录观测最小值与最大值。请完全松开再按到底复测。 |
 
-`f.input` 里的轴值是原始值，没有死区，所以数字反映的是硬件本身。
+轴值不加软件死区，仍可能受设备固件与系统映射影响。起推和松手时经过的低半径点先暂存。轨迹沿同一方向重新接上外圈后，保留中间的短行程，按相邻样本插值补齐小间隔。若起点或终点落在短行程内，连续实测全部扇区、至少两个不同扇区到达外圈，也可确认这段轨迹。从静置开始时，仅凭向外推或向内收的过程不能补齐缺口。遇到未覆盖的方向，请继续贴边转过起点。
+
+使用 WebHID 原始报告流时，漂移分析每帧最多采用一份新报告。首份报告到达前保持等待，报告中断超过 250 ms 后重新测量。即使还没完成静置测量，回到中心也会分隔前后两次推杆。
+
+Gamepad API 只提供快照，可在前台额外调用 `telemetry.sampleGamepads?.(performance.now())` 补采两帧之间的输入。未捕获短按不能排除故障。默认会检查长按期间不超过 12 ms 的短暂断触。显式设置的 `pressIntervalMaxMs` 适用于所有相邻按压，包括长按断触后的再次按下。
 
 ## 多个手柄
 
-遥测会切换到收到有意输入的那个手柄，并为每个手柄分别保存测量结果。`f.slots` 列出所有手柄，`f.activeSlotId` 是当前显示的那个。调用 `telemetry.selectSlot(id, now)` 手动选择，`telemetry.resetActive()` 清空它的测量结果；销毁组件时调用 `telemetry.dispose()` 释放原生频率的 WebHID 包订阅。传入 `brandFilter: 'sony'` 可以做一个只针对某个品牌的测试工具。
+用 `sessionId` 区分连接。浏览器可复用槽位。断开、替换或切换输入源会清空旧记录，同时在线的手柄可各自保留记录。
+
+遥测会切换到收到有意输入的那个手柄，并为每个手柄分别保存测量结果。`f.slots` 列出所有手柄，`f.activeSlotId` 是当前显示的那个。调用 `telemetry.selectSlot(id, now)` 手动选择，`telemetry.resetActive()` 清空它的测量结果；销毁组件时调用 `telemetry.dispose()` 释放 WebHID 输入报告订阅。传入 `brandFilter: 'sony'` 可以做一个只针对某个品牌的测试工具。
 
 完整页面见[诊断示例](/sdk/zh/examples#手柄诊断)。
