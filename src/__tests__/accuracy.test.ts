@@ -85,6 +85,98 @@ describe('measured perimeter', () => {
 });
 
 describe('diagnostic evidence', () => {
+  it.each([60, 125, 144, 250, 500, 1000])('keeps the same low-noise offset across opposite releases at %i Hz', hz => {
+    // A 60 ms return traverses the center between frames at some sample phases.
+    const dt = 1000 / hz;
+    for (const phase of [0, 0.25, 0.5, 0.75]) {
+      const tracker = new StickDriftTracker();
+      const end = hz * 5;
+      for (let i = 0; i <= end; i++) {
+        const ms = i * dt;
+        const progress = Math.max(0, Math.min(1, (ms - 2500 - phase * dt) / 60));
+        const x = ms < 250 ? 1 : ms < 2000 ? 0.10 : -1 + 1.1 * progress;
+        tracker.update(x + (i % 2 ? 0.002 : -0.002), 0, 0, 0, ms);
+        if (i === hz * 1.5 || i === end) {
+          expect(tracker.getSnapshot().left).toMatchObject({ settled: true, verdict: 'drift', signal: 'offset' });
+        }
+      }
+    }
+  });
+
+  it('does not turn a single centered reading into permanent evidence of a new touch', () => {
+    const t = new StickDriftTracker();
+    for (let i = 0; i <= 64000; i += 10) {
+      t.update(i < 300 ? -1 : i === 300 || i === 3000 ? 0 : 0.10, 0, 0, 0, i);
+    }
+    expect(t.getSnapshot().left).toMatchObject({ verdict: 'drift', signal: 'offset', peakOffset: 0.10 });
+  });
+
+  it('keeps low-noise startup readings ordered at the exact threshold', () => {
+    for (const x of [0.05, 0.079, 0.08, 0.12]) {
+      const t = new StickDriftTracker();
+      for (let i = 0; i <= 6000; i += 10) t.update(x, 0, 0, 0, i);
+      expect(t.getSnapshot().left).toMatchObject({ verdict: x < 0.08 ? 'mild' : 'drift', signal: 'offset', peakOffset: x });
+    }
+  });
+
+  it('separates a partial in-band return from a touch with an isolated outlier', () => {
+    const t = new StickDriftTracker();
+    for (let i = 0; i <= 6000; i += 10) {
+      t.update(i < 1200 ? 0.005 : i < 1450 ? 0.18 : 0.1, 0,
+        i < 1200 ? 0.005 : i === 1600 ? 0.18 : 0.1, 0, i);
+    }
+    expect(t.getSnapshot().left).toMatchObject({ verdict: 'drift', signal: 'return', peakOffset: 0.1 });
+    expect(t.getSnapshot().right).toMatchObject({ verdict: 'waiting', signal: 'held' });
+  });
+
+  it.each([0, 0.04, 0.055, 0.065, 0.16, -0.06])('keeps an isolated %f outlier during a light hold neutral', outlier => {
+    const t = new StickDriftTracker();
+    for (let ms = 0; ms <= 7000; ms += 10) {
+      t.update(ms < 1200 ? 0 : ms === 2500 ? outlier : 0.1, 0, 0, 0, ms);
+      if (ms >= 3000) expect(t.getSnapshot().left.verdict).toBe('waiting');
+      if (ms === 4200) expect(t.getSnapshot().left.peakJitter).toBeCloseTo(Math.abs(outlier - 0.1));
+    }
+    expect(t.getSnapshot().left.signal).toBe('held');
+  });
+
+  it.each([60, 125, 250])('preserves raw outliers during a stationary return but resets on actual motion at %i Hz', hz => {
+    const t = new StickDriftTracker();
+    t.update(1, 0, 1, 0, -100);
+    for (let i = 0; i <= 4 * hz; i++) {
+      // Two 8-bit readings separated by five codes can straddle the
+      // stationary tolerance even though both lie close to the true rest.
+      const code = i === 0 ? 166 : i === 2 * hz || i === 3 * hz ? 171 : 168;
+      t.update(code / 127.5 - 1, -0.08, i % 2 ? 0.32 : 0.37, 0, i * 1000 / hz);
+    }
+    const { left, right } = t.getSnapshot();
+    expect(left.verdict).toBe('severe_stuck');
+    expect(left.peakJitter).toBeCloseTo(3 / 127.5);
+    expect(right.verdict).toBe('waiting');
+    t.update(0.32, 0.8, 0, 0, 4010);
+    expect(t.getSnapshot().left.verdict).toBe('waiting');
+  });
+
+  it('does not restart the entire interrupted return for one deviation beyond the anchor tolerance', () => {
+    const t = new StickDriftTracker();
+    t.update(1, 0, 1, 0, -10);
+    for (let i = 0; i <= 3500; i += 10) {
+      t.update(i === 3000 ? 0.36 : 0.32, 0, i >= 3000 ? 0.36 : 0.32, 0, i);
+    }
+    expect(t.getSnapshot().left).toMatchObject({ verdict: 'severe_stuck', peakOffset: 0.36 });
+    expect(t.getSnapshot().left.peakJitter).toBeCloseTo(0.04);
+    expect(t.getSnapshot().right.verdict).toBe('waiting');
+  });
+
+  it('preserves a gradual offset on a plateau without needing a mid-ramp snapshot and clears on recenter', () => {
+    const t = new StickDriftTracker();
+    for (let i = 0; i <= 6000; i += 10) t.update(Math.min(0.1, i / 25000), 0, 0, 0, i);
+    expect(t.getSnapshot().left).toMatchObject({ verdict: 'drift', signal: 'creep', peakJitter: 0 });
+    for (let i = 6010; i <= 9000; i += 10) t.update(0, 0, 0, 0, i);
+    expect(t.getSnapshot().left.verdict).toBe('normal');
+    for (let i = 9010; i <= 13000; i += 10) t.update(0.1, 0, 0, 0, i);
+    expect(t.getSnapshot().left).toMatchObject({ verdict: 'waiting', signal: 'held' });
+  });
+
   it.each([[0, 0.5], [0.1, 0]])('separates a new push (%f, %f) after 300 ms at center', (x, y) => {
     const t = new StickDriftTracker();
     for (let ms = 0; ms <= 5000; ms += 10) {

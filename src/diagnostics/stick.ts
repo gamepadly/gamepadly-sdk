@@ -115,17 +115,23 @@ interface StickRestState {
   stuckAnchorX: number;
   stuckAnchorY: number;
   stuckSince: number | null;
+  anchorDepartureAt: number | null;
   stuckMaxMag: number;
   stuckWindow: RestSample[];
   severeStuck: boolean;
   activePeak: number;
   peakX: number;
   peakY: number;
-  crossedCenter: boolean;
-  returned: boolean;
-  startedCentered: boolean;
+  centerSince: number | null;
+  pausedAtCenter: boolean;
+  origin: 'initial' | 'center' | 'return' | 'partial' | 'creep';
+  inBandPeak: number;
   previousRest?: { x: number; y: number };
   returnShift: boolean;
+}
+
+function medianOfThree(a: number, b: number, c: number): number {
+  return Math.max(Math.min(a, b), Math.min(Math.max(a, b), c));
 }
 
 function createRestState(): StickRestState {
@@ -143,15 +149,17 @@ function createRestState(): StickRestState {
     stuckAnchorX: 0,
     stuckAnchorY: 0,
     stuckSince: null,
+    anchorDepartureAt: null,
     stuckMaxMag: 0,
     stuckWindow: [],
     severeStuck: false,
     activePeak: 0,
     peakX: 0,
     peakY: 0,
-    crossedCenter: false,
-    returned: false,
-    startedCentered: false,
+    centerSince: null,
+    pausedAtCenter: false,
+    origin: 'initial',
+    inBandPeak: 0,
     returnShift: false,
   };
 }
@@ -272,11 +280,24 @@ export class StickDriftTracker {
       state.evalWindowHead = 0;
       const prev = state.previousRest;
       state.returnShift = !!prev && Math.hypot(prev.x - sample.x, prev.y - sample.y) >= this.thresholds.mildOffset;
-      state.returned = true;
-      state.startedCentered = state.crossedCenter || sample.mag < this.thresholds.mildOffset;
+      state.origin = state.pausedAtCenter ? 'center' : 'return';
+      state.inBandPeak = 0;
       state.activePeak = 0;
     }
-    if (sample.mag < this.thresholds.mildOffset) state.startedCentered = true;
+    // Two consecutive samples must support a small push. An isolated high
+    // sample followed by a steady thumb hold is not evidence of a return.
+    const previous = state.evalWindow[state.evalWindow.length - 1];
+    const centered = sample.mag < this.thresholds.mildOffset;
+    if (previous ? centered && previous.mag < this.thresholds.mildOffset : centered || state.pausedAtCenter) {
+      state.origin = 'center';
+      state.inBandPeak = 0;
+    } else if (previous && !centered && state.origin === 'center') {
+      state.inBandPeak = Math.max(state.inBandPeak, Math.min(previous.mag, sample.mag));
+      if (state.inBandPeak - Math.max(previous.mag, sample.mag) >= this.thresholds.mildOffset) {
+        state.origin = 'partial';
+        state.returnShift = true;
+      }
+    }
     state.previousRest = sample;
     state.returningFromActive = false;
     state.severeStuck = false;
@@ -296,6 +317,24 @@ export class StickDriftTracker {
     }
 
     this.recomputeEvalPeaks(state);
+
+    // Remember an observed trend through its plateau, even if the caller
+    // reads a snapshot only at the end. A new gesture starts fresh.
+    const first = state.evalWindow[state.evalWindowHead];
+    if (state.origin === 'center' && sample.at - first.at >= 500 &&
+        sample.mag - first.mag >= this.thresholds.mildOffset &&
+        state.peakJitter < this.thresholds.driftJitter) {
+      const mid = state.evalWindow[Math.floor((state.evalWindowHead + state.evalWindow.length) / 2)];
+      if (mid.mag > first.mag + 0.01 && sample.mag > mid.mag + 0.01) {
+        let gradual = 0;
+        for (let i = state.evalWindowHead + 1; i < state.evalWindow.length; i++) {
+          const step = state.evalWindow[i].mag - state.evalWindow[i - 1].mag;
+          if (step >= this.thresholds.mildOffset) { gradual = 0; break; }
+          if (step > 0 && step < 0.01) gradual += step;
+        }
+        if (gradual >= this.thresholds.mildOffset) state.origin = 'creep';
+      }
+    }
   }
 
   private updateAxis(state: StickRestState, x: number, y: number, now: number): void {
@@ -310,7 +349,8 @@ export class StickDriftTracker {
         state.peakX = x;
         state.peakY = y;
       }
-      state.crossedCenter = false;
+      state.centerSince = null;
+      state.pausedAtCenter = false;
       if (!state.returningFromActive) {
         this.trimPrePushRamp(state, now);
       }
@@ -320,24 +360,36 @@ export class StickDriftTracker {
       state.pending.length = 0;
       state.pendingHead = 0;
 
-      // Detect sticks mechanically pegged outside the rest band without intentional steering motion
+      // Use the median of the first three samples as the stationary reference.
+      // A noisy first ADC reading otherwise skews the entire 3.5 s check.
+      // This reference never replaces raw coordinates, peaks or jitter.
+      const w = state.stuckWindow;
+      if (w.length === 3 && w[0].at === state.stuckSince) {
+        state.stuckAnchorX = medianOfThree(w[0].x, w[1].x, w[2].x);
+        state.stuckAnchorY = medianOfThree(w[0].y, w[1].y, w[2].y);
+      }
+      const dx = Math.abs(x - state.stuckAnchorX);
+      const dy = Math.abs(y - state.stuckAnchorY);
+      const outside = Math.max(dx, dy) > this.severeStuckMaxDelta;
+      const moveDist = outside ? Math.hypot(dx, dy) : 0;
+      const steering = moveDist > Math.max(0.12, this.severeStuckMaxDelta * 3);
+      // A single noisy report can straddle the anchor tolerance. Keep it
+      // in the raw spread, but confirm small departures before restarting
+      // the timer. Large steering motions always take effect immediately.
+      const repeated = state.anchorDepartureAt !== null && now - state.anchorDepartureAt <= this.jitterWindowMs;
       if (state.stuckSince === null) {
         state.stuckAnchorX = x;
         state.stuckAnchorY = y;
         state.stuckSince = now;
         state.stuckMaxMag = mag;
-      } else if (
-        Math.abs(x - state.stuckAnchorX) > this.severeStuckMaxDelta ||
-        Math.abs(y - state.stuckAnchorY) > this.severeStuckMaxDelta
-      ) {
-        const moveDist = Math.hypot(x - state.stuckAnchorX, y - state.stuckAnchorY);
+      } else if (outside && (steering || repeated)) {
         state.stuckAnchorX = x;
         state.stuckAnchorY = y;
         state.stuckSince = now;
         if (state.severeStuck) {
           // Large deliberate steering away from the pegged point proves the stick is actively controlled;
           // smaller anchor creep preserves the highest observed pegged offset without shrinking it.
-          if (moveDist > Math.max(0.12, this.severeStuckMaxDelta * 3)) {
+          if (steering) {
             state.severeStuck = false;
             state.stuckMaxMag = mag;
           } else if (mag > state.stuckMaxMag) {
@@ -348,15 +400,16 @@ export class StickDriftTracker {
         }
       } else {
         if (mag > state.stuckMaxMag) state.stuckMaxMag = mag;
-        if (now - state.stuckSince >= this.severeStuckMs) {
+        if (!outside && now - state.stuckSince >= this.severeStuckMs) {
           state.severeStuck = true;
         }
       }
+      if (state.stuckSince === now) state.anchorDepartureAt = null;
+      else if (outside) state.anchorDepartureAt = now;
       // A stalled return still has real sensor noise. Retain the latest stationary
       // window rather than manufacturing a zero peak-to-peak reading.
       if (state.stuckSince === now) state.stuckWindow.length = 0;
       if (Math.min(1, state.activePeak) - state.stuckMaxMag >= 0.12) {
-        const w = state.stuckWindow;
         while (w.length && w[0].at < now - this.evalWindowMs) w.shift();
         if (w.length && w[w.length - 1].at === now) w.pop();
         w.push({ x, y, mag, at: now });
@@ -370,7 +423,12 @@ export class StickDriftTracker {
     // End the previous push immediately. The settle/exit guard applies to
     // resting measurements only, not to separating consecutive gestures.
     state.activePeak = 0;
-    if (mag < this.thresholds.mildOffset) state.crossedCenter = true;
+    // Passing through zero on a spring return is not a new push. A pause
+    // across several samples can separate gestures before settle completes.
+    if (mag < this.thresholds.mildOffset) {
+      state.centerSince ??= now;
+      if (now - state.centerSince >= this.settleMs / 2) state.pausedAtCenter = true;
+    } else state.centerSince = null;
 
     if (state.inRestSince === null) {
       state.inRestSince = now;
@@ -440,8 +498,7 @@ export class StickDriftTracker {
     const head = state.evalWindowHead;
     const first = samples[head];
     const last = samples[samples.length - 1];
-    let high = 0, runs = 0, inRun = false, gradual = 0, mild = 0;
-    let prev = first;
+    let high = 0, runs = 0, inRun = false, mild = 0;
     const limit = verdict === 'drift' ? this.thresholds.driftOffset : this.thresholds.mildOffset;
     for (let i = head; i < samples.length; i++) {
       const s = samples[i];
@@ -450,9 +507,10 @@ export class StickDriftTracker {
         high++;
         if (!inRun) runs++;
         inRun = true;
-      } else if (s.mag < limit * 0.8) inRun = false;
-      if (s.mag > prev.mag && s.mag - prev.mag < 0.01) gradual += s.mag - prev.mag;
-      prev = s;
+      } else if (i > head && s.mag < limit * 0.8 && samples[i - 1].mag < limit * 0.8) {
+        // One dip inside a hold is not a second excursion.
+        inRun = false;
+      }
     }
     const jitterLimit = verdict === 'drift' ? this.thresholds.driftJitter : this.thresholds.mildJitter;
     // Hysteretic reversals ignore tiny ADC chatter on a sustained push.
@@ -469,10 +527,7 @@ export class StickDriftTracker {
       return count;
     };
     const n = samples.length - head;
-    const mid = samples[head + Math.floor(n / 2)];
-    if (last.at - first.at >= 500 && last.mag - first.mag >= this.thresholds.mildOffset &&
-        mid.mag > first.mag + 0.01 && last.mag > mid.mag + 0.01 &&
-        gradual >= this.thresholds.mildOffset && peakJitter < this.thresholds.driftJitter) {
+    if (state.origin === 'creep' && peakJitter < this.thresholds.driftJitter && last.mag >= limit) {
       return { ...metrics, verdict, signal: 'creep' };
     }
     // A few noisy peaks above 8% must not turn a steady mild offset into severe drift.
@@ -480,13 +535,16 @@ export class StickDriftTracker {
         mild > n / 2 && high < n / 2) {
       return { ...metrics, verdict: 'mild', signal: 'offset' };
     }
-    if (runs >= 2 || (peakJitter >= jitterLimit && (swings('x') >= 3 || swings('y') >= 3))) {
+    // A push from center plus one outlier and its recovery is still
+    // only one excursion around the held position.
+    const movements = state.origin === 'center' && first.mag < this.thresholds.mildOffset && high > 1 ? 4 : 3;
+    if (runs >= 2 || (peakJitter >= jitterLimit && (swings('x') >= movements || swings('y') >= movements))) {
       return { ...metrics, verdict, signal: 'jitter' };
     }
     if (high === 0 || (high === 1 && samples.length - head > 1) || last.mag < limit * 0.8) {
       return { ...metrics, verdict: 'waiting', signal: 'transient' };
     }
-    if (state.startedCentered || (!state.returned && verdict === 'drift')) {
+    if (state.origin === 'center' || (state.origin === 'partial' && peakJitter >= this.thresholds.mildJitter)) {
       return { ...metrics, verdict: 'waiting', signal: 'held' };
     }
     return { ...metrics, verdict, signal: state.returnShift ? 'return' : 'offset' };
