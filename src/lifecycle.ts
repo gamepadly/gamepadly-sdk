@@ -50,7 +50,12 @@ export function attachControllerLifecycle(
   if (autoHotplug) hid.attachHidHotplug();
   const unsubStatus = hid.onStatusChange(() => onChange('status'));
 
-  const onGamepadEvent = () => onChange('gamepad');
+  const onGamepadEvent = (event: GamepadEvent) => {
+    if (event?.type === 'gamepaddisconnected' && event.gamepad) {
+      hid.invalidateGamepad?.(event.gamepad.index);
+    }
+    onChange('gamepad');
+  };
   const onPageExit = () => {
     hid.emergencyReset();
     const audio = getAudio();

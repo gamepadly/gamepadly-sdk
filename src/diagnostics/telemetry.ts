@@ -14,6 +14,15 @@ import {
   type UnifiedInputState,
 } from '../hid/index.js';
 
+import { SlotAutoSwitcher, type SlotMotionSample } from '../input/slotSwitcher.js';
+import { createCircularity, updateCircularity, type CircularityStats } from './circularity.js';
+import {
+  ButtonBounceTracker,
+  StickDriftTracker,
+  type ButtonBounceTrackerOptions,
+  type StickDriftTrackerOptions,
+} from './stick.js';
+
 const ANALOG_TRIGGER_MODELS: ReadonlySet<ControllerModel> = new Set([
   'dualsense',
   'dualsense_edge',
@@ -23,14 +32,8 @@ const ANALOG_TRIGGER_MODELS: ReadonlySet<ControllerModel> = new Set([
   'xbox_360',
 ]);
 const ANALOG_TRIGGER_BUTTONS: ReadonlySet<ButtonName> = new Set(['l2Btn', 'r2Btn']);
-import { SlotAutoSwitcher, type SlotMotionSample } from '../input/slotSwitcher.js';
-import { createCircularity, updateCircularity, type CircularityStats } from './circularity.js';
-import {
-  ButtonBounceTracker,
-  StickDriftTracker,
-  type ButtonBounceTrackerOptions,
-  type StickDriftTrackerOptions,
-} from './stick.js';
+// Keep the same continuity boundary as the manager's report-rate window.
+const HID_GAP_MS = 250;
 
 /** The subset of `DualSenseControllerManager` the telemetry reads (any compatible source works). */
 export interface TelemetrySource {
@@ -55,7 +58,15 @@ export interface ControllerTelemetryOptions {
   bounce?: ButtonBounceTrackerOptions;
 }
 
+export interface TriggerObservation {
+  max: number;
+  min: number;
+  analog: boolean;
+}
+
 export interface SlotDiagnostics {
+  triggers?: { left: TriggerObservation; right: TriggerObservation };
+  rawTested?: Set<number>;
   circularity: { left: CircularityStats; right: CircularityStats };
   drift: StickDriftTracker;
   bounce: ButtonBounceTracker;
@@ -82,6 +93,9 @@ export interface TelemetryFrame {
 export interface ControllerTelemetry {
   /** Samples all controllers once; call every animation frame with `performance.now()`. */
   update(now: number): TelemetryFrame;
+  /** Optional faster capture between UI frames. Does not switch slots or publish a frame. */
+  sampleGamepads?(now: number): void;
+  setSuspended?(suspended: boolean): void;
   /** Manually selects a controller and pauses auto-switching briefly so it isn't undone. */
   selectSlot(slotId: string, now: number): void;
   /** Clears circularity, drift, bounce and tested-button memory for the current controller. */
@@ -95,33 +109,27 @@ export interface ControllerTelemetry {
 export function createControllerTelemetry(options: ControllerTelemetryOptions): ControllerTelemetry {
   const { source, brandFilter } = options;
   const setActive = options.setActiveSlot ?? ((id: string) => void source.setActiveSlot(id));
-  const switcher = new SlotAutoSwitcher();
+  let switcher = new SlotAutoSwitcher();
   const memory = new Map<string, SlotDiagnostics>();
-  const analogTriggerSlots = new Set<string>();
+  // Consume at most one fresh drift sample per frame. Never advance a resting
+  // window by repeatedly reading the initial zeros or the last frozen report.
+  const hidReports = new WeakMap<SlotDiagnostics, { latest: HidRawSampleEvent; pending: boolean }>();
+  const sessions = new Map<string, string>();
+  let gamepads: ControllerSlotInfo[] = [];
+  let suspended = false;
   let latestSamples: SlotMotionSample[] = [];
   let activeKey = brandFilter ? `__none_${brandFilter}__` : '__none__';
-
-  const ignoredBounceButtons = (
-    slotId: string,
-    model: ControllerModel,
-    l2: number,
-    r2: number
-  ): ReadonlySet<ButtonName> | undefined => {
-    if (
-      ANALOG_TRIGGER_MODELS.has(model) ||
-      (l2 > 0.01 && l2 < 0.99) ||
-      (r2 > 0.01 && r2 < 0.99)
-    ) {
-      analogTriggerSlots.add(slotId);
-    }
-    return analogTriggerSlots.has(slotId) ? ANALOG_TRIGGER_BUTTONS : undefined;
-  };
 
   const createDiagnostics = (): SlotDiagnostics => ({
     circularity: { left: createCircularity(), right: createCircularity() },
     drift: new StickDriftTracker(options.drift),
     bounce: new ButtonBounceTracker(options.bounce),
     tested: new Set<ButtonName>(),
+    rawTested: new Set(),
+    triggers: {
+      left: { min: 1, max: 0, analog: false },
+      right: { min: 1, max: 0, analog: false },
+    },
   });
 
   const getDiagnostics = (key: string): SlotDiagnostics => {
@@ -133,37 +141,90 @@ export function createControllerTelemetry(options: ControllerTelemetryOptions): 
     return d;
   };
 
-  // Feed circularity, micro-switch bounce, and tested-button state at native WebHID packet rate
-  // (up to 1000 Hz) so 1-15 ms contact bounces and fast rim sweeps are never dropped between 60 Hz rAF frames.
+  function capture(id: string, state: UnifiedInputState, sample: UnifiedInputState | HidRawSampleEvent, now: number) {
+    const d = getDiagnostics(id);
+    if (state.mapping === 'nonstandard') {
+      state.rawButtons?.forEach((pressed, index) => { if (pressed) d.rawTested!.add(index); });
+      return;
+    }
+    updateCircularity(d.circularity.left, sample.lx, sample.ly, now);
+    updateCircularity(d.circularity.right, sample.rx, sample.ry, now);
+    const model = state.identity.model;
+    const observe = (side: TriggerObservation, value: number) => {
+      side.max = Math.max(side.max, value);
+      side.min = Math.min(side.min, value);
+      side.analog ||= ANALOG_TRIGGER_MODELS.has(model) || (value > 0 && value < 1);
+    };
+    observe(d.triggers!.left, sample.l2);
+    observe(d.triggers!.right, sample.r2);
+    // Only known digital triggers can provide switch evidence.
+    const digital = model === 'switch_pro' || model === 'switch2_pro' || model === 'joycon';
+    d.bounce.update(sample.buttons, now, digital ? undefined : ANALOG_TRIGGER_BUTTONS);
+    for (const key of Object.keys(sample.buttons) as ButtonName[]) {
+      if (sample.buttons[key]) d.tested.add(key);
+    }
+  }
+
   let unsubRaw: (() => void) | null =
     typeof source.onRawInput === 'function'
       ? source.onRawInput((evt) => {
-          const slotState = source.getInputState(evt.slotId);
-          if (brandFilter && slotState.identity.brand !== brandFilter) {
-            return;
-          }
+          if (suspended || evt.reportId === 0x21) return;
+          const state = source.getInputState(evt.slotId);
+          if (!state.connected || (brandFilter && state.identity.brand !== brandFilter)) return;
           const d = getDiagnostics(evt.slotId);
-          updateCircularity(d.circularity.left, evt.lx, evt.ly);
-          updateCircularity(d.circularity.right, evt.rx, evt.ry);
-          d.bounce.update(
-            evt.buttons as Record<ButtonName, boolean>,
-            evt.now,
-            ignoredBounceButtons(evt.slotId, slotState.identity.model, evt.l2, evt.r2)
-          );
-          for (const [btn, pressed] of Object.entries(evt.buttons) as Array<[ButtonName, boolean]>) {
-            if (pressed) d.tested.add(btn);
+          const stream = hidReports.get(d);
+          if (stream) {
+            if (evt.now - stream.latest.now > HID_GAP_MS || evt.now < stream.latest.now) {
+              d.drift.reset();
+              d.bounce.breakSequence();
+            }
+            stream.latest = evt;
+            stream.pending = true;
+          } else {
+            hidReports.set(d, { latest: evt, pending: true });
           }
+          capture(evt.slotId, state, evt, evt.now);
         })
       : null;
 
   return {
+    setSuspended(value) {
+      suspended = value;
+      if (!value) return;
+      for (const d of memory.values()) {
+        hidReports.delete(d);
+        d.bounce.breakSequence();
+        d.drift.reset();
+        for (const c of [d.circularity.left, d.circularity.right]) updateCircularity(c, NaN, NaN);
+      }
+    },
+
+    sampleGamepads(now) {
+      if (suspended) return;
+      for (const slot of gamepads) {
+        const input = source.getInputState(slot.id);
+        if (!input.connected || (input.sessionId && input.sessionId !== slot.sessionId)) continue;
+        capture(slot.id, input, input, now);
+      }
+    },
+
     update(now) {
       const allSlots = source.getConnectedControllers();
       const slots = brandFilter ? allSlots.filter((s) => s.identity.brand === brandFilter) : allSlots;
       const otherSlots = brandFilter ? allSlots.filter((s) => s.identity.brand !== brandFilter) : [];
 
+      const live = new Map(slots.map((s) => [s.id, s.sessionId ??
+        [s.source, s.identity.brand, s.identity.model, s.identity.rawId, s.identity.transport].join('|')]));
+      for (const [id, session] of sessions) {
+        if (live.get(id) === session) continue;
+        memory.delete(id);
+        sessions.delete(id);
+        switcher = new SlotAutoSwitcher();
+      }
+      for (const [id, session] of live) sessions.set(id, session);
+      gamepads = slots.filter((s) => s.source === 'gamepad');
       const globalActiveId = source.getActiveSlotId();
-      let activeSlotId: string | null = globalActiveId;
+      let activeSlotId: string | null = slots.some((s) => s.id === globalActiveId) ? globalActiveId : slots[0]?.id ?? null;
       if (brandFilter) {
         if (slots.length === 0) {
           activeSlotId = null;
@@ -177,6 +238,24 @@ export function createControllerTelemetry(options: ControllerTelemetryOptions): 
       if (slots.length > 0) {
         latestSamples = slots.map((slot) => {
           const s = source.getInputState(slot.id);
+          if (!suspended && s.connected && (!s.sessionId || slot.sessionId === s.sessionId)) {
+            const d = getDiagnostics(slot.id);
+            if (unsubRaw && s.source === 'webhid') {
+              const stream = hidReports.get(d);
+              if (stream && now - stream.latest.now > HID_GAP_MS) {
+                hidReports.delete(d);
+                d.drift.reset();
+                d.bounce.breakSequence();
+              } else if (stream?.pending && s.mapping !== 'nonstandard') {
+                const r = stream.latest;
+                d.drift.update(r.lx, r.ly, r.rx, r.ry, r.now);
+                stream.pending = false;
+              }
+            } else {
+              if (s.mapping !== 'nonstandard') d.drift.update(s.lx, s.ly, s.rx, s.ry, now);
+              capture(slot.id, s, s, now);
+            }
+          }
           return {
             id: slot.id,
             lastActivityAt: slot.lastActivityAt,
@@ -207,24 +286,6 @@ export function createControllerTelemetry(options: ControllerTelemetryOptions): 
         : brandFilter
           ? createEmptyInput()
           : source.getInputState();
-
-      if (input.connected) {
-        diagnostics.drift.update(input.lx, input.ly, input.rx, input.ry, now);
-        updateCircularity(diagnostics.circularity.left, input.lx, input.ly);
-        updateCircularity(diagnostics.circularity.right, input.rx, input.ry);
-        // When WebHID raw packets are actively subscribed, skip frame-rate bounce polling
-        // so 60 Hz rAF timing cannot mask sub-frame contact edges.
-        if (!unsubRaw || input.source !== 'webhid') {
-          diagnostics.bounce.update(
-            input.buttons,
-            now,
-            ignoredBounceButtons(slotKey, input.identity.model, input.l2, input.r2)
-          );
-        }
-        for (const [btn, pressed] of Object.entries(input.buttons) as Array<[ButtonName, boolean]>) {
-          if (pressed) diagnostics.tested.add(btn);
-        }
-      }
 
       return { now, slots, otherSlots, activeSlotId, slotKey, input, triggered, diagnostics };
     },

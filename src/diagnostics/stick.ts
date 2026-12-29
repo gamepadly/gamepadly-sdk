@@ -51,7 +51,7 @@ export interface StickDriftTrackerOptions {
   evalWindowMs?: number;
   /**
    * Continuous duration (ms) a stick must stay steadily pegged outside `restMaxMagnitude`
-   * (within `severeStuckMaxDelta`) before reporting `'severe_stuck'`. Default `3500` ms.
+   * (within `severeStuckMaxDelta`) after a partial return before reporting `'severe_stuck'`. Default `3500` ms.
    */
   severeStuckMs?: number;
   /**
@@ -66,7 +66,8 @@ export interface StickDriftTrackerOptions {
 export interface ButtonBounceTrackerOptions {
   /** Max release→re-press gap that counts as contact bounce. Default `35` ms. */
   releaseMaxMs?: number;
-  /** Max press→press interval that counts as contact bounce. Default `65` ms. */
+  /** Explicit ceiling for all press pairs. By default, short pulses use 65 ms and
+   * interruptions of up to 12 ms can also be observed during longer holds. */
   pressIntervalMaxMs?: number;
   /**
    * Consecutive clean normal presses required to clear a single isolated suspected bounce (`count === 1`).
@@ -89,6 +90,8 @@ export interface StickRestMetrics {
   /** Peak-to-peak axis jitter observed within the current resting evaluation window. */
   peakJitter: number;
   verdict: StickDriftVerdict;
+  /** Evidence behind the verdict. A sustained input alone cannot establish a mechanical fault. */
+  signal?: 'held' | 'transient' | 'offset' | 'jitter' | 'creep' | 'return';
 }
 
 interface RestSample {
@@ -113,7 +116,16 @@ interface StickRestState {
   stuckAnchorY: number;
   stuckSince: number | null;
   stuckMaxMag: number;
+  stuckWindow: RestSample[];
   severeStuck: boolean;
+  activePeak: number;
+  peakX: number;
+  peakY: number;
+  crossedCenter: boolean;
+  returned: boolean;
+  startedCentered: boolean;
+  previousRest?: { x: number; y: number };
+  returnShift: boolean;
 }
 
 function createRestState(): StickRestState {
@@ -132,7 +144,15 @@ function createRestState(): StickRestState {
     stuckAnchorY: 0,
     stuckSince: null,
     stuckMaxMag: 0,
+    stuckWindow: [],
     severeStuck: false,
+    activePeak: 0,
+    peakX: 0,
+    peakY: 0,
+    crossedCenter: false,
+    returned: false,
+    startedCentered: false,
+    returnShift: false,
   };
 }
 
@@ -250,7 +270,14 @@ export class StickDriftTracker {
     if (state.returningFromActive) {
       state.evalWindow.length = 0;
       state.evalWindowHead = 0;
+      const prev = state.previousRest;
+      state.returnShift = !!prev && Math.hypot(prev.x - sample.x, prev.y - sample.y) >= this.thresholds.mildOffset;
+      state.returned = true;
+      state.startedCentered = state.crossedCenter || sample.mag < this.thresholds.mildOffset;
+      state.activePeak = 0;
     }
+    if (sample.mag < this.thresholds.mildOffset) state.startedCentered = true;
+    state.previousRest = sample;
     state.returningFromActive = false;
     state.severeStuck = false;
     state.stuckMaxMag = 0;
@@ -275,6 +302,15 @@ export class StickDriftTracker {
     if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(now)) return;
     const mag = Math.hypot(x, y);
     if (mag >= this.restMaxMag) {
+      // A radial return stays near the ray of the preceding push. Turning a
+      // corner on a square gate also reduces radius, without releasing the stick.
+      const along = x * state.peakX + y * state.peakY;
+      if (mag >= state.activePeak || along < Math.cos(Math.PI / 6) * mag * state.activePeak) {
+        state.activePeak = mag;
+        state.peakX = x;
+        state.peakY = y;
+      }
+      state.crossedCenter = false;
       if (!state.returningFromActive) {
         this.trimPrePushRamp(state, now);
       }
@@ -316,10 +352,25 @@ export class StickDriftTracker {
           state.severeStuck = true;
         }
       }
+      // A stalled return still has real sensor noise. Retain the latest stationary
+      // window rather than manufacturing a zero peak-to-peak reading.
+      if (state.stuckSince === now) state.stuckWindow.length = 0;
+      if (Math.min(1, state.activePeak) - state.stuckMaxMag >= 0.12) {
+        const w = state.stuckWindow;
+        while (w.length && w[0].at < now - this.evalWindowMs) w.shift();
+        if (w.length && w[w.length - 1].at === now) w.pop();
+        w.push({ x, y, mag, at: now });
+      }
       return;
     }
 
+    state.stuckWindow.length = 0;
     state.stuckSince = null;
+    state.severeStuck = false;
+    // End the previous push immediately. The settle/exit guard applies to
+    // resting measurements only, not to separating consecutive gestures.
+    state.activePeak = 0;
+    if (mag < this.thresholds.mildOffset) state.crossedCenter = true;
 
     if (state.inRestSince === null) {
       state.inRestSince = now;
@@ -366,24 +417,79 @@ export class StickDriftTracker {
   }
 
   private snapshotAxis(state: StickRestState): StickRestMetrics {
+    const peakOffset = state.peakOffset;
+    const peakJitter = state.peakJitter;
+    const metrics = { settled: state.settled, peakOffset, peakJitter };
     if (state.severeStuck) {
-      const peakOffset = Number(Math.max(state.peakOffset, state.stuckMaxMag).toFixed(4));
-      const peakJitter = Number(state.peakJitter.toFixed(4));
+      // A long push is observationally identical to a pinned sensor. Require an
+      // interrupted return before escalating. Keep the live radial offset visible.
+      if (Math.min(1, state.activePeak) - state.stuckMaxMag < 0.12) {
+        return { ...metrics, settled: false, verdict: 'waiting', signal: 'held' };
+      }
       return {
-        settled: true,
-        peakOffset,
-        peakJitter,
-        verdict: 'severe_stuck',
+        settled: true, peakOffset: state.stuckMaxMag,
+        peakJitter: maxWindowSpread(state.stuckWindow, 0, this.jitterWindowMs), verdict: 'severe_stuck',
       };
     }
-    const peakOffset = Number(state.peakOffset.toFixed(4));
-    const peakJitter = Number(state.peakJitter.toFixed(4));
-    return {
-      settled: state.settled,
-      peakOffset,
-      peakJitter,
-      verdict: classifyRestVerdict(state.settled, peakOffset, peakJitter, this.thresholds),
+    const verdict = classifyRestVerdict(state.settled, peakOffset, peakJitter, this.thresholds);
+    if (verdict === 'waiting' || verdict === 'normal') return { ...metrics, verdict };
+
+    // Preserve true peaks above. Only escalate repeated excursions, a slow trend,
+    // or a reproducible offset after returning. A single step has no such evidence.
+    const samples = state.evalWindow;
+    const head = state.evalWindowHead;
+    const first = samples[head];
+    const last = samples[samples.length - 1];
+    let high = 0, runs = 0, inRun = false, gradual = 0, mild = 0;
+    let prev = first;
+    const limit = verdict === 'drift' ? this.thresholds.driftOffset : this.thresholds.mildOffset;
+    for (let i = head; i < samples.length; i++) {
+      const s = samples[i];
+      if (s.mag >= this.thresholds.mildOffset) mild++;
+      if (s.mag >= limit) {
+        high++;
+        if (!inRun) runs++;
+        inRun = true;
+      } else if (s.mag < limit * 0.8) inRun = false;
+      if (s.mag > prev.mag && s.mag - prev.mag < 0.01) gradual += s.mag - prev.mag;
+      prev = s;
+    }
+    const jitterLimit = verdict === 'drift' ? this.thresholds.driftJitter : this.thresholds.mildJitter;
+    // Hysteretic reversals ignore tiny ADC chatter on a sustained push.
+    const swings = (axis: 'x' | 'y') => {
+      let sign = 0, extreme = first[axis], count = 0;
+      for (let i = head + 1; i < samples.length; i++) {
+        const value = samples[i][axis];
+        if (Math.abs(value - extreme) >= jitterLimit * 0.6 && (value - extreme) * sign <= 0) {
+          sign = Math.sign(value - extreme);
+          count++;
+          extreme = value;
+        } else if ((value - extreme) * sign > 0) extreme = value;
+      }
+      return count;
     };
+    const n = samples.length - head;
+    const mid = samples[head + Math.floor(n / 2)];
+    if (last.at - first.at >= 500 && last.mag - first.mag >= this.thresholds.mildOffset &&
+        mid.mag > first.mag + 0.01 && last.mag > mid.mag + 0.01 &&
+        gradual >= this.thresholds.mildOffset && peakJitter < this.thresholds.driftJitter) {
+      return { ...metrics, verdict, signal: 'creep' };
+    }
+    // A few noisy peaks above 8% must not turn a steady mild offset into severe drift.
+    if (verdict === 'drift' && peakJitter < this.thresholds.driftJitter &&
+        mild > n / 2 && high < n / 2) {
+      return { ...metrics, verdict: 'mild', signal: 'offset' };
+    }
+    if (runs >= 2 || (peakJitter >= jitterLimit && (swings('x') >= 3 || swings('y') >= 3))) {
+      return { ...metrics, verdict, signal: 'jitter' };
+    }
+    if (high === 0 || (high === 1 && samples.length - head > 1) || last.mag < limit * 0.8) {
+      return { ...metrics, verdict: 'waiting', signal: 'transient' };
+    }
+    if (state.startedCentered || (!state.returned && verdict === 'drift')) {
+      return { ...metrics, verdict: 'waiting', signal: 'held' };
+    }
+    return { ...metrics, verdict, signal: state.returnShift ? 'return' : 'offset' };
   }
 
   public getSnapshot(): { left: StickRestMetrics; right: StickRestMetrics } {
@@ -407,7 +513,7 @@ interface ButtonTiming {
 }
 
 /**
- * Detects faulty micro-switch contact bounce (double-click within 35ms release / 65ms press interval).
+ * Flags possible contact bounce when a short release interrupts a hold or a short pulse repeats.
  * Single isolated glitches recover automatically after 3 consecutive clean presses; repeated bounces
  * stay flagged until `reset()`.
  */
@@ -415,12 +521,12 @@ export class ButtonBounceTracker {
   private states = new Map<ButtonName, ButtonTiming>();
   private counts = new Map<ButtonName, number>();
   private readonly releaseMaxMs: number;
-  private readonly pressIntervalMaxMs: number;
+  private readonly pressIntervalMaxMs?: number;
   private readonly cleanRecoveryPresses: number;
 
   constructor(options: ButtonBounceTrackerOptions = {}) {
     this.releaseMaxMs = options.releaseMaxMs ?? 35;
-    this.pressIntervalMaxMs = options.pressIntervalMaxMs ?? 65;
+    this.pressIntervalMaxMs = options.pressIntervalMaxMs;
     this.cleanRecoveryPresses = Math.max(1, options.cleanRecoveryPresses ?? 3);
   }
 
@@ -438,17 +544,20 @@ export class ButtonBounceTracker {
       }
       let timing = this.states.get(key);
       if (!timing) {
-        timing = { pressed, lastPressAt: pressed ? now : 0, lastReleaseAt: 0, cleanStreak: 0 };
+        timing = { pressed, lastPressAt: pressed ? now : -Infinity, lastReleaseAt: -Infinity, cleanStreak: 0 };
         this.states.set(key, timing);
         continue;
       }
 
       if (pressed && !timing.pressed) {
+        const gap = now - timing.lastReleaseAt;
+        // The configured ceiling applies to both interrupted holds and pulses.
+        const maxInterval = this.pressIntervalMaxMs ?? (gap <= 12 ? Infinity : 65);
         const isBounce =
-          timing.lastReleaseAt > 0 &&
-          timing.lastPressAt > 0 &&
-          now - timing.lastReleaseAt <= this.releaseMaxMs &&
-          now - timing.lastPressAt <= this.pressIntervalMaxMs;
+          gap > 0 && gap <= this.releaseMaxMs &&
+          timing.lastReleaseAt > timing.lastPressAt &&
+          now - timing.lastPressAt <= maxInterval &&
+          (gap <= 12 || timing.lastReleaseAt - timing.lastPressAt <= 20);
 
         if (isBounce) {
           this.counts.set(key, (this.counts.get(key) ?? 0) + 1);
@@ -465,6 +574,10 @@ export class ButtonBounceTracker {
       }
       timing.pressed = pressed;
     }
+  }
+
+  public breakSequence(): void {
+    this.states.clear();
   }
 
   public getBouncedButtons(): ButtonName[] {

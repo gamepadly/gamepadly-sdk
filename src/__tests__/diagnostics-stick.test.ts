@@ -77,13 +77,14 @@ describe('StickDriftTracker', () => {
     expect(healthy.right.settled).toBe(true);
     expect(healthy.right.verdict).toBe('mild');
 
-    // Potentiometer jitter spike on right stick (stays inside rest band) -> escalates verdict to drift
+    // A single spike is still reflected in both peaks, without diagnosing sustained drift.
     tracker.update(0.012, -0.008, 0.11, 0.0, 1150);
     tracker.update(0.012, -0.008, 0.045, 0.0, 1750);
     const drifting = tracker.getSnapshot();
     expect(drifting.right.peakOffset).toBeGreaterThanOrEqual(0.08);
     expect(drifting.right.peakJitter).toBeGreaterThanOrEqual(0.06);
-    expect(drifting.right.verdict).toBe('drift');
+    expect(drifting.right.verdict).toBe('waiting');
+    expect(drifting.right.signal).toBe('transient');
 
     tracker.reset();
     expect(tracker.getSnapshot().left.settled).toBe(false);
@@ -186,7 +187,8 @@ describe('StickDriftTracker', () => {
     const snap = tracker.getSnapshot();
     expect(snap.left.verdict).toBe('drift');
     expect(snap.left.peakOffset).toBeCloseTo(0.095, 4);
-    expect(snap.right.verdict).toBe('drift');
+    expect(snap.right.verdict).toBe('waiting');
+    expect(snap.right.signal).toBe('transient');
     expect(snap.right.peakOffset).toBeCloseTo(0.12, 4);
     expect(snap.right.peakJitter).toBeCloseTo(0.12, 4);
 
@@ -224,6 +226,7 @@ describe('StickDriftTracker', () => {
 
     // Broken potentiometer pinned steadily around (0.48, -0.04) for >= 3500ms -> severe_stuck
     const broken = new StickDriftTracker();
+    broken.update(1, 0, 0, 0, -100);
     for (let t = 0; t <= 3600; t += 200) {
       const noise = ((t / 200) % 2) * 0.005;
       broken.update(0.48 + noise, -0.04, 0.005, 0.004, t);

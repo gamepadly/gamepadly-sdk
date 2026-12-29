@@ -1,3 +1,4 @@
+import { createControllerTelemetry } from '../diagnostics/index.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_DUALSENSE_SPEAKER_PREAMP,
@@ -588,6 +589,8 @@ describe('DualSenseControllerManager multi-slot & resetTriggers', () => {
     const feat05 = new Uint8Array(41);
     feat05[0] = 0x05;
     const dv05 = new DataView(feat05.buffer);
+    dv05.setInt16(1 + 22, 8100, true); // ±1g reference, 100 counts of bias
+    dv05.setInt16(1 + 24, -7900, true);
     dv05.setInt16(1 + 0, 5, true);      // pitch bias = 5
     dv05.setInt16(1 + 2, -10, true);    // yaw bias = -10
     dv05.setInt16(1 + 4, 15, true);     // roll bias = 15
@@ -640,7 +643,7 @@ describe('DualSenseControllerManager multi-slot & resetTriggers', () => {
     dv.setInt16(15, 0, true);
     dv.setInt16(17, 8500, true);
     dv.setInt16(19, 8000, true); // 16 LSB/deg/s -> +1.0 (500 deg/s)
-    dv.setInt16(21, 0, true);
+    dv.setInt16(21, 4100, true);
     dv.setInt16(23, 16384, true); // accelY = +2.0g (must NOT clip to 1.0)
     dv.setInt16(25, -12288, true); // accelZ = -1.5g
     raw[52] = (0x0a << 4) | 7; // battery voltage/temp error state -> known: false, percent: 0
@@ -660,6 +663,7 @@ describe('DualSenseControllerManager multi-slot & resetTriggers', () => {
     expect(snap.gyro.x).toBe(0);
     expect(snap.gyro.y).toBeCloseTo(1.0, 4);
     expect(snap.gyro.z).toBeCloseTo(1.0, 4);
+    expect(snap.accel.x).toBeCloseTo(0.5, 5);
     expect(snap.accel.y).toBeCloseTo(2.0, 5);
     expect(snap.accel.z).toBeCloseTo(-1.5, 5);
     expect(snap.battery).toEqual({ percent: 0, charging: false, full: false, known: false });
@@ -690,6 +694,28 @@ describe('DualSenseControllerManager multi-slot & resetTriggers', () => {
     inputCb2!({ reportId: 0x01, data: dv });
     expect(mgr2.getInputState().gyro.y).toBeCloseTo(1.0, 4);
     expect(mgr2.getInputState().gyro.z).toBeCloseTo(1.0, 4);
+  });
+
+  it('separates Bluetooth simple and enhanced layouts and ignores late simple frames', async () => {
+    const { device } = createMockDualSenseDevice('bluetooth');
+    let report!: (e: { reportId: number; data: DataView }) => void;
+    device.addEventListener = vi.fn((type: string, cb: typeof report) => {
+      if (type === 'inputreport') report = cb;
+    });
+    vi.stubGlobal('navigator', { hid: { getDevices: async () => [device], addEventListener: vi.fn() } });
+    const mgr = new DualSenseControllerManager();
+    await mgr.reconnectAuthorized();
+    const simple = { reportId: 1, data: new DataView(Uint8Array.of(0, 128, 255, 128, 0x28, 0, 0xfc, 128, 255).buffer) };
+    report(simple);
+    expect(mgr.getInputState()).toMatchObject({
+      lx: -1, ly: 0, rx: 1, ry: 0, l2: 128 / 255, r2: 1, buttons: { cross: true, mute: false },
+    });
+    const enhanced = new Uint8Array(77);
+    enhanced.fill(128, 1, 5);
+    enhanced[8] = 8;
+    report({ reportId: 0x31, data: new DataView(enhanced.buffer) });
+    report(simple);
+    expect(mgr.getInputState()).toMatchObject({ lx: 0, r2: 0, buttons: { cross: false } });
   });
 
   it('computes time-windowed observedReportHz, resets cleanly across gaps, and nulls stale rate after 600ms', async () => {
@@ -994,6 +1020,98 @@ describe('DualSenseControllerManager multi-slot & resetTriggers', () => {
     expect(mgr.getInputState().identity.calibrationSource).toBe('factory_spi');
   });
 
+  async function dualSenseFeed() {
+    const { device } = createMockDualSenseDevice('usb');
+    const pads = [0, 1].map(index => ({
+      index, id: 'DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)',
+      connected: true, mapping: 'standard', axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 18 }, () => ({ pressed: false, value: 0 })),
+    }));
+    vi.stubGlobal('navigator', {
+      hid: { getDevices: async () => [device], addEventListener: vi.fn(), removeEventListener: vi.fn() },
+      getGamepads: () => pads,
+    });
+    const mgr = new DualSenseControllerManager();
+    const telemetry = createControllerTelemetry({ source: mgr });
+    await mgr.reconnectAuthorized();
+    const send = device.addEventListener.mock.calls.find(([type]) => type === 'inputreport')![1];
+    function report(cross = false) {
+      const bytes = new Uint8Array(48);
+      bytes.fill(128, 0, 4);
+      bytes[7] = cross ? 0x28 : 0x08;
+      send({ reportId: 1, data: new DataView(bytes.buffer) });
+    }
+    return { pads, telemetry, report, mgr };
+  }
+
+  it('preserves the other live pad when Gamepad and HID edges arrive a frame apart', async () => {
+    const { pads, telemetry, report } = await dualSenseFeed();
+    pads[0].buttons[0] = pads[1].buttons[1] = { pressed: true, value: 1 };
+    report(true);
+    const before = telemetry.update(100).slots.map(s => s.sessionId);
+    const other = telemetry.getDiagnostics('gp-1');
+    expect(other.tested.has('circle')).toBe(true);
+    pads[0].buttons[0] = pads[1].buttons[1] = { pressed: false, value: 0 };
+    report();
+    telemetry.update(120);
+    pads[0].buttons[0] = { pressed: true, value: 1 };
+    const early = telemetry.update(140).slots;
+    report(true);
+    expect(telemetry.update(160).slots.map(s => s.sessionId)).toEqual(before);
+    expect(early.map(s => s.sessionId)).toEqual(before);
+    expect(telemetry.getDiagnostics('gp-1')).toBe(other);
+    expect(other.tested.has('circle')).toBe(true);
+    telemetry.dispose();
+  });
+
+  it.each([true, false])('protects the surviving pad before the HID disconnect (event first: %s)', async eventFirst => {
+    const { pads, telemetry, report, mgr } = await dualSenseFeed();
+    pads[0].buttons[0] = { pressed: true, value: 1 };
+    report();
+    // The first HID report is behind the Gamepad snapshot. Idle GP1 is not a match.
+    expect(telemetry.update(10).slots.map(s => s.id)).toContain('gp-1');
+    report(true);
+    const before = telemetry.update(20).slots;
+    expect(before.map(s => s.id)).toEqual(['hid-1', 'gp-1']);
+    pads[0].connected = false;
+    // The surviving pad presses the same button as the last (stale) HID report.
+    pads[1].buttons[0] = { pressed: true, value: 1 };
+    if (eventFirst) mgr.invalidateGamepad(0);
+    expect(telemetry.update(30).slots.map(s => s.sessionId)).toEqual(before.map(s => s.sessionId));
+    report(true);
+    expect(telemetry.update(35).slots.map(s => s.sessionId)).toEqual(before.map(s => s.sessionId));
+    expect(telemetry.getDiagnostics('gp-1').tested.has('cross')).toBe(true);
+    await mgr.disconnect('hid-1');
+    expect(telemetry.update(40).slots.map(s => s.sessionId)).toEqual([before[1].sessionId]);
+    telemetry.dispose();
+  });
+
+  it('requires fresh decoded reports for HID drift, including after silence and suspension', async () => {
+    const { telemetry, report } = await dualSenseFeed();
+    const clock = vi.spyOn(performance, 'now');
+    try {
+      function feed(from: number, duration: number, emit: boolean) {
+        for (let ms = from; ms < from + duration; ms += 16) {
+          clock.mockReturnValue(ms);
+          if (emit) report();
+          telemetry.update(ms);
+        }
+        return telemetry.getDiagnostics('hid-1').drift.getSnapshot().left.verdict;
+      }
+      expect(feed(0, 1400, false)).toBe('waiting');
+      expect(feed(1400, 1400, true)).toBe('normal');
+      expect(feed(2800, 1400, false)).toBe('waiting');
+      expect(feed(4200, 16, true)).toBe('waiting');
+      expect(feed(4216, 1400, true)).toBe('normal');
+      telemetry.setSuspended?.(true);
+      telemetry.setSuspended?.(false);
+      expect(feed(5616, 1400, false)).toBe('waiting');
+    } finally {
+      clock.mockRestore();
+      telemetry.dispose();
+    }
+  });
+
   it('filters WebHID requestDevice by brand and keeps dual same-model partial-WebHID pairing sticky across press and release', async () => {
     const usb = createMockDualSenseDevice('usb');
     let inputCb: ((evt: { reportId: number; data: DataView }) => void) | null = null;
@@ -1033,8 +1151,12 @@ describe('DualSenseControllerManager multi-slot & resetTriggers', () => {
     await mgr.connect({ brand: 'nintendo' });
     expect((requestDevice.mock.calls[1]?.[0] as { filters: Array<{ vendorId: number }> }).filters.every((f) => f.vendorId === 0x057e)).toBe(true);
 
+    const telemetry = createControllerTelemetry({ source: mgr });
+    const beforeHid = telemetry.update(0).slots;
+    expect(telemetry.getDiagnostics('gp-1').tested.has('cross')).toBe(true);
     // Attach 1 WebHID DualSense whose physical state matches gp-1 (lx=+0.9, cross=true)
     await mgr.reconnectAuthorized();
+    expect(telemetry.update(1).slots.map(s => s.id)).toContain('gp-0');
     const raw = new Uint8Array(48);
     raw[0] = 242; // lx ~ +0.9
     raw[1] = 128;
@@ -1046,6 +1168,8 @@ describe('DualSenseControllerManager multi-slot & resetTriggers', () => {
     // gp-1 is suppressed as the duplicate of hid-1, while resting gp-0 remains visible!
     expect(mgr.getConnectedControllers().map((s) => s.id)).toEqual(['hid-1', 'gp-0']);
 
+    telemetry.update(10);
+    expect(telemetry.getDiagnostics('hid-1').tested.has('cross')).toBe(true);
     // Release stick & button on both hid-1 and gp-1 (now both pads sit at exact 0 rest):
     // sticky binding MUST preserve ['hid-1', 'gp-0'] without flickering back to ['hid-1', 'gp-1']!
     gp1Lx = 0;
@@ -1054,6 +1178,13 @@ describe('DualSenseControllerManager multi-slot & resetTriggers', () => {
     raw[7] = 0x08;
     inputCb!({ reportId: 0x01, data: new DataView(raw.buffer) });
     expect(mgr.getConnectedControllers().map((s) => s.id)).toEqual(['hid-1', 'gp-0']);
+    await mgr.disconnect('hid-1');
+    const afterHid = telemetry.update(20).slots;
+    expect(afterHid[0].sessionId).toBe(beforeHid[0].sessionId);
+    expect(afterHid[1].sessionId).not.toBe(beforeHid[1].sessionId);
+    expect(telemetry.getDiagnostics('gp-1').tested.size).toBe(0);
+    expect(telemetry.getDiagnostics('hid-1').tested.size).toBe(0);
+    telemetry.dispose();
   });
 
   it('upgrades Chromium WGI wired Xbox pads reporting Xbox 360 id + trigger-rumble and checks playEffect result status', async () => {
