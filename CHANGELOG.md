@@ -6,6 +6,22 @@ and tooling changes are not listed.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). While the SDK is at `0.x`, a minor
 version (`0.x.0`) can change behavior, always with migration notes here; a patch version (`0.x.y`) only fixes bugs.
 
+## [0.16.0] - 2026-12-30
+
+### Added
+- Added `TriggerObservation` (`{ min, max, analog }`), `SlotDiagnostics.triggers`, `SlotDiagnostics.rawTested` (numeric button history for non-standard mappings), `ControllerTelemetry.sampleGamepads(now)` (sub-frame Gamepad API capture), and `ControllerTelemetry.setSuspended(suspended)` in `@gamepadly/sdk/diagnostics`.
+- Added `CircularityStats` direct-measurement details (`measuredPct`, `interpolatedCount`, `shortCount`, `maxUnderPct`, `maxOverPct`, `revision`) and optional `openMissing` on `buildSectorPath(sectors, cx, cy, r, openMissing?)` to leave unmeasured arcs open.
+- Added `StickRestMetrics.signal` (`'held' | 'transient' | 'offset' | 'jitter' | 'creep' | 'return'`) on `StickDriftTracker` snapshots to separate resting offset, shifted recentering, slow creep, repeated jitter, isolated transients, and unconfirmed holds.
+- Added `ControllerSlotInfo.sessionId` for slot-reuse isolation, `UnifiedInputState.gamepadButtonCount` and `rawButtons`, DualSense Edge (`054C:0DF2`) model identification, and Switch Pro user stick calibration (`0x8010`) before factory SPI fallback (`0x603D`).
+
+### Changed
+- `CircularityStats.avgErrorPct` now remains `null` until all 72 five-degree directions are represented (retaining continuous short arcs below `0.72` and interpolating only small gaps between neighboring rim samples) instead of scoring partial sweeps at 12 sectors. **Migration:** read `measuredPct` for direct coverage, label non-zero `interpolatedCount` results as estimates, and prompt a rim retest when `shortCount > 0`.
+- `StickDriftTracker` now requires an interrupted return from wider travel before escalating to `'severe_stuck'` and classifies unconfirmed single-step holds from center as `verdict: 'waiting'` with `signal: 'held'`. **Migration:** surface `signal === 'held'` as a neutral release-and-retest prompt rather than assuming `'waiting'` only occurs before `settled`.
+
+### Fixed
+- Reset per-slot diagnostics cleanly when browsers reuse a slot index across disconnects, device swaps, or `gamepad`/`webhid` source transitions, and excluded analog triggers from `ButtonBounceTracker` switch-bounce checks on analog-trigger controllers.
+- Decoupled `StickDriftTracker` resting jitter thresholds from offset severity, stabilized stationary `'severe_stuck'` anchors against single-sample ADC noise, and preserved drift detection across fast or gentle zero-crossings, noisy partial returns, and multi-window slow creep.
+
 ## [0.15.1] - 2026-12-17
 
 ### Fixed
