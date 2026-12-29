@@ -122,7 +122,8 @@ interface StickRestState {
   activePeak: number;
   peakX: number;
   peakY: number;
-  centerSince: number | null;
+  centerAnchor?: RestSample;
+  creepStart?: RestSample;
   pausedAtCenter: boolean;
   origin: 'initial' | 'center' | 'return' | 'partial' | 'creep';
   inBandPeak: number;
@@ -156,7 +157,6 @@ function createRestState(): StickRestState {
     activePeak: 0,
     peakX: 0,
     peakY: 0,
-    centerSince: null,
     pausedAtCenter: false,
     origin: 'initial',
     inBandPeak: 0,
@@ -318,6 +318,20 @@ export class StickDriftTracker {
 
     this.recomputeEvalPeaks(state);
 
+    // A slow monotone rise can span several evaluation windows. Keep one
+    // centered baseline, allowing ADC plateaus but never summing noise.
+    if (!previous || state.origin !== 'center' || sample.mag < previous.mag ||
+        sample.mag - previous.mag >= 0.01) {
+      state.creepStart = undefined;
+    } else if (!state.creepStart && sample.mag > previous.mag && previous.mag < this.thresholds.mildOffset) {
+      state.creepStart = previous;
+    }
+    const start = state.creepStart;
+    if (start && sample.at - start.at >= this.evalWindowMs &&
+        sample.mag - start.mag >= this.thresholds.mildOffset) {
+      state.origin = 'creep';
+    }
+
     // Remember an observed trend through its plateau, even if the caller
     // reads a snapshot only at the end. A new gesture starts fresh.
     const first = state.evalWindow[state.evalWindowHead];
@@ -349,7 +363,7 @@ export class StickDriftTracker {
         state.peakX = x;
         state.peakY = y;
       }
-      state.centerSince = null;
+      state.centerAnchor = undefined;
       state.pausedAtCenter = false;
       if (!state.returningFromActive) {
         this.trimPrePushRamp(state, now);
@@ -423,12 +437,18 @@ export class StickDriftTracker {
     // End the previous push immediately. The settle/exit guard applies to
     // resting measurements only, not to separating consecutive gestures.
     state.activePeak = 0;
-    // Passing through zero on a spring return is not a new push. A pause
-    // across several samples can separate gestures before settle completes.
-    if (mag < this.thresholds.mildOffset) {
-      state.centerSince ??= now;
-      if (now - state.centerSince >= this.settleMs / 2) state.pausedAtCenter = true;
-    } else state.centerSince = null;
+    // Entering the center band is not a pause. Restart the dwell when
+    // the stick keeps moving, including a slow crossing through zero.
+    if (!state.pausedAtCenter && mag < this.thresholds.mildOffset) {
+      const anchor = state.centerAnchor;
+      // Opposite ADC samples close to zero can still describe a genuine pause.
+      const nearZero = anchor && Math.max(anchor.mag, mag) <= SETTLE_PROGRESS_EPS;
+      if (!anchor || (!nearZero && Math.hypot(x - anchor.x, y - anchor.y) > SETTLE_PROGRESS_EPS)) {
+        state.centerAnchor = { x, y, mag, at: now };
+      } else if (now - anchor.at >= this.settleMs / 2) {
+        state.pausedAtCenter = true;
+      }
+    } else state.centerAnchor = undefined;
 
     if (state.inRestSince === null) {
       state.inRestSince = now;
@@ -498,10 +518,11 @@ export class StickDriftTracker {
     const head = state.evalWindowHead;
     const first = samples[head];
     const last = samples[samples.length - 1];
-    let high = 0, runs = 0, inRun = false, mild = 0;
+    let high = 0, runs = 0, inRun = false, mild = 0, radialSum = 0;
     const limit = verdict === 'drift' ? this.thresholds.driftOffset : this.thresholds.mildOffset;
     for (let i = head; i < samples.length; i++) {
       const s = samples[i];
+      radialSum += s.mag;
       if (s.mag >= this.thresholds.mildOffset) mild++;
       if (s.mag >= limit) {
         high++;
@@ -512,7 +533,9 @@ export class StickDriftTracker {
         inRun = false;
       }
     }
-    const jitterLimit = verdict === 'drift' ? this.thresholds.driftJitter : this.thresholds.mildJitter;
+    // A high held position cannot raise the threshold for observing jitter.
+    const severeJitter = peakJitter + Number.EPSILON >= this.thresholds.driftJitter;
+    const jitterLimit = severeJitter ? this.thresholds.driftJitter : this.thresholds.mildJitter;
     // Hysteretic reversals ignore tiny ADC chatter on a sustained push.
     const swings = (axis: 'x' | 'y') => {
       let sign = 0, extreme = first[axis], count = 0;
@@ -531,20 +554,30 @@ export class StickDriftTracker {
       return { ...metrics, verdict, signal: 'creep' };
     }
     // A few noisy peaks above 8% must not turn a steady mild offset into severe drift.
-    if (verdict === 'drift' && peakJitter < this.thresholds.driftJitter &&
-        mild > n / 2 && high < n / 2) {
-      return { ...metrics, verdict: 'mild', signal: 'offset' };
-    }
+    const fewHigh = verdict === 'drift' && !severeJitter && mild > n / 2 && high < n / 2;
     // A push from center plus one outlier and its recovery is still
     // only one excursion around the held position.
     const movements = state.origin === 'center' && first.mag < this.thresholds.mildOffset && high > 1 ? 4 : 3;
-    if (runs >= 2 || (peakJitter >= jitterLimit && (swings('x') >= movements || swings('y') >= movements))) {
-      return { ...metrics, verdict, signal: 'jitter' };
+    if (peakJitter + Number.EPSILON >= jitterLimit && (swings('x') >= movements || swings('y') >= movements)) {
+      if (severeJitter) return { ...metrics, verdict: 'drift', signal: 'jitter' };
+      // Repeated oscillations can themselves look like a short push and
+      // release. Only a drop beyond the noisy plateau confirms the return.
+      const returned = state.origin === 'partial' && state.inBandPeak - peakOffset >= this.thresholds.mildOffset;
+      if (returned) {
+        // A noisy return can straddle 8%. A one-sample majority should
+        // not override the sustained offset. Keep both raw peaks intact.
+        const sustained = radialSum / n >= this.thresholds.driftOffset;
+        return { ...metrics, verdict: sustained ? 'drift' : 'mild', signal: 'return' };
+      }
+      const held = state.origin === 'center' || state.origin === 'partial';
+      return { ...metrics, verdict: held || fewHigh ? 'mild' : verdict, signal: 'jitter' };
     }
+    if (fewHigh) return { ...metrics, verdict: 'mild', signal: 'offset' };
+    if (runs >= 2) return { ...metrics, verdict, signal: 'jitter' };
     if (high === 0 || (high === 1 && samples.length - head > 1) || last.mag < limit * 0.8) {
       return { ...metrics, verdict: 'waiting', signal: 'transient' };
     }
-    if (state.origin === 'center' || (state.origin === 'partial' && peakJitter >= this.thresholds.mildJitter)) {
+    if (state.origin === 'center') {
       return { ...metrics, verdict: 'waiting', signal: 'held' };
     }
     return { ...metrics, verdict, signal: state.returnShift ? 'return' : 'offset' };

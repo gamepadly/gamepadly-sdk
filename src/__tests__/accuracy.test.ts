@@ -167,6 +167,80 @@ describe('diagnostic evidence', () => {
     expect(t.getSnapshot().right.verdict).toBe('waiting');
   });
 
+  it.each([16, 32])('grades the same 4%% jitter on low and high holds with %i ms half-cycles', half => {
+    const t = new StickDriftTracker();
+    for (let ms = 0; ms <= 4800; ms += 8) {
+      const up = Math.floor(ms / half) % 2;
+      t.update(ms < 1200 ? 0 : up ? 0.07 : 0.03, 0, 0, ms < 1200 ? 0 : up ? 0.125 : 0.085, ms);
+    }
+    for (const side of Object.values(t.getSnapshot())) {
+      expect(side.peakJitter).toBeCloseTo(0.04);
+      expect(side).toMatchObject({ verdict: 'mild', signal: 'jitter' });
+    }
+  });
+
+  it.each([[0.034, 'waiting'], [0.035, 'mild'], [0.059, 'mild'], [0.06, 'drift']] as const)(
+    'uses peak-to-peak thresholds for %f jitter during an otherwise unconfirmed hold', (span, verdict) => {
+      const t = new StickDriftTracker();
+      for (let ms = 0; ms <= 4800; ms += 16) {
+        t.update(ms < 1200 ? 0 : 0.085 + (ms % 32 ? span : 0), 0, 0, 0, ms);
+      }
+      expect(t.getSnapshot().left).toMatchObject({ verdict, signal: verdict === 'waiting' ? 'held' : 'jitter' });
+    }
+  );
+
+  it('preserves a confirmed 18% to 10% return with or without 4% peak-to-peak jitter', () => {
+    const t = new StickDriftTracker();
+    for (let ms = 0; ms <= 5000; ms += 16) {
+      const push = ms < 1200 ? 0 : 0.18;
+      t.update(ms < 1600 ? push : 0.1, 0, ms < 1600 ? push : ms % 32 ? 0.08 : 0.12, 0, ms);
+    }
+    const { left, right } = t.getSnapshot();
+    expect(left).toMatchObject({ verdict: 'drift', signal: 'return', peakJitter: 0 });
+    expect(right).toMatchObject({ verdict: 'drift', signal: 'return' });
+    expect(right.peakJitter).toBeCloseTo(0.04);
+  });
+
+  it.each([0.05, 0.059])('keeps the same return severity across phases of %f jitter straddling 8%%', span => {
+    const t = new StickDriftTracker();
+    for (let ms = 0; ms <= 5100; ms += 8) {
+      const push = ms < 1200 ? 0 : 0.18;
+      const noise = ms % 64 < 32 ? -span / 2 : span / 2;
+      t.update(ms < 1600 ? push : 0.10 + noise, 0, ms < 1600 ? push : 0.06 + noise, 0, ms);
+      if (ms >= 5000) {
+        const { left, right } = t.getSnapshot();
+        expect(left).toMatchObject({ verdict: 'drift', signal: 'return' });
+        expect(right).toMatchObject({ verdict: 'mild', signal: 'return' });
+      }
+    }
+  });
+
+  it.each([60, 125, 250])('distinguishes a 200 ms center crossing from a 300 ms pause at %i Hz', hz => {
+    const t = new StickDriftTracker();
+    for (let i = 0; i <= hz * 8; i++) {
+      const ms = i * 1000 / hz;
+      const x = Math.max(-1, Math.min(0.1, (ms - 4000) * 0.0003));
+      const centered = i % 2 ? 0.012 : -0.012;
+      t.update(x, 0, ms < 4000 ? Math.min(0, x) : ms < 4300 ? centered : 0.1, 0, ms);
+    }
+    expect(t.getSnapshot().left).toMatchObject({ verdict: 'drift', signal: 'offset' });
+    expect(t.getSnapshot().right).toMatchObject({ verdict: 'waiting', signal: 'held' });
+  });
+
+  it.each([false, true])('remembers a 1%%/s rise across windows without accumulating symmetric noise (quantized %s)', quantized => {
+    const t = new StickDriftTracker();
+    for (let ms = 0; ms <= 15000; ms += 10) {
+      const rise = Math.min(0.1, Math.max(0, ms - 1200) / 100000);
+      const noise = ms % 20 ? 0.002 : -0.002;
+      t.update(0, quantized ? Math.round(rise * 128) / 128 : rise, ms < 1200 ? noise : 0.1 + noise, 0, ms);
+      if (ms === 7000) expect(t.getSnapshot().left).toMatchObject({ verdict: 'mild', signal: 'creep' });
+    }
+    expect(t.getSnapshot().left).toMatchObject({ verdict: 'drift', signal: 'creep', peakJitter: 0 });
+    expect(t.getSnapshot().right).toMatchObject({ verdict: 'waiting', signal: 'held' });
+    for (let ms = 15010; ms <= 21000; ms += 10) t.update(ms < 17000 ? 0 : 0.1, 0, 0, 0, ms);
+    expect(t.getSnapshot().left).toMatchObject({ verdict: 'waiting', signal: 'held' });
+  });
+
   it('preserves a gradual offset on a plateau without needing a mid-ramp snapshot and clears on recenter', () => {
     const t = new StickDriftTracker();
     for (let i = 0; i <= 6000; i += 10) t.update(Math.min(0.1, i / 25000), 0, 0, 0, i);
