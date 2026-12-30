@@ -85,6 +85,8 @@ describe('Switch 2 Pro USB', () => {
     await manager.connect({ brand: 'nintendo' });
     expect(hid.requestDevice.mock.calls[0][0]).toEqual({ filters: [
       { vendorId: 0x057e, productId: 0x2009 }, { vendorId: 0x057e, productId: 0x2069 },
+      { vendorId: 0x057e, productId: 0x2006 }, { vendorId: 0x057e, productId: 0x2007 },
+      { vendorId: 0x057e, productId: 0x2067 }, { vendorId: 0x057e, productId: 0x2066 },
     ] });
     await manager.reconnectAuthorized();
     expect(manager.hidDeviceCount).toBe(1);

@@ -1,12 +1,177 @@
-// First-generation USB/Bluetooth reports (057e:2009). Load only for this model.
+// First-generation Switch Pro and Joy-Con USB/Bluetooth reports.
 import {
   GYRO_NORM_DEG_PER_SEC,
   SWITCH_PRO_GYRO_DEFAULT_LSB_PER_NORM,
   type DualSenseFirmwareInfo,
   type HidDeviceSession,
 } from './index.js';
+import { encodeSwitchHdRumbleSide } from './switchHdRumble.js';
 
-export function parseSwitchDeviceInfo(session: HidDeviceSession, data: DataView): void {
+export { encodeSwitchHdRumbleSide as encode };
+const SWITCH_NEUTRAL_RUMBLE = encodeSwitchHdRumbleSide();
+const SWITCH_PLAYER_LED_PATTERNS = [0x01, 0x03, 0x07, 0x0f];
+
+export function reportLengths(device: HIDDevice) {
+  let switchSubcmdLength = 48;
+  let switchRumbleLength = 9;
+  let switchUsb80Length = 0;
+
+  for (const col of device.collections || []) {
+    for (const rep of col.outputReports || []) {
+      const byteLen = Math.ceil(
+        (rep.items || []).reduce((acc, it) => acc + (it.reportSize || 0) * (it.reportCount || 0), 0) / 8
+      );
+      if (rep.reportId === 0x80) {
+        switchUsb80Length = Math.max(1, byteLen);
+      }
+      if (rep.reportId === 0x01 && byteLen >= 10) {
+        switchSubcmdLength = byteLen;
+      }
+      if (rep.reportId === 0x10 && byteLen >= 9) {
+        switchRumbleLength = byteLen;
+      }
+    }
+  }
+  return { switchSubcmdLength, switchRumbleLength, switchUsb80Length };
+}
+
+export async function sendSwitchSubcommand(
+  session: HidDeviceSession,
+  subcmd: number,
+  args: number[] = []
+): Promise<void> {
+  if (!session.device.opened) return;
+  const len = Math.max(10 + args.length, session.switchSubcmdLength);
+  const payload = new Uint8Array(len);
+  payload[0] = session.switchPacketNum & 0x0f;
+  session.switchPacketNum = (session.switchPacketNum + 1) & 0x0f;
+  payload.set(SWITCH_NEUTRAL_RUMBLE, 1);
+  payload.set(SWITCH_NEUTRAL_RUMBLE, 5);
+  payload[9] = subcmd & 0xff;
+  for (let i = 0; i < args.length; i++) {
+    payload[10 + i] = args[i] & 0xff;
+  }
+  await session.device.sendReport(0x01, payload);
+}
+
+export async function sendRumble(session: HidDeviceSession, left?: Uint8Array, right?: Uint8Array): Promise<boolean> {
+  const len = Math.max(9, session.switchRumbleLength);
+  const payload = new Uint8Array(len);
+  payload[0] = session.switchPacketNum & 0x0f;
+  session.switchPacketNum = (session.switchPacketNum + 1) & 0x0f;
+  const side = session.input.identity.joyCon?.side;
+  payload.set(side !== 'right' && left ? left : SWITCH_NEUTRAL_RUMBLE, 1);
+  payload.set(side !== 'left' && right ? right : SWITCH_NEUTRAL_RUMBLE, 5);
+  await session.device.sendReport(0x10, payload);
+  return true;
+}
+
+export function clearSwitchPendingAck(session: HidDeviceSession, result = false): void {
+  const pending = session.switchPendingAck;
+  if (!pending) return;
+  session.switchPendingAck = null;
+  clearTimeout(pending.timer);
+  pending.resolve(result);
+}
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function sendSwitchUsbCmd(session: HidDeviceSession, cmd: number): Promise<void> {
+  if (!session.device.opened) return;
+  const payload = new Uint8Array(Math.max(1, session.switchUsb80Length));
+  payload[0] = cmd & 0xff;
+  await session.device.sendReport(0x80, payload);
+}
+
+export async function initSwitchSession(
+  session: HidDeviceSession,
+  playerIndex: number,
+  connected: () => boolean
+): Promise<void> {
+  async function command(
+    subcmd: number,
+    args: number[] = [],
+    retries = 2,
+    expectedSpiAddr?: number
+  ): Promise<boolean> {
+    const timeoutMs = session.transport === 'bluetooth' ? 180 : 80;
+    for (let attempt = 0; attempt < retries; attempt++) {
+      if (!connected()) return false;
+      clearSwitchPendingAck(session);
+      const ackPromise = new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => {
+          if (session.switchPendingAck?.resolve === resolve) {
+            session.switchPendingAck = null;
+          }
+          resolve(false);
+        }, timeoutMs);
+        session.switchPendingAck = {
+          subcmd,
+          expectedSpiAddr,
+          resolve,
+          timer,
+        };
+      });
+      try {
+        await sendSwitchSubcommand(session, subcmd, args);
+      } catch {
+        clearSwitchPendingAck(session);
+        return false;
+      }
+      if (await ackPromise) return true;
+    }
+    return false;
+  }
+
+  try {
+    if (session.transport === 'usb') {
+      await sendSwitchUsbCmd(session, 0x02).catch(() => {});
+      await sleepMs(20);
+      await sendSwitchUsbCmd(session, 0x04).catch(() => {});
+      await sleepMs(20);
+    }
+
+    // Standard full 60Hz input mode (buttons + 12-bit sticks + 3x 6-axis IMU frames)
+    await command(0x03, [0x30], 3);
+    // Enable 6-axis IMU (gyroscope + accelerometer)
+    await command(0x40, [0x01]);
+    // Enable dual-band HD Rumble LRAs
+    await command(0x48, [0x01]);
+    // Set player indicator LEDs (P1..P4)
+    await command(
+      0x30,
+      [SWITCH_PLAYER_LED_PATTERNS[playerIndex % SWITCH_PLAYER_LED_PATTERNS.length]]
+    );
+    // Read-only SPI user stick calibration (0x8010, 22 bytes) - takes priority when console-calibrated
+    await command(0x10, [0x10, 0x80, 0x00, 0x00, 22], 2, 0x8010);
+    // Read-only SPI factory stick calibration (0x603D, 18 bytes) - fallback for uncalibrated stick(s)
+    const side = session.input.identity.joyCon?.side;
+    if ((side !== 'right' && !session.switchUserCalLeft) || (side !== 'left' && !session.switchUserCalRight)) {
+      await command(0x10, [0x3d, 0x60, 0x00, 0x00, 18], 3, 0x603d);
+    }
+    // Read-only SPI factory IMU calibration (0x6020, 24 bytes) for resting gyro zero-bias & scale
+    await command(0x10, [0x20, 0x60, 0x00, 0x00, 24], 2, 0x6020);
+    // Read-only device info (firmware major/minor version)
+    await command(0x02, []);
+  } catch {
+    // Allow partial init if a third-party Pro-compatible pad rejects an optional subcommand
+  }
+}
+
+export function readSwitchReply(session: HidDeviceSession, data: DataView): void {
+  parseSwitchSpiCalibration(session, data);
+  parseSwitchDeviceInfo(session, data);
+  const pending = session.switchPendingAck;
+  if (!pending || data.byteLength < 14 || !(data.getUint8(12) & 0x80) || data.getUint8(13) !== pending.subcmd) return;
+  if (pending.expectedSpiAddr === undefined ||
+      (data.byteLength >= 18 && data.getUint32(14, true) === pending.expectedSpiAddr)) {
+    clearSwitchPendingAck(session, true);
+  }
+}
+
+function parseSwitchDeviceInfo(session: HidDeviceSession, data: DataView): void {
   // WebHID report 0x21 (without reportId byte):
   // byte 12 = ACK (bit 7 set, e.g. 0x82), byte 13 = subcmd 0x02, byte 14 = fw major, byte 15 = fw minor
   if (data.byteLength < 17) return;
@@ -34,7 +199,7 @@ function updateSwitchCalSource(session: HidDeviceSession): void {
   }
 }
 
-export function parseSwitchSpiCalibration(session: HidDeviceSession, data: DataView): void {
+function parseSwitchSpiCalibration(session: HidDeviceSession, data: DataView): void {
   // WebHID report 0x21 (without reportId byte):
   // byte 12 = ACK (bit 7 set), byte 13 = subcmd 0x10, bytes 14..17 = SPI addr LE, byte 18 = len, bytes 19.. = payload
   if (data.byteLength < 20) return;
@@ -145,9 +310,13 @@ export function readSwitchProInput(session: HidDeviceSession, data: DataView, no
   input.battery.known = true;
 
   // Standard Switch Pro 24-bit buttons (bytes 2, 3, 4 in WebHID DataView)
-  const bRight = data.getUint8(2);
-  const bShared = data.getUint8(3);
-  const bLeft = data.getUint8(4);
+  const side = input.identity.joyCon?.side;
+  const bRight = side === 'left' ? 0 : data.getUint8(2);
+  const bShared = data.getUint8(3) & (side === 'left' ? 0x29 : side === 'right' ? 0x16 : 0x3f);
+  const bLeft = side === 'right' ? 0 : data.getUint8(4);
+  const rail = side ? (bLeft | bRight) & 0x30 : 0;
+  input.buttons.sr = Boolean(rail & 0x10);
+  input.buttons.sl = Boolean(rail & 0x20);
 
   // Physical diamond mapping aligned with W3C Gamepad / ButtonMatrixWidget:
   // bottom = B -> cross, right = A -> circle, left = Y -> square, top = X -> triangle
@@ -177,7 +346,7 @@ export function readSwitchProInput(session: HidDeviceSession, data: DataView, no
   input.r2 = input.buttons.r2Btn ? 1 : 0;
 
   // Track fresh button edge press for multi-controller pill highlight
-  const btnMask = (bRight & 0xcf) | ((bShared & 0x3f) << 8) | ((bLeft & 0xcf) << 16);
+  const btnMask = rail | (bRight & 0xcf) | ((bShared & 0x3f) << 8) | ((bLeft & 0xcf) << 16);
   if ((btnMask & ~session.prevBtnMask) !== 0) {
     session.lastActivityAt = now;
   }
@@ -196,10 +365,10 @@ export function readSwitchProInput(session: HidDeviceSession, data: DataView, no
   const rxRaw = data.getUint8(8) | ((data.getUint8(9) & 0x0f) << 8);
   const ryRaw = ((data.getUint8(9) >> 4) & 0x0f) | (data.getUint8(10) << 4);
 
-  input.lx = normAxis(lxRaw, session.switchCal.lx);
-  input.ly = -normAxis(lyRaw, session.switchCal.ly); // Switch Y+ is Up; standard Gamepad Y+ is Down
-  input.rx = normAxis(rxRaw, session.switchCal.rx);
-  input.ry = -normAxis(ryRaw, session.switchCal.ry);
+  input.lx = side === 'right' ? 0 : normAxis(lxRaw, session.switchCal.lx);
+  input.ly = side === 'right' ? 0 : -normAxis(lyRaw, session.switchCal.ly); // Switch Y+ is Up; standard Gamepad Y+ is Down
+  input.rx = side === 'left' ? 0 : normAxis(rxRaw, session.switchCal.rx);
+  input.ry = side === 'left' ? 0 : -normAxis(ryRaw, session.switchCal.ry);
 
   // 6-axis IMU in report 0x30 (3 sequential 12-byte samples starting at byte 12 in WebHID DataView)
   if (reportId === 0x30 && data.byteLength >= 48) {
@@ -218,12 +387,14 @@ export function readSwitchProInput(session: HidDeviceSession, data: DataView, no
       sumGy += data.getInt16(base + 8, true);
       sumGz += data.getInt16(base + 10, true);
     }
+    // The original right Joy-Con's IMU is mounted with Y and Z reversed.
+    const sign = side === 'right' ? -1 : 1;
     const avgAx = sumAx / 3;
-    const avgAy = sumAy / 3;
-    const avgAz = sumAz / 3;
+    const avgAy = sign * sumAy / 3;
+    const avgAz = sign * sumAz / 3;
     const avgGx = sumGx / 3 - session.gyroBias.x;
-    const avgGy = sumGy / 3 - session.gyroBias.y;
-    const avgGz = sumGz / 3 - session.gyroBias.z;
+    const avgGy = sign * (sumGy / 3 - session.gyroBias.y);
+    const avgGz = sign * (sumGz / 3 - session.gyroBias.z);
 
     const clampAcc = (v: number) => Math.max(-8, Math.min(8, v)) + 0;
     const clampGyro = (v: number) => Math.max(-4, Math.min(4, v)) + 0;

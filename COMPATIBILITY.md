@@ -34,6 +34,8 @@ All **Verified** cells below were tested in desktop Chrome / Edge on Windows.
 | **Nintendo Switch Pro** | USB / Bluetooth (Windows) | **Verified** | **Verified** | **Unsupported** (digital ZL/ZR triggers) | **Verified** (L1 WebHID dual-band LRA HD Rumble, clamped `<= 0.85`) | **Verified** (L1 6-axis Gyro + read-only SPI calibration) | Without WebHID → falls back to Gamepad API input (`dual_rumble` / `none`) |
 | **Nintendo Switch Pro** | USB / Bluetooth (macOS / Linux) | **Implemented (Untested)** | **Implemented (Untested)** | **Unsupported** | **Implemented (Untested)** | **Implemented (Untested)** | Same as above |
 | **Nintendo Switch 2 Pro** | USB HID (057E:2069) | **Implemented (Untested)** for the raw 21-button layout | Browser-dependent | **Unsupported** (digital ZL/ZR) | **Implemented (Untested)** with 0x02 output | **Implemented (Untested)** when motion data is present | WebHID reads 0x05 and 0x09. A silent controller may also need a user-initiated WebUSB connection to start input. |
+| **Joy-Con 2 (L / R)** | Separate USB HID outputs (057E:2067 / 2066) | **Implemented (Untested)** for 16 buttons and 2 axes, plus the right controller’s dual-report layout (32 buttons, 4 axes) | Browser-dependent | **Unsupported** (one digital trigger) | **Implemented (Untested)** with 0x01 output | **Implemented (Untested)** when motion data is present | WebHID reads 0x07 (left), 0x08 (right) and 0x05. C is right-only. |
+| **Joy-Con (L / R)** | Separate HID outputs (057E:2006 / 2007) | **Implemented (Untested)** for simple HID and single-controller horizontal layouts | Browser-dependent | **Unsupported** (one digital trigger) | **Implemented (Untested)** with 0x10 output | **Implemented (Untested)** with 0x30 input | Browsers may expose both sides as one gamepad. |
 | **Standard / Third-Party Gamepads** (8BitDo, GameSir, Hall/TMR, etc.) | USB / Bluetooth | **Implemented (Untested)** (standard mapping); non-standard pads need [`gamepadMappings`](#5-non-standard-gamepad-api-mappings) | **Implemented (Untested)** (when browser exposes `vibrationActuator`) | **Unsupported** | **Unsupported** | **Unsupported** | `playPreset()` routes to `dual_rumble` (or `none` if no actuator) |
 
 ## 3. Permissions & Failure Modes
@@ -49,7 +51,7 @@ All **Verified** cells below were tested in desktop Chrome / Edge on Windows.
 Every call to `p1.haptics.pulse()`, `p1.haptics.sweep()`, `p1.haptics.playPreset()`, or `bridge.triggerHaptic()` returns the actual `HapticRouteTier` selected:
 
 1. `'4ch_vcm'` — DualSense 4-channel VCM audio (when L2 is bound and `maxChannelCount >= 4`)
-2. `'hd_rumble'` — Nintendo Switch Pro WebHID dual-band LRA HD Rumble
+2. `'hd_rumble'` — Nintendo Switch Pro, Switch 2 Pro and individual Joy-Con WebHID dual-band HD Rumble
 3. `'impulse_triggers'` — Xbox Series L/R Impulse Triggers (`trigger-rumble`)
 4. `'dual_rumble'` — Standard Gamepad API dual-motor rumble
 5. `'mobile_vibrate'` — Android browser `navigator.vibrate()` fallback on touch devices with no physical controller attached (iOS WebKit does not support the Vibration API)

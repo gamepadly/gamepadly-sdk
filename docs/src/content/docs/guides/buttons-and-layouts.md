@@ -47,6 +47,14 @@ From a click, call `hub.connectWebHID({ brand: 'nintendo' })`. If the selected `
 
 This path has been tested with simulated USB reports. Check motion, rumble and battery capabilities separately. The SDK scales the full 12-bit stick range around 2048 and does not read this model's calibration from flash.
 
+## Individual Joy-Con controllers
+
+When the browser exposes separate controllers, each has its own slot. `identity.model` is `'joycon'`. Use `identity.joyCon?.generation` (1 or 2) and `identity.joyCon?.side` (`'left'` or `'right'`) to choose the layout. A paired controller has no side. Switch Pro and Xbox compatibility modes use their own layouts.
+
+With a recognized layout, read `lx`, `ly` and ZL on the left, or `rx`, `ry` and ZR on the right. The SDK uses upright stick directions, including for a [single Joy-Con mapped horizontally by Chromium](https://chromium.googlesource.com/chromium/src/+/main/device/gamepad/nintendo_controller.cc). Both sides have `buttons.sl` and `buttons.sr`. Only Joy-Con 2 (R) has `buttons.c`. The left Capture button is `buttons.touchpadClick`.
+
+Basic Gamepad API input needs no picker. For motion and HD Rumble, call `hub.connectWebHID({ brand: 'nintendo', productId: slot.identity.productId })` from a click on the desired controller. Each side has its own permission. Check capabilities after reports arrive. The Switch 2 Pro USB startup method does not apply to Joy-Con.
+
 ## Non-standard layouts
 
 To see how the SDK maps the browser's buttons, check
@@ -56,14 +64,14 @@ To see how the SDK maps the browser's buttons, check
 | :--- | :--- |
 | `'standard'` | Standard layout, indices are reliable |
 | `'nonstandard'` | The browser reported no standard mapping; buttons may be misnamed |
-| `'custom'` | Your mapping rule or the built-in Switch 2 Pro raw layout applies. Your rules take priority. |
+| `'custom'` | A custom rule or a built-in Switch 2 Pro or Joy-Con layout applies. Your rules take priority. |
 | `'hid'` | Decoded directly from WebHID reports |
 | `'none'` | No controller (keyboard / mouse or disconnected) |
 
 `'nonstandard'` is more common in Firefox and Safari and with some third-party pads. When you see it, you can:
 
 1. Show the player a hint that buttons may be mixed up.
-2. For DualSense, Switch Pro or Switch 2 Pro, offer `hub.connectWebHID()` to read the controller directly.
+2. For DualSense, Switch Pro, Switch 2 Pro or an individual Joy-Con, offer `hub.connectWebHID()` to read the controller directly.
 3. Pass your own layout:
 
 ```ts

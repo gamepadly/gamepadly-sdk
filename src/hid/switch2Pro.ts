@@ -1,7 +1,9 @@
 import type { SwitchHdRumbleSide, UnifiedInputState } from './index.js';
+import { leftButtons, nativeBits, rightButtons, unifiedRight } from './joyCon.js';
 import { proButtons } from './switch2Layout.js';
 import { startSwitch2Usb } from './switch2Usb.js';
 
+const unifiedLeft = [16, 18, 19, 17, 22, 23, 8, 11, 13, 20, 21];
 const unifiedBits = [2, 3, 0, 1, 6, 7, 9, 10, 16, 18, 19, 17, 22, 23, 8, 11, 12, 13, 24, 25, 14];
 
 function axis(value: number): number {
@@ -15,16 +17,16 @@ interface Switch2Motion {
   valid: boolean;
 }
 
-// 0x09 encodes orientation relative to the largest quaternion component. Use
+// 0x07/08/09 encode orientation relative to the largest quaternion component. Use
 // sensor time (800 samples/s), never browser callback intervals, for velocity.
-function readOrientation(data: DataView, prev: Switch2Motion, out: UnifiedInputState): void {
-  const sample = data.getUint16(15, true) & 0xfff;
-  const largest = (data.getUint8(19) + 1) & 3;
+function readOrientation(data: DataView, offset: number, prev: Switch2Motion, out: UnifiedInputState): void {
+  const sample = data.getUint16(offset, true) & 0xfff;
+  const largest = (data.getUint8(offset + 4) + 1) & 3;
   const q = [0, 0, 0, 0];
   q[largest] = 1;
   for (let i = 0; i < 3; i++) {
     const bit = 9 + i * 31;
-    const raw = (data.getUint32(19 + (bit >> 3), true) >>> (bit & 7)) & 0x1ffffff;
+    const raw = (data.getUint32(offset + 4 + (bit >> 3), true) >>> (bit & 7)) & 0x1ffffff;
     q[(largest + i + 1) & 3] = 2 * raw / 0x1ffffff - 1;
   }
   const norm = Math.hypot(q[0], q[1], q[2], q[3]);
@@ -47,22 +49,33 @@ function readOrientation(data: DataView, prev: Switch2Motion, out: UnifiedInputS
 /** WebHID data excludes the report ID. Return the pressed mask, or null for non-input packets. */
 export function readSwitch2Report(id: number, data: DataView, out: UnifiedInputState, motion: Switch2Motion): number | null {
   const unified = id === 0x05;
-  if (unified ? data.byteLength < 60 : id !== 0x09 || data.byteLength < 12) return null;
+  const side = out.identity.joyCon?.side;
+  const nativeId = side === 'left' ? 7 : side === 'right' ? 8 : 9;
+  if (unified ? data.byteLength < 60 : id !== nativeId || data.byteLength < (side ? 9 : 12)) return null;
   const bits = unified ? data.getUint32(4, true) : data.getUint32(2, true) & 0xffffff;
-  if (unified ? bits & 0xec300020 : bits & 0xe00000) return null;
+  if (!side && (unified ? bits & 0xec300020 : bits & 0xe00000)) return null;
+  const keys = !side ? proButtons : side === 'left' ? leftButtons : rightButtons;
+  const positions = unified
+    ? !side ? unifiedBits : side === 'left' ? unifiedLeft : unifiedRight
+    : side ? nativeBits : undefined;
   let mask = 0;
-  for (let i = 0; i < proButtons.length; i++) {
-    const pressed = Boolean(bits & (1 << (unified ? unifiedBits[i] : i)));
-    out.buttons[proButtons[i]] = pressed;
+  for (let i = 0; i < keys.length; i++) {
+    const pressed = Boolean(bits & (1 << (positions?.[i] ?? i)));
+    out.buttons[keys[i]] = pressed;
     if (pressed) mask |= 1 << i;
   }
   out.l2 = Number(out.buttons.l2Btn);
   out.r2 = Number(out.buttons.r2Btn);
   const offset = unified ? 10 : 5;
-  out.lx = axis(data.getUint16(offset, true) & 0xfff);
-  out.ly = -axis(data.getUint16(offset + 1, true) >> 4);
-  out.rx = axis(data.getUint16(offset + 3, true) & 0xfff);
-  out.ry = -axis(data.getUint16(offset + 4, true) >> 4);
+  if (side !== 'right') {
+    out.lx = axis(data.getUint16(offset, true) & 0xfff);
+    out.ly = -axis(data.getUint16(offset + 1, true) >> 4);
+  }
+  if (side !== 'left') {
+    const r = !unified && side === 'right' ? offset : offset + 3;
+    out.rx = axis(data.getUint16(r, true) & 0xfff);
+    out.ry = -axis(data.getUint16(r + 1, true) >> 4);
+  }
 
   // Unified input has millivolts, not a reliable state-of-charge percentage.
   const power = data.getUint8(1);
@@ -73,14 +86,16 @@ export function readSwitch2Report(id: number, data: DataView, out: UnifiedInputS
   out.battery.charging = !unified && Boolean(power & 2);
 
   out.gyro.x = out.gyro.y = out.gyro.z = 0;
-  motion.valid = unified ? data.getUint32(42, true) !== 0 : data.byteLength >= 45 && data.getUint8(14) === 30;
+  // Right Joy-Con 2 reserves an extra byte for NFC status before the motion block.
+  const start = id === 8 ? 16 : 15;
+  motion.valid = unified ? data.getUint32(42, true) !== 0 : data.byteLength >= start + 30 && data.getUint8(start - 1) === 30;
   if (!motion.valid || unified) motion.sample = -1;
   if (!motion.valid) {
     out.accel.x = out.accel.y = out.accel.z = 0;
     return mask;
   }
   // Native X right, Y forward, Z up. The SDK uses X right, Y up, Z toward the player.
-  const accel = unified ? 48 : 33;
+  const accel = unified ? 48 : start + 18;
   const stride = unified ? 2 : 4;
   out.accel.x = data.getInt16(accel, true) / 4096;
   out.accel.y = data.getInt16(accel + 2 * stride, true) / 4096;
@@ -90,7 +105,7 @@ export function readSwitch2Report(id: number, data: DataView, out: UnifiedInputS
     out.gyro.y = data.getInt16(58, true) / 8192;
     out.gyro.z = -data.getInt16(56, true) / 8192;
   } else {
-    readOrientation(data, motion, out);
+    readOrientation(data, start, motion, out);
   }
   return mask;
 }
@@ -110,7 +125,7 @@ export function encodeSwitch2Side(side?: SwitchHdRumbleSide): Uint8Array {
   return new Uint8Array([frame, frame >>> 8, frame >>> 16, frame >>> 24, Math.floor(frame / 2 ** 32)]);
 }
 
-/** Loaded when the user connects a 057e:2069 HID device. */
+/** Loaded when the user connects a Switch 2 Pro or Joy-Con 2 HID device. */
 export class Switch2ProSession {
   private readonly motion: Switch2Motion = { sample: -1, q: [], valid: false };
   private outputLength = 0;
@@ -121,21 +136,21 @@ export class Switch2ProSession {
   forgetUsb?: () => Promise<void>;
   readonly encode = encodeSwitch2Side;
 
-  constructor(private readonly device: HIDDevice) {
+  constructor(private readonly device: HIDDevice, private readonly side?: 'left' | 'right') {
     for (const col of device.collections ?? []) {
-      const report = col.outputReports?.find(rep => rep.reportId === 2);
+      const report = col.outputReports?.find(rep => rep.reportId === (side ? 1 : 2));
       if (!report) continue;
       const bits = report.items?.reduce((sum, it) => sum + (it.reportSize ?? 0) * (it.reportCount ?? 0), 0);
-      if (bits === 32 * 8 || bits === 63 * 8) this.outputLength = bits / 8;
+      if (bits === (side ? 16 : 32) * 8 || bits === 63 * 8) this.outputLength = bits / 8;
     }
   }
 
   get hasMotion(): boolean { return this.motion.valid; }
 
   read(id: number, data: DataView, out: UnifiedInputState, changed: boolean): number | null {
-    if (changed && id === 0x09) this.motion.sample = -1;
+    if (changed) this.motion.sample = -1;
     const mask = readSwitch2Report(id, data, out, this.motion);
-    if (mask !== null) this.rumble = this.outputLength > 0 && (id === 5 || Boolean(data.getUint8(11) & 8));
+    if (mask !== null) this.rumble = this.outputLength > 0 && (id === 5 || Boolean(data.getUint8(this.side ? 8 : 11) & 8));
     return mask;
   }
 
@@ -146,7 +161,7 @@ export class Switch2ProSession {
     input.gyro.x = input.gyro.y = input.gyro.z = 0;
     input.accel.x = input.accel.y = input.accel.z = 0;
     input.battery.known = false;
-    for (const name of proButtons) input.buttons[name] = false;
+    for (const name of this.side === 'left' ? leftButtons : this.side ? rightButtons : proButtons) input.buttons[name] = false;
   }
 
   async start(connected: () => boolean, streaming: () => boolean): Promise<boolean> {
@@ -169,11 +184,14 @@ export class Switch2ProSession {
     const stop = !left && !right;
     if (!this.outputLength || (stop ? !this.rumbling : !this.rumble)) return false;
     const payload = new Uint8Array(this.outputLength);
-    payload[0] = payload[16] = 0x50 | (this.sequence++ & 15);
-    payload.set(left ?? encodeSwitch2Side(), 1);
-    payload.set(right ?? encodeSwitch2Side(), 17);
+    payload[0] = 0x50 | (this.sequence++ & 15);
+    payload.set((this.side === 'right' ? right : left) ?? encodeSwitch2Side(), 1);
+    if (!this.side) {
+      payload[16] = payload[0];
+      payload.set(right ?? encodeSwitch2Side(), 17);
+    }
     this.rumbling = !stop;
-    await this.device.sendReport(0x02, payload);
+    await this.device.sendReport(this.side ? 0x01 : 0x02, payload);
     return true;
   }
 }

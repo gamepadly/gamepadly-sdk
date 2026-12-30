@@ -16,7 +16,10 @@
  */
 
 import { SWITCH2_PRO_PID, switch2GamepadLayout } from './switch2Layout.js';
+import { joyConIdentity, joyConPids, readJoyConGamepad, type JoyConReports } from './joyCon.js';
 import type { Switch2ProSession } from './switch2Pro.js';
+
+export { encodeSwitchHdRumbleSide } from './switchHdRumble.js';
 
 export type TransportType = 'usb' | 'bluetooth' | 'unknown' | 'disconnected';
 export type AudioRouteMode = 'speaker' | 'headphone' | 'both';
@@ -82,6 +85,8 @@ export interface ControllerIdentity {
   rawId: string;
   vendorId?: number;
   productId?: number;
+  /** Only present for individually identifiable halves, never a paired controller. */
+  joyCon?: { generation: 1 | 2; side: 'left' | 'right' };
   transport: TransportType;
   source: 'webhid' | 'gamepad' | 'keyboard_mouse' | 'none';
   firmwareInfo?: DualSenseFirmwareInfo;
@@ -113,6 +118,8 @@ export type ButtonName =
   | 'fnR'
   | 'paddleL'
   | 'paddleR'
+  | 'sl'
+  | 'sr'
   | 'c';
 
 export type TriggerEffectSpec =
@@ -392,8 +399,7 @@ const STANDARD_GAMEPAD_BUTTON_INDEX: ReadonlyArray<readonly [ButtonName, number]
 const SONY_VENDOR_ID = 0x054c;
 const DUALSENSE_PIDS = [0x0ce6, 0x0df2];
 const NINTENDO_VENDOR_ID = 0x057e;
-const SWITCH_PRO_PIDS = [0x2009, SWITCH2_PRO_PID];
-const SWITCH_NEUTRAL_RUMBLE = new Uint8Array([0x00, 0x01, 0x40, 0x40]);
+const NINTENDO_PIDS = [0x2009, SWITCH2_PRO_PID, ...joyConPids];
 
 /** Physical angular velocity (°/s) corresponding to normalized `gyro.{x,y,z} === 1.0`. */
 export const GYRO_NORM_DEG_PER_SEC = 500;
@@ -405,57 +411,6 @@ const REPORT_RATE_GAP_RESET_MS = 250;
 const REPORT_RATE_MIN_SPAN_MS = 45;
 const REPORT_RATE_MIN_SAMPLES = 6;
 const REPORT_RATE_MAX_SAMPLES = 640;
-
-function encodeSwitchAmpStep(rawAmp: number): number {
-  if (!Number.isFinite(rawAmp) || rawAmp <= 0.01) return 0;
-  // Cap at 0.85 to avoid overdriving the Linear Resonant Actuators (LRAs)
-  const amp = Math.min(0.85, Math.max(0, rawAmp));
-  if (amp >= 0.23) {
-    return Math.min(100, Math.round(Math.log2(amp * 8.7) * 32.0));
-  }
-  if (amp >= 0.12) {
-    return Math.round(Math.log2(amp * 17.0) * 16.0);
-  }
-  return Math.max(1, Math.round((amp / 0.12) * 16.0));
-}
-
-/**
- * Encodes one side (Left or Right LRA) of Nintendo Switch Pro HD Rumble into the 4-byte HID payload.
- * Returns neutral off `[0x00, 0x01, 0x40, 0x40]` when both band amplitudes are silent.
- */
-export function encodeSwitchHdRumbleSide(side?: SwitchHdRumbleSide): Uint8Array {
-  if (!side) {
-    return SWITCH_NEUTRAL_RUMBLE.slice();
-  }
-  const hiAmp = Number.isFinite(side.highAmp) ? side.highAmp : 0;
-  const loAmp = Number.isFinite(side.lowAmp) ? side.lowAmp : 0;
-  if (hiAmp <= 0.01 && loAmp <= 0.01) {
-    return SWITCH_NEUTRAL_RUMBLE.slice();
-  }
-
-  const hfHz = Math.max(81.75, Math.min(1252.6, Number.isFinite(side.highFreqHz) ? side.highFreqHz : 320));
-  const lfHz = Math.max(40.88, Math.min(626.3, Number.isFinite(side.lowFreqHz) ? side.lowFreqHz : 160));
-
-  const encodedHf = Math.round(Math.log2(hfHz / 10.0) * 32.0);
-  const encodedLf = Math.round(Math.log2(lfHz / 10.0) * 32.0);
-
-  const hf = Math.max(0, Math.min(0x01fc, (encodedHf - 0x60) * 4));
-  const lf = Math.max(0x01, Math.min(0x7f, encodedLf - 0x40));
-
-  const hfStep = encodeSwitchAmpStep(hiAmp);
-  const lfStep = encodeSwitchAmpStep(loAmp);
-
-  const hfAmpByte = Math.min(0xc8, hfStep * 2);
-  const lfAmpParity = (lfStep & 1) !== 0 ? 0x80 : 0x00;
-  const lfAmpLo = Math.min(0x72, (lfStep >> 1) + 0x40);
-
-  return new Uint8Array([
-    hf & 0xff,
-    (hfAmpByte + ((hf >> 8) & 0x01)) & 0xff,
-    (lf | lfAmpParity) & 0xff,
-    lfAmpLo & 0xff,
-  ]);
-}
 
 export function applyDeadzone(value: number, threshold = 0.06): number {
   const abs = Math.abs(value);
@@ -490,7 +445,7 @@ function detectGamepadBrand(lower: string): KnownBrand | undefined {
 
   if (/x-?box|xinput|microsoft/.test(lower)) return 'xbox';
   if (/dualsense|dualshock|wireless controller/.test(lower)) return 'sony';
-  if (/nintendo|pro controller|joy-con|switch/.test(lower)) return 'nintendo';
+  if (/nintendo|pro controller|joy-?con|switch/.test(lower)) return 'nintendo';
   return undefined;
 }
 
@@ -531,7 +486,9 @@ export function identifyGamepadFromId(rawId: string): Omit<ControllerIdentity, '
     if (pidMatches('2069') || (!parsedPidHex && !/joy-?con/.test(lower) && /2069|pro 2|switch 2/.test(lower))) {
       return { brand: 'nintendo', model: 'switch2_pro', displayName: 'Nintendo Switch 2 Pro Controller', rawId, vendorId: 0x057e, productId: parsedPid ?? 0x2069 };
     }
-    if (pidMatches('2006', '2007') || /joy-con|2006|2007/.test(lower)) {
+    const half = joyConIdentity(parsedPid, lower);
+    if (half) return { brand: 'nintendo', rawId, vendorId: NINTENDO_VENDOR_ID, ...half };
+    if (parsedPid === 0x200e || /joy-?con/.test(lower)) {
       return { brand: 'nintendo', model: 'joycon', displayName: 'Nintendo Joy-Con', rawId, vendorId: 0x057e, productId: parsedPid };
     }
     return { brand: 'nintendo', model: 'switch_pro', displayName: 'Nintendo Switch Pro Controller', rawId, vendorId: 0x057e, productId: parsedPid ?? 0x2009 };
@@ -694,6 +651,8 @@ export function createEmptyInput(): UnifiedInputState {
       fnR: false,
       paddleL: false,
       paddleR: false,
+      sl: false,
+      sr: false,
       c: false,
     },
     touch: { active: false, x: 0.5, y: 0.5 },
@@ -745,6 +704,8 @@ export interface HidRawSampleEvent {
 export interface ConnectWebHidOptions {
   /** Restrict the browser WebHID picker to a specific brand (`'sony'` or `'nintendo'`). */
   brand?: 'sony' | 'nintendo';
+  /** Limit the picker to a supported USB product, e.g. the selected Joy-Con side. */
+  productId?: number;
 }
 
 interface HidOutState {
@@ -790,7 +751,8 @@ interface SwitchPendingAck {
 export interface HidDeviceSession {
   id: string;
   kind: 'dualsense' | 'switch_pro';
-  /** Only present on the second-generation USB protocol. Never send 0x01/0x10 to this device. */
+  switch1?: typeof import('./switchProInput.js');
+  /** Only present on the second-generation USB protocol. Never send first-generation subcommands to this device. */
   switch2?: Switch2ProSession;
   device: HIDDevice;
   transport: TransportType;
@@ -831,16 +793,12 @@ export interface HidDeviceSession {
 }
 
 const PS5_PLAYER_LED_PATTERNS = [0x04, 0x0a, 0x15, 0x1b];
-const SWITCH_PLAYER_LED_PATTERNS = [0x01, 0x03, 0x07, 0x0f];
+
 
 /** Balanced DualSense built-in speaker volume (inside official 0x3D..0x64 audible span). */
 export const DEFAULT_DUALSENSE_SPEAKER_VOLUME = 0x58;
 /** Balanced DualSense built-in speaker hardware preamp (0..7; 5 stays crisp without harsh clipping). */
 export const DEFAULT_DUALSENSE_SPEAKER_PREAMP = 5;
-
-function sleepMs(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
 
 function createDefaultOutState(playerIndex = 0): HidOutState {
   return {
@@ -875,7 +833,7 @@ export class DualSenseControllerManager {
   private attachingDevices = new Map<HIDDevice, Promise<string>>();
   private nextHidSeq = 1;
   private nextGamepadSeq = 1;
-  private gamepadSessions = new Map<number, { id: string; signature: string; hidden?: boolean }>();
+  private gamepadSessions = new Map<number, { id: string; signature: string; hidden?: boolean; reports?: JoyConReports }>();
 
   /** Invalidate even when disconnect and reconnect happen between adjacent polls. */
   public invalidateGamepad(index: number): void {
@@ -1035,7 +993,7 @@ export class DualSenseControllerManager {
   private isSupportedHidDevice(device: HIDDevice): boolean {
     return (
       (device.vendorId === SONY_VENDOR_ID && DUALSENSE_PIDS.includes(device.productId)) ||
-      (device.vendorId === NINTENDO_VENDOR_ID && SWITCH_PRO_PIDS.includes(device.productId))
+      (device.vendorId === NINTENDO_VENDOR_ID && NINTENDO_PIDS.includes(device.productId))
     );
   }
 
@@ -1204,9 +1162,9 @@ export class DualSenseControllerManager {
     return out;
   }
 
-  private pollGamepadActivity(pad: ExtendedGamepad): number {
+  private pollGamepadActivity(pad: ExtendedGamepad, buttonLimit: number): number {
     let mask = 0;
-    const len = Math.min(20, pad.buttons.length);
+    const len = Math.min(buttonLimit, pad.buttons.length);
     for (let i = 0; i < len; i++) {
       if (pad.buttons[i]?.pressed) mask |= 1 << i;
     }
@@ -1222,7 +1180,7 @@ export class DualSenseControllerManager {
 
   private computeHidGamepadDistance(session: HidDeviceSession, pad: ExtendedGamepad): number {
     const h = session.input;
-    if (session.switch2 && switch2GamepadLayout(pad)) {
+    if (h.identity.joyCon || (session.switch2 && switch2GamepadLayout(pad))) {
       const gp = this.populateGamepadInput(pad, createEmptyInput());
       let dist = Math.hypot(h.lx - gp.lx, h.ly - gp.ly) + Math.hypot(h.rx - gp.rx, h.ry - gp.ry);
       for (const key of Object.keys(h.buttons) as ButtonName[]) {
@@ -1272,12 +1230,15 @@ export class DualSenseControllerManager {
   public getConnectedControllers(): ControllerSlotInfo[] {
     const now = performance.now();
     const slots: ControllerSlotInfo[] = [];
-    const hidByModel = new Map<ControllerModel, HidDeviceSession[]>();
+    // Never suppress a different Joy-Con side or generation on partial authorization.
+    const group = (id: Pick<ControllerIdentity, 'model' | 'joyCon' | 'productId'>) =>
+      id.joyCon ? id.productId : id.model;
+    const hidByModel = new Map<ReturnType<typeof group>, HidDeviceSession[]>();
 
     for (const session of this.hidSessions.values()) {
       if (!session.device.opened) continue;
       this.refreshReportRateFreshness(session, now);
-      const model = session.input.identity.model;
+      const model = group(session.input.identity);
       let list = hidByModel.get(model);
       if (!list) {
         list = [];
@@ -1316,8 +1277,7 @@ export class DualSenseControllerManager {
     const suppressedPadIndices = new Set<number>();
     const STICKY_MARGIN = 0.35;
     for (const [model, hidList] of hidByModel.entries()) {
-      if (model !== 'dualsense' && model !== 'dualsense_edge' && model !== 'switch_pro' && model !== 'switch2_pro') continue;
-      const candidates = padEntries.filter((e) => e.baseId.model === model);
+      const candidates = padEntries.filter((e) => group(e.baseId) === model);
       if (candidates.length === 0) {
         for (const s of hidList) s.matchedGamepadIndex = null;
         continue;
@@ -1405,7 +1365,8 @@ export class DualSenseControllerManager {
         session.id = 'gp-' + pad.index + '#' + this.nextGamepadSeq++;
         session.hidden = false;
       }
-      const lastActivityAt = this.pollGamepadActivity(pad);
+      // Joy-Con 2 (R) uses the second group of 16 buttons in report 0x05.
+      const lastActivityAt = this.pollGamepadActivity(pad, baseId.joyCon ? 32 : 20);
       slots.push({
         id: `gp-${pad.index}`,
         sessionId: session.id,
@@ -1420,6 +1381,17 @@ export class DualSenseControllerManager {
         observedReportHz: null,
         lastActivityAt,
       });
+    }
+
+    // Keep P1/P2 and tab order stable when just one half of a pair moves to WebHID.
+    if (slots.length === 2) {
+      const [a, b] = slots;
+      const right = a.identity.joyCon, left = b.identity.joyCon;
+      if (right?.side === 'right' && left?.side === 'left' && right.generation === left.generation) {
+        slots.reverse();
+        b.playerNumber = 1;
+        a.playerNumber = 2;
+      }
     }
 
     // Ensure activeSlotId always resolves to an existing slot when any controller is connected
@@ -1515,7 +1487,7 @@ export class DualSenseControllerManager {
 
   /**
    * Opens the browser WebHID device picker to connect (or append) a DualSense / DualSense Edge
-   * or Nintendo Switch Pro controller. Existing connected controllers remain active and untouched.
+   * or Nintendo Switch Pro or Joy-Con controller. Existing connected controllers remain active and untouched.
    */
   public async connect(options?: ConnectWebHidOptions): Promise<boolean> {
     if (!DualSenseControllerManager.isWebHIDSupported()) {
@@ -1529,11 +1501,13 @@ export class DualSenseControllerManager {
       }
     }
     if (!brand || brand === 'nintendo') {
-      for (const productId of SWITCH_PRO_PIDS) {
+      for (const productId of NINTENDO_PIDS) {
         filters.push({ vendorId: NINTENDO_VENDOR_ID, productId });
       }
     }
-    const devices = await navigator.hid.requestDevice({ filters });
+    const allowed = options?.productId === undefined ? filters : filters.filter(f => f.productId === options.productId);
+    if (!allowed.length) return false;
+    const devices = await navigator.hid.requestDevice({ filters: allowed });
     if (!devices.length) return false;
 
     let attachedId: string | null = null;
@@ -1548,7 +1522,7 @@ export class DualSenseControllerManager {
   }
 
   /**
-   * Silently re-attaches all previously authorized DualSense & Switch Pro WebHID devices (zero browser prompts).
+   * Silently re-attaches all previously authorized DualSense and Nintendo WebHID devices (zero browser prompts).
    */
   public async reconnectAuthorized(): Promise<boolean> {
     if (!DualSenseControllerManager.isWebHIDSupported()) return false;
@@ -1589,7 +1563,7 @@ export class DualSenseControllerManager {
   }
 
   private async attachDeviceImpl(device: HIDDevice): Promise<string> {
-    const isSwitchPro = device.vendorId === NINTENDO_VENDOR_ID && SWITCH_PRO_PIDS.includes(device.productId);
+    const isSwitchPro = device.vendorId === NINTENDO_VENDOR_ID && NINTENDO_PIDS.includes(device.productId);
     if (isSwitchPro) return this.attachSwitchProDevice(device);
     if (!device.opened) await device.open();
 
@@ -1705,37 +1679,16 @@ export class DualSenseControllerManager {
   }
 
   private async attachSwitchProDevice(device: HIDDevice): Promise<string> {
-    const pro2 = device.productId === SWITCH2_PRO_PID
-      ? new (await import('./switch2Pro.js')).Switch2ProSession(device)
+    const half = joyConIdentity(device.productId);
+    const pro2 = device.productId === SWITCH2_PRO_PID || half?.joyCon.generation === 2
+      ? new (await import('./switch2Pro.js')).Switch2ProSession(device, half?.joyCon.side)
       : undefined;
     const pro1 = pro2 ? undefined : await import('./switchProInput.js');
     if (!device.opened) await device.open();
-    let hasUsb80 = false;
-    let switchSubcmdLength = 48;
-    let switchRumbleLength = 9;
-    let switchUsb80Length = 1;
-
-    for (const col of device.collections || []) {
-      for (const rep of col.outputReports || []) {
-        const byteLen = Math.ceil(
-          (rep.items || []).reduce((acc, it) => acc + (it.reportSize || 0) * (it.reportCount || 0), 0) / 8
-        );
-        if (rep.reportId === 0x80) {
-          hasUsb80 = true;
-          if (byteLen >= 1) switchUsb80Length = byteLen;
-        }
-        if (rep.reportId === 0x01 && byteLen >= 10) {
-          switchSubcmdLength = byteLen;
-        }
-        if (rep.reportId === 0x10 && byteLen >= 9) {
-          switchRumbleLength = byteLen;
-        }
-      }
-    }
-
-    const transport: TransportType = pro2 || hasUsb80 ? 'usb' : 'bluetooth';
+    const lengths = pro1?.reportLengths(device);
+    const transport: TransportType = pro2 || lengths?.switchUsb80Length ? 'usb' : 'bluetooth';
     const slotId = `hid-${this.nextHidSeq++}`;
-    const displayName = pro2 ? 'Nintendo Switch 2 Pro Controller' : 'Nintendo Switch Pro Controller';
+    const displayName = half?.displayName ?? (pro2 ? 'Nintendo Switch 2 Pro Controller' : 'Nintendo Switch Pro Controller');
     const input = createEmptyInput();
     input.connected = true;
     input.source = 'webhid';
@@ -1744,7 +1697,8 @@ export class DualSenseControllerManager {
     input.deviceName = device.productName || displayName;
     input.identity = {
       brand: 'nintendo',
-      model: pro2 ? 'switch2_pro' : 'switch_pro',
+      model: half?.model ?? (pro2 ? 'switch2_pro' : 'switch_pro'),
+      joyCon: half?.joyCon,
       displayName,
       rawId: device.productName || displayName,
       vendorId: device.vendorId,
@@ -1759,6 +1713,7 @@ export class DualSenseControllerManager {
     const session: HidDeviceSession = {
       id: slotId,
       kind: 'switch_pro',
+      switch1: pro1,
       switch2: pro2,
       device,
       transport,
@@ -1769,9 +1724,9 @@ export class DualSenseControllerManager {
       gyroBias: { x: 0, y: 0, z: 0 },
       gyroScale: { x: defaultSwGyroScale, y: defaultSwGyroScale, z: defaultSwGyroScale },
       matchedGamepadIndex: null,
-      switchSubcmdLength,
-      switchRumbleLength,
-      switchUsb80Length,
+      switchSubcmdLength: lengths?.switchSubcmdLength ?? 0,
+      switchRumbleLength: lengths?.switchRumbleLength ?? 0,
+      switchUsb80Length: lengths?.switchUsb80Length ?? 0,
       switchPacketNum: 0,
       switchCal: createDefaultSwitchCal(),
       switchUserCalLeft: false,
@@ -1791,7 +1746,7 @@ export class DualSenseControllerManager {
       legacySeq: 0,
       lastActivityAt: performance.now(),
       prevBtnMask: 0,
-      boundInputReport: (e: HIDInputReportEvent) => this.handleSwitchProInputReport(session, e, pro1),
+      boundInputReport: (e: HIDInputReportEvent) => this.handleSwitchProInputReport(session, e),
     };
 
     this.hidSessions.set(slotId, session);
@@ -1806,7 +1761,10 @@ export class DualSenseControllerManager {
       this.hidDisconnectAttached = true;
     }
 
-    if (!pro2) await this.initSwitchProSession(session, playerIndex);
+    if (pro1) {
+      await pro1.initSwitchSession(session, playerIndex,
+        () => session.device.opened && this.hidSessions.get(session.id) === session);
+    }
 
     this.emit({
       type: 'connected',
@@ -1822,37 +1780,11 @@ export class DualSenseControllerManager {
   /** From a user gesture only. Select the same USB controller if WebHID is open but silent. */
   public async startSwitch2ProUsb(slotId?: string): Promise<boolean> {
     const session = this.getHidSessionForSlot(slotId);
-    if (!session?.switch2) return false;
+    if (!session?.switch2 || session.input.identity.joyCon) return false;
     return session.switch2.start(
       () => this.hidSessions.get(session.id) === session && session.device.opened,
       () => session.lastInputId !== undefined && performance.now() - session.lastReportAt <= IMU_REPORT_STALE_MS
     );
-  }
-
-  private async sendSwitchUsbCmd(session: HidDeviceSession, cmd: number): Promise<void> {
-    if (!session.device.opened) return;
-    const payload = new Uint8Array(Math.max(1, session.switchUsb80Length));
-    payload[0] = cmd & 0xff;
-    await session.device.sendReport(0x80, payload);
-  }
-
-  private async sendSwitchSubcommand(
-    session: HidDeviceSession,
-    subcmd: number,
-    args: number[] = []
-  ): Promise<void> {
-    if (!session.device.opened) return;
-    const len = Math.max(10 + args.length, session.switchSubcmdLength);
-    const payload = new Uint8Array(len);
-    payload[0] = session.switchPacketNum & 0x0f;
-    session.switchPacketNum = (session.switchPacketNum + 1) & 0x0f;
-    payload.set(SWITCH_NEUTRAL_RUMBLE, 1);
-    payload.set(SWITCH_NEUTRAL_RUMBLE, 5);
-    payload[9] = subcmd & 0xff;
-    for (let i = 0; i < args.length; i++) {
-      payload[10 + i] = args[i] & 0xff;
-    }
-    await session.device.sendReport(0x01, payload);
   }
 
   private async sendSwitchRumbleBytes(
@@ -1862,14 +1794,7 @@ export class DualSenseControllerManager {
   ): Promise<boolean> {
     if (!session.device.opened) return false;
     if (session.switch2) return session.switch2.sendRumble(left, right);
-    const len = Math.max(9, session.switchRumbleLength);
-    const payload = new Uint8Array(len);
-    payload[0] = session.switchPacketNum & 0x0f;
-    session.switchPacketNum = (session.switchPacketNum + 1) & 0x0f;
-    payload.set(left ?? SWITCH_NEUTRAL_RUMBLE, 1);
-    payload.set(right ?? SWITCH_NEUTRAL_RUMBLE, 5);
-    await session.device.sendReport(0x10, payload);
-    return true;
+    return session.switch1?.sendRumble(session, left, right) ?? false;
   }
 
   private clearLegacyRumbleTimer(session: HidDeviceSession, result = false): void {
@@ -1885,14 +1810,6 @@ export class DualSenseControllerManager {
     }
   }
 
-  private clearSwitchPendingAck(session: HidDeviceSession, result = false): void {
-    const pending = session.switchPendingAck;
-    if (!pending) return;
-    session.switchPendingAck = null;
-    clearTimeout(pending.timer);
-    pending.resolve(result);
-  }
-
   private clearSwitchRumbleTimers(session: HidDeviceSession): void {
     session.switchRumbleSeq++;
     if (session.switchRumbleTimer) {
@@ -1905,93 +1822,7 @@ export class DualSenseControllerManager {
     session.switchSeqTimers = [];
   }
 
-  private async sendSwitchSubcommandWithAck(
-    session: HidDeviceSession,
-    subcmd: number,
-    args: number[] = [],
-    opts: { retries?: number; timeoutMs?: number; expectedSpiAddr?: number } = {}
-  ): Promise<boolean> {
-    const retries = Math.max(1, opts.retries ?? 2);
-    const timeoutMs = Math.max(20, opts.timeoutMs ?? (session.transport === 'bluetooth' ? 180 : 80));
-    for (let attempt = 0; attempt < retries; attempt++) {
-      if (!session.device.opened || this.hidSessions.get(session.id) !== session) return false;
-      this.clearSwitchPendingAck(session, false);
-      const ackPromise = new Promise<boolean>((resolve) => {
-        const timer = setTimeout(() => {
-          if (session.switchPendingAck?.resolve === resolve) {
-            session.switchPendingAck = null;
-          }
-          resolve(false);
-        }, timeoutMs);
-        session.switchPendingAck = {
-          subcmd,
-          expectedSpiAddr: opts.expectedSpiAddr,
-          resolve,
-          timer,
-        };
-      });
-      try {
-        await this.sendSwitchSubcommand(session, subcmd, args);
-      } catch {
-        this.clearSwitchPendingAck(session, false);
-        return false;
-      }
-      if (await ackPromise) return true;
-    }
-    return false;
-  }
-
-  private async initSwitchProSession(session: HidDeviceSession, playerIndex: number): Promise<void> {
-    try {
-      if (session.transport === 'usb') {
-        await this.sendSwitchUsbCmd(session, 0x02).catch(() => {});
-        await sleepMs(20);
-        await this.sendSwitchUsbCmd(session, 0x04).catch(() => {});
-        await sleepMs(20);
-      }
-
-      const ackTimeout = session.transport === 'bluetooth' ? 180 : 80;
-      // Standard full 60Hz input mode (buttons + 12-bit sticks + 3x 6-axis IMU frames)
-      await this.sendSwitchSubcommandWithAck(session, 0x03, [0x30], { retries: 3, timeoutMs: ackTimeout });
-      // Enable 6-axis IMU (gyroscope + accelerometer)
-      await this.sendSwitchSubcommandWithAck(session, 0x40, [0x01], { retries: 2, timeoutMs: ackTimeout });
-      // Enable dual-band HD Rumble LRAs
-      await this.sendSwitchSubcommandWithAck(session, 0x48, [0x01], { retries: 2, timeoutMs: ackTimeout });
-      // Set player indicator LEDs (P1..P4)
-      await this.sendSwitchSubcommandWithAck(
-        session,
-        0x30,
-        [SWITCH_PLAYER_LED_PATTERNS[playerIndex % SWITCH_PLAYER_LED_PATTERNS.length]],
-        { retries: 2, timeoutMs: ackTimeout }
-      );
-      // Read-only SPI user stick calibration (0x8010, 22 bytes) - takes priority when console-calibrated
-      await this.sendSwitchSubcommandWithAck(session, 0x10, [0x10, 0x80, 0x00, 0x00, 22], {
-        retries: 2,
-        timeoutMs: ackTimeout,
-        expectedSpiAddr: 0x8010,
-      }).catch(() => false);
-      // Read-only SPI factory stick calibration (0x603D, 18 bytes) - fallback for uncalibrated stick(s)
-      if (!session.switchUserCalLeft || !session.switchUserCalRight) {
-        await this.sendSwitchSubcommandWithAck(session, 0x10, [0x3d, 0x60, 0x00, 0x00, 18], {
-          retries: 3,
-          timeoutMs: ackTimeout,
-          expectedSpiAddr: 0x603d,
-        }).catch(() => false);
-      }
-      // Read-only SPI factory IMU calibration (0x6020, 24 bytes) for resting gyro zero-bias & scale
-      await this.sendSwitchSubcommandWithAck(session, 0x10, [0x20, 0x60, 0x00, 0x00, 24], {
-        retries: 2,
-        timeoutMs: ackTimeout,
-        expectedSpiAddr: 0x6020,
-      }).catch(() => false);
-      // Read-only device info (firmware major/minor version)
-      await this.sendSwitchSubcommandWithAck(session, 0x02, [], { retries: 2, timeoutMs: ackTimeout }).catch(() => false);
-    } catch {
-      // Allow partial init if a third-party Pro-compatible pad rejects an optional subcommand
-    }
-  }
-
-  private handleSwitchProInputReport(session: HidDeviceSession, event: HIDInputReportEvent, pro1?: typeof import('./switchProInput.js')): void {
+  private handleSwitchProInputReport(session: HidDeviceSession, event: HIDInputReportEvent): void {
     const { reportId, data } = event;
     if (session.switch2) {
       const now = performance.now();
@@ -2009,22 +1840,9 @@ export class DualSenseControllerManager {
       this.emitRawInput(session, now, reportId);
       return;
     }
+    const pro1 = session.switch1;
     if (!pro1) return;
-    if (reportId === 0x21) {
-      pro1.parseSwitchSpiCalibration(session, data);
-      pro1.parseSwitchDeviceInfo(session, data);
-      const pending = session.switchPendingAck;
-      if (pending && data.byteLength >= 14) {
-        const ack = data.getUint8(12);
-        const sub = data.getUint8(13);
-        const addrMatch =
-          pending.expectedSpiAddr === undefined ||
-          (data.byteLength >= 18 && data.getUint32(14, true) === pending.expectedSpiAddr);
-        if ((ack & 0x80) !== 0 && sub === pending.subcmd && addrMatch) {
-          this.clearSwitchPendingAck(session, true);
-        }
-      }
-    }
+    if (reportId === 0x21) pro1.readSwitchReply(session, data);
     if (reportId !== 0x30 || data.byteLength < 11) {
       return;
     }
@@ -2054,7 +1872,7 @@ export class DualSenseControllerManager {
     if (!session) return;
 
     this.clearLegacyRumbleTimer(session, false);
-    this.clearSwitchPendingAck(session, false);
+    session.switch1?.clearSwitchPendingAck(session);
     this.clearSwitchRumbleTimers(session);
 
     try {
@@ -2092,7 +1910,9 @@ export class DualSenseControllerManager {
 
     if (this.activeSlotId === targetId) {
       const remaining = this.getConnectedControllers();
-      this.activeSlotId = remaining[0]?.id ?? null;
+      const fallback = session.input.identity.joyCon && remaining.find(slot =>
+        slot.id === 'gp-' + session.matchedGamepadIndex && slot.identity.productId === session.device.productId);
+      this.activeSlotId = fallback?.id ?? remaining[0]?.id ?? null;
     }
 
     this.emit({ type: 'disconnected', slotId: targetId });
@@ -2115,7 +1935,7 @@ export class DualSenseControllerManager {
     for (const [slotId, session] of this.hidSessions.entries()) {
       if (session.device === e.device) {
         this.clearLegacyRumbleTimer(session, false);
-        this.clearSwitchPendingAck(session, false);
+        session.switch1?.clearSwitchPendingAck(session);
         this.clearSwitchRumbleTimers(session);
         session.device.removeEventListener('inputreport', session.boundInputReport);
         this.hidSessions.delete(slotId);
@@ -2300,6 +2120,15 @@ export class DualSenseControllerManager {
 
     out.sessionId = this.gamepadSession(pad);
     out.gamepadButtonCount = pad.buttons.length;
+    out.touch.active = false;
+    out.touch2.active = false;
+    out.battery.known = false;
+    out.observedReportHz = null;
+    if (!rule && baseId.joyCon && readJoyConGamepad(pad, out, this.gamepadSessions.get(pad.index)!)) {
+      out.mapping = 'custom';
+      out.rawButtons = undefined;
+      return out;
+    }
     out.rawButtons = out.mapping === 'nonstandard' ? pad.buttons.map((b) => b.pressed) : undefined;
 
     const axis = (name: 'lx' | 'ly' | 'rx' | 'ry', fallback: number) => {
@@ -2330,15 +2159,11 @@ export class DualSenseControllerManager {
     out.r2 = trigger('r2', 7);
 
     for (const [name, index] of STANDARD_GAMEPAD_BUTTON_INDEX) out.buttons[name] = pressed(name, index);
-    for (const name of ['paddleL', 'paddleR', 'c'] as const) {
+    for (const name of ['paddleL', 'paddleR', 'sl', 'sr', 'c'] as const) {
       out.buttons[name] = rule?.buttons?.[name] !== undefined && pressed(name, -1);
     }
     if (rule?.triggers?.l2) out.buttons.l2Btn = out.buttons.l2Btn || out.l2 > 0.5;
     if (rule?.triggers?.r2) out.buttons.r2Btn = out.buttons.r2Btn || out.r2 > 0.5;
-    out.touch.active = false;
-    out.touch2.active = false;
-    out.battery.known = false;
-    out.observedReportHz = null;
     return out;
   }
 
@@ -2436,7 +2261,7 @@ export class DualSenseControllerManager {
     out.buttons.fnR = false;
     out.buttons.paddleL = false;
     out.buttons.paddleR = false;
-    out.buttons.c = false;
+    out.buttons.sl = out.buttons.sr = out.buttons.c = false;
     out.gyro.x = 0;
     out.gyro.y = 0;
     out.gyro.z = 0;
@@ -2488,7 +2313,7 @@ export class DualSenseControllerManager {
     const isDS = id.model === 'dualsense' || id.model === 'dualsense_edge';
     const isVirtualHandheld = id.rawId === VIRTUAL_PAD_IDENTITY.rawId;
     const isXbox = id.brand === 'xbox' && !isVirtualHandheld;
-    const isSwitchPro = id.model === 'switch_pro' || id.model === 'switch2_pro';
+    const isSwitchPro = id.model === 'switch_pro' || id.model === 'switch2_pro' || !!id.joyCon;
     const isNintendo = id.brand === 'nintendo' && !isVirtualHandheld;
     const connected = state.connected;
     const hasTrigRumble = this.hasTriggerRumbleSupport(slotId);
@@ -2518,6 +2343,7 @@ export class DualSenseControllerManager {
         inherent: true,
         availability: waiting ? 'configuration_required' : 'ready',
         reason:
+          waiting && id.joyCon ? 'Waiting for Joy-Con 2 input.' :
           waiting ? 'Select the same Switch 2 Pro with startSwitch2ProUsb() to start USB input.' :
           state.mapping === 'nonstandard'
             ? 'Browser reports a non-standard layout; buttons may be misnamed. Provide createGamepadly({ gamepadMappings }) or connect via WebHID.'
@@ -2677,7 +2503,7 @@ export class DualSenseControllerManager {
   }
 
   /**
-   * Drives Switch Pro (0x10) or Switch 2 Pro (0x02) dual-band rumble over WebHID.
+   * Drives Switch Pro / Joy-Con (0x10), Switch 2 Pro (0x02) or Joy-Con 2 (0x01) over WebHID.
    * Automatically returns both motors to neutral off after `durationMs`.
    */
   public async playSwitchHdRumble(spec: SwitchHdRumbleSpec, slotId?: string): Promise<boolean> {
@@ -2686,7 +2512,8 @@ export class DualSenseControllerManager {
     this.clearSwitchRumbleTimers(session);
     const seq = session.switchRumbleSeq;
 
-    const encode = session.switch2?.encode ?? encodeSwitchHdRumbleSide;
+    const encode = session.switch2?.encode ?? session.switch1?.encode;
+    if (!encode) return false;
     const rawDur = Number.isFinite(spec.durationMs) ? spec.durationMs! : 220;
     const dur = Math.max(30, Math.min(2500, Math.round(rawDur)));
 
@@ -2722,6 +2549,8 @@ export class DualSenseControllerManager {
     this.clearSwitchRumbleTimers(session);
     const seq = session.switchRumbleSeq;
 
+    const encode = session.switch2?.encode ?? session.switch1?.encode;
+    if (!encode) return false;
     let maxEndMs = 0;
     const MAX_SEQ_DELAY_MS = 10000;
     for (const step of steps) {
@@ -2732,7 +2561,6 @@ export class DualSenseControllerManager {
       const dur = Math.max(30, Math.min(1200, Math.round(rawDur)));
       if (startAt + dur > maxEndMs) maxEndMs = startAt + dur;
 
-      const encode = session.switch2?.encode ?? encodeSwitchHdRumbleSide;
       const left4 = encode(step.left);
       const right4 = encode(step.right);
 
@@ -3145,8 +2973,8 @@ export class DualSenseControllerManager {
   public async setPlayerLeds(mask: number, slotId?: string): Promise<boolean> {
     const session = this.getHidSessionForSlot(slotId);
     if (!session || !session.device.opened || session.switch2) return false;
-    if (session.kind === 'switch_pro') {
-      await this.sendSwitchSubcommand(session, 0x30, [mask & 0x0f]);
+    if (session.switch1) {
+      await session.switch1.sendSwitchSubcommand(session, 0x30, [mask & 0x0f]);
       return true;
     }
     session.outState.playerLeds = mask & 0x1f;

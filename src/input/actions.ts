@@ -148,6 +148,8 @@ const BUTTON_NAMES = new Set<string>([
   'fnR',
   'paddleL',
   'paddleR',
+  'sl',
+  'sr',
   'c',
 ]);
 
@@ -174,6 +176,8 @@ const CAPTURE_BUTTONS: ReadonlyArray<[ButtonName, ActionBinding]> = [
   ['fnR', 'fnR'],
   ['paddleL', 'paddleL'],
   ['paddleR', 'paddleR'],
+  ['sl', 'sl'],
+  ['sr', 'sr'],
   ['c', 'c'],
 ];
 const CAPTURE_ANALOG = ['l2', 'r2', 'lx-', 'lx+', 'ly-', 'ly+', 'rx-', 'rx+', 'ry-', 'ry+'] as const;

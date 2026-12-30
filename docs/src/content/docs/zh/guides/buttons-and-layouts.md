@@ -42,6 +42,14 @@ Switch 2 Pro（`057E:2069`）的 GL、GR 和 C 分别对应 `buttons.paddleL`、
 
 该路径已用模拟 USB 报告验证。请分别检查体感、震动和电量能力。SDK 以 2048 为中心换算 12 位摇杆全量程，不读取此型号的闪存校准数据。
 
+## 单只 Joy-Con
+
+浏览器分别列出左右手柄时，每只手柄有独立的槽位，`identity.model` 均为 `'joycon'`。用 `identity.joyCon?.generation`（1 或 2）和 `identity.joyCon?.side`（`'left'` 或 `'right'`）选择布局。浏览器合并的手柄不标左右。切换到 Switch Pro 或 Xbox 输出后，按对应型号读取。
+
+识别到布局后，左侧使用 `lx`、`ly` 和 ZL，右侧使用 `rx`、`ry` 和 ZR。摇杆方向以竖握为准，包括 [Chromium 按横握映射的单只 Joy-Con](https://chromium.googlesource.com/chromium/src/+/main/device/gamepad/nintendo_controller.cc)。两侧导轨键分别为 `buttons.sl` 和 `buttons.sr`，左侧截图键为 `buttons.touchpadClick`。只有 Joy-Con 2 右侧提供 `buttons.c`。
+
+Gamepad API 基础输入免授权。测试体感或 HD 震动时，在点击事件中调用 `hub.connectWebHID({ brand: 'nintendo', productId: slot.identity.productId })`，按所选手柄的产品 ID 筛选设备。左右分别授权，收到报告后再检查能力。Joy-Con 无需调用 Switch 2 Pro 的 USB 启动方法。
+
 ## 不标准的布局
 
 通过 `p1.input.getState().mapping` 可以查看 SDK 如何识别按键布局。
@@ -50,14 +58,14 @@ Switch 2 Pro（`057E:2069`）的 GL、GR 和 C 分别对应 `buttons.paddleL`、
 | :--- | :--- |
 | `'standard'` | 标准布局，索引可靠 |
 | `'nonstandard'` | 浏览器没有报告标准映射，按键名可能对不上 |
-| `'custom'` | 使用自定义映射或内置的 Switch 2 Pro 原始布局，优先采用你提供的规则 |
+| `'custom'` | 使用自定义映射或内置的 Switch 2 Pro、Joy-Con 布局，优先采用你提供的规则 |
 | `'hid'` | 直接解析 WebHID 输入报告 |
 | `'none'` | 没有手柄（键盘鼠标，或者已断开） |
 
 `'nonstandard'` 在 Firefox、Safari 和一些第三方手柄上更常见。遇到它时，你可以：
 
 1. 提示玩家按键可能会对不上。
-2. 对 DualSense、Switch Pro 或 Switch 2 Pro，提供 `hub.connectWebHID()` 直接读取手柄。
+2. 对 DualSense、Switch Pro、Switch 2 Pro 或单只 Joy-Con，提供 `hub.connectWebHID()` 直接读取手柄。
 3. 传入自己的布局：
 
 ```ts

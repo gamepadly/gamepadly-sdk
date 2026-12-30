@@ -88,7 +88,7 @@ Chromium 默认允许跨源 iframe 使用 Gamepad API（负责输入和标准震
 
 ### 选择框里没有这个手柄
 
-选择框只列出 WebHID 能升级的手柄：DualSense、DualSense Edge 和 Switch Pro 手柄。DualShock 4、Joy-Con 和 Xbox 手柄不会列出。Xbox 手柄不需要 WebHID：震动和扳机马达通过标准 Gamepad API 就能工作。
+选择框支持 DualSense、DualSense Edge、Switch Pro、Switch 2 Pro 和独立的 Joy-Con、Joy-Con 2。请选择要测试的一侧。浏览器将左右合并成一只手柄时，可按合体布局测试基础输入。DualShock 4 和 Xbox 手柄使用 Gamepad API。Xbox 的震动和扳机马达无需 WebHID 授权。
 
 ### 选择之后连接失败
 

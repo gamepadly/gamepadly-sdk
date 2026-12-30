@@ -128,9 +128,9 @@ opened in its own tab.
 
 ### The controller is not in the picker
 
-The picker lists only the controllers WebHID can upgrade: DualSense, DualSense Edge and the Switch Pro Controller.
-DualShock 4, Joy-Con and Xbox controllers are not listed. Xbox controllers do not need WebHID: rumble and trigger
-motors work through the standard Gamepad API.
+The picker supports DualSense, DualSense Edge, Switch Pro, Switch 2 Pro and individual Joy-Con or Joy-Con 2 controllers.
+Select the side you want to test. If the browser presents a pair as one gamepad, use the combined layout for basic input.
+DualShock 4 and Xbox controllers use the Gamepad API. Xbox rumble and trigger motors do not require WebHID.
 
 ### Connecting fails after the picker
 
