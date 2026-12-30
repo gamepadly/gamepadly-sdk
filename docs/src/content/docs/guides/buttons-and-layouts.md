@@ -39,23 +39,31 @@ Generic and unknown controllers get the A / B / X / Y labels most PC pads print.
 own icons if you want glyphs. Re-render prompts in `hub.onCapabilitiesChange`, since the player can switch
 controllers mid-game.
 
+## Switch 2 Pro over USB
+
+The USB controller (`057E:2069`) reports GL as `buttons.paddleL`, GR as `buttons.paddleR` and C as `buttons.c`. Capture remains `buttons.touchpadClick`. These buttons are independent in native reports. A controller presenting itself as an older Switch Pro or an Xbox controller exposes only the buttons in that layout.
+
+From a click, call `hub.connectWebHID({ brand: 'nintendo' })`. If the selected `switch2_pro` slot stays at `standard_input.availability === 'configuration_required'`, offer a separate button that calls `hub.hid.startSwitch2ProUsb(slotId)`. Select the same device in the USB picker. This requests access to its vendor interface, starts input and closes the interface. The method returns `true` when HID reports arrive. Handle cancellation and USB errors. Already streaming controllers need no USB prompt.
+
+This path has been tested with simulated USB reports. Check motion, rumble and battery capabilities separately. The SDK scales the full 12-bit stick range around 2048 and does not read this model's calibration from flash.
+
 ## Non-standard layouts
 
-Button positions are only reliable when the browser reports the W3C **standard** gamepad layout. Check
+To see how the SDK maps the browser's buttons, check
 `p1.input.getState().mapping`:
 
 | Value | Meaning |
 | :--- | :--- |
 | `'standard'` | Standard layout, indices are reliable |
 | `'nonstandard'` | The browser reported no standard mapping; buttons may be misnamed |
-| `'custom'` | One of your `gamepadMappings` rules remapped this controller |
-| `'hid'` | Read directly over WebHID, always correct |
+| `'custom'` | Your mapping rule or the built-in Switch 2 Pro raw layout applies. Your rules take priority. |
+| `'hid'` | Decoded directly from WebHID reports |
 | `'none'` | No controller (keyboard / mouse or disconnected) |
 
 `'nonstandard'` is more common in Firefox and Safari and with some third-party pads. When you see it, you can:
 
 1. Show the player a hint that buttons may be mixed up.
-2. For DualSense or Switch Pro, offer `hub.connectWebHID()`, which reads the controller directly.
+2. For DualSense, Switch Pro or Switch 2 Pro, offer `hub.connectWebHID()` to read the controller directly.
 3. Pass your own layout:
 
 ```ts

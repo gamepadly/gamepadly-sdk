@@ -148,6 +148,7 @@ const BUTTON_NAMES = new Set<string>([
   'fnR',
   'paddleL',
   'paddleR',
+  'c',
 ]);
 
 /** Controller buttons in the order `lastPressed()` checks them, with the name it reports. */
@@ -173,6 +174,7 @@ const CAPTURE_BUTTONS: ReadonlyArray<[ButtonName, ActionBinding]> = [
   ['fnR', 'fnR'],
   ['paddleL', 'paddleL'],
   ['paddleR', 'paddleR'],
+  ['c', 'c'],
 ];
 const CAPTURE_ANALOG = ['l2', 'r2', 'lx-', 'lx+', 'ly-', 'ly+', 'rx-', 'rx+', 'ry-', 'ry+'] as const;
 

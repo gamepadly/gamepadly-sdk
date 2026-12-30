@@ -34,22 +34,30 @@ hint.textContent = `Press ${getButtonLabel('south', brand)} to jump`; // "A"、"
 
 通用手柄和无法识别的手柄使用大多数 PC 手柄印的 A / B / X / Y。按键名是纯文本（英文），想要图标就自己画。玩家可能在游戏中途换手柄，所以要在 `hub.onCapabilitiesChange` 里重新渲染提示。
 
+## 通过 USB 连接 Switch 2 Pro
+
+Switch 2 Pro（`057E:2069`）的 GL、GR 和 C 分别对应 `buttons.paddleL`、`buttons.paddleR` 和 `buttons.c`。截图键仍对应 `buttons.touchpadClick`。只有原生二代报告能把这几个键独立传给网页。切换到 Switch Pro 或 Xbox 输出时，网页按相应手柄的布局读取。
+
+在用户点击时调用 `hub.connectWebHID({ brand: 'nintendo' })`。如果选中的 `switch2_pro` 槽位持续显示 `standard_input.availability === 'configuration_required'`，可提供另一个按钮，在点击时调用 `hub.hid.startSwitch2ProUsb(slotId)`。请在 USB 选择框中选中同一只手柄。SDK 会申请访问厂商接口，启动输入后关闭该接口，收到 HID 数据时返回 `true`。请处理取消选择和 USB 访问失败的情况。已经在上报的设备无需再请求 USB 授权。
+
+该路径已用模拟 USB 报告验证。请分别检查体感、震动和电量能力。SDK 以 2048 为中心换算 12 位摇杆全量程，不读取此型号的闪存校准数据。
+
 ## 不标准的布局
 
-只有当浏览器报告 W3C **标准**手柄布局时，按键位置才可靠。检查 `p1.input.getState().mapping`：
+通过 `p1.input.getState().mapping` 可以查看 SDK 如何识别按键布局。
 
 | 值 | 含义 |
 | :--- | :--- |
 | `'standard'` | 标准布局，索引可靠 |
 | `'nonstandard'` | 浏览器没有报告标准映射，按键名可能对不上 |
-| `'custom'` | 你提供的某条 `gamepadMappings` 规则重新映射了这只手柄 |
-| `'hid'` | 通过 WebHID 直接读取，始终正确 |
+| `'custom'` | 使用自定义映射或内置的 Switch 2 Pro 原始布局，优先采用你提供的规则 |
+| `'hid'` | 直接解析 WebHID 输入报告 |
 | `'none'` | 没有手柄（键盘鼠标，或者已断开） |
 
 `'nonstandard'` 在 Firefox、Safari 和一些第三方手柄上更常见。遇到它时，你可以：
 
 1. 提示玩家按键可能会对不上。
-2. 对 DualSense 或 Switch Pro，提供 `hub.connectWebHID()`，它会直接读取手柄。
+2. 对 DualSense、Switch Pro 或 Switch 2 Pro，提供 `hub.connectWebHID()` 直接读取手柄。
 3. 传入自己的布局：
 
 ```ts

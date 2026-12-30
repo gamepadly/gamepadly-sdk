@@ -53,8 +53,9 @@ const LABELS: Record<ButtonName, Record<LabelFamily, string>> = {
   mute: { xbox: 'Mute', sony: 'Mute', nintendo: 'Mute' },
   fnL: { xbox: 'Fn L', sony: 'Fn L', nintendo: 'Fn L' },
   fnR: { xbox: 'Fn R', sony: 'Fn R', nintendo: 'Fn R' },
-  paddleL: { xbox: 'Paddle L', sony: 'Paddle L', nintendo: 'Paddle L' },
-  paddleR: { xbox: 'Paddle R', sony: 'Paddle R', nintendo: 'Paddle R' },
+  paddleL: { xbox: 'Paddle L', sony: 'Paddle L', nintendo: 'GL' },
+  paddleR: { xbox: 'Paddle R', sony: 'Paddle R', nintendo: 'GR' },
+  c: { xbox: 'C', sony: 'C', nintendo: 'C' },
 };
 
 /**
