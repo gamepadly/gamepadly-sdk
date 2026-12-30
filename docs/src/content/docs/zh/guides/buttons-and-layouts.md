@@ -42,9 +42,13 @@ Switch 2 Pro（`057E:2069`）的 GL、GR 和 C 分别对应 `buttons.paddleL`、
 
 该路径已用模拟 USB 报告验证。请分别检查体感、震动和电量能力。SDK 以 2048 为中心换算 12 位摇杆全量程，不读取此型号的闪存校准数据。
 
+`hub.disconnectWebHID(slotId, { forget: true })` 也会尝试撤销所选设备的 WebUSB 授权。刷新后，只有在两个接口中都能唯一匹配当前设备时，SDK 才会撤销 USB 授权。如果有多台设备符合条件，可在浏览器的网站设置中撤销 USB 授权。
+
 ## 单只 Joy-Con
 
 浏览器分别列出左右手柄时，每只手柄有独立的槽位，`identity.model` 均为 `'joycon'`。用 `identity.joyCon?.generation`（1 或 2）和 `identity.joyCon?.side`（`'left'` 或 `'right'`）选择布局。浏览器合并的手柄不标左右。切换到 Switch Pro 或 Xbox 输出后，按对应型号读取。
+
+如果浏览器把一对一代手柄合并为一个标准 Gamepad（`057E:200E`），通过 WebHID 连接一侧后，合体槽位只读取另一侧的输入。自动切换时可通过 `slot.pairedJoyConSide` 判断剩余输入来自哪一侧，合体槽位的设备身份保持不变。左右都通过 WebHID 连接后，SDK 会隐藏合体槽位。
 
 识别到布局后，左侧使用 `lx`、`ly` 和 ZL，右侧使用 `rx`、`ry` 和 ZR。摇杆方向以竖握为准，包括 [Chromium 按横握映射的单只 Joy-Con](https://chromium.googlesource.com/chromium/src/+/main/device/gamepad/nintendo_controller.cc)。两侧导轨键分别为 `buttons.sl` 和 `buttons.sr`，左侧截图键为 `buttons.touchpadClick`。只有 Joy-Con 2 右侧提供 `buttons.c`。
 

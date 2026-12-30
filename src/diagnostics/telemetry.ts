@@ -258,7 +258,7 @@ export function createControllerTelemetry(options: ControllerTelemetryOptions): 
           }
           return {
             id: slot.id,
-            joyConSide: slot.identity.joyCon?.side,
+            joyConSide: slot.identity.joyCon?.side ?? slot.pairedJoyConSide,
             lastActivityAt: slot.lastActivityAt,
             lx: s.lx,
             ly: s.ly,

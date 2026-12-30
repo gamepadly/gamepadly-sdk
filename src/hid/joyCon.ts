@@ -97,7 +97,10 @@ export function readJoyConGamepad(
   // The active Gamepad buffer can be reused across sides and controller models.
   for (const key of Object.keys(out.buttons) as ButtonName[]) out.buttons[key] = false;
   const keys = right ? rightButtons : leftButtons;
-  for (let i = 0; i < indices.length; i++) out.buttons[keys[i]] = Boolean(buttons[offset + indices[i]]?.pressed);
+  // Only the second-generation right controller has a C button.
+  for (let i = 0; i < Math.min(keys.length, indices.length); i++) {
+    out.buttons[keys[i]] = Boolean(buttons[offset + indices[i]]?.pressed);
+  }
   if (hat >= 0) {
     out.buttons.up = hat === 7 || hat <= 1;
     out.buttons.right = hat >= 1 && hat <= 3;

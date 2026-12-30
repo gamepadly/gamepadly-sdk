@@ -47,9 +47,13 @@ From a click, call `hub.connectWebHID({ brand: 'nintendo' })`. If the selected `
 
 This path has been tested with simulated USB reports. Check motion, rumble and battery capabilities separately. The SDK scales the full 12-bit stick range around 2048 and does not read this model's calibration from flash.
 
+`hub.disconnectWebHID(slotId, { forget: true })` also requests removal of the selected WebUSB grant. After a reload, the SDK does this only if the connected device is the sole match in both APIs. If several controllers match, use the browser's site settings to remove the USB grant.
+
 ## Individual Joy-Con controllers
 
 When the browser exposes separate controllers, each has its own slot. `identity.model` is `'joycon'`. Use `identity.joyCon?.generation` (1 or 2) and `identity.joyCon?.side` (`'left'` or `'right'`) to choose the layout. A paired controller has no side. Switch Pro and Xbox compatibility modes use their own layouts.
+
+If the browser combines a single first-generation pair into one standard Gamepad (`057E:200E`), connecting one side via WebHID leaves only the other side's input on the paired slot. Use `slot.pairedJoyConSide` to identify that remaining side for automatic switching. The paired slot keeps its original identity. Once both sides use WebHID, the SDK hides the paired slot.
 
 With a recognized layout, read `lx`, `ly` and ZL on the left, or `rx`, `ry` and ZR on the right. The SDK uses upright stick directions, including for a [single Joy-Con mapped horizontally by Chromium](https://chromium.googlesource.com/chromium/src/+/main/device/gamepad/nintendo_controller.cc). Both sides have `buttons.sl` and `buttons.sr`. Only Joy-Con 2 (R) has `buttons.c`. The left Capture button is `buttons.touchpadClick`.
 

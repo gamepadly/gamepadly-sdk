@@ -673,6 +673,8 @@ export interface ControllerSlotInfo {
   playerNumber: number;
   source: 'webhid' | 'gamepad';
   identity: ControllerIdentity;
+  /** On an L+R Gamepad, the side still supplying input after the other side moves to WebHID. */
+  pairedJoyConSide?: 'left' | 'right';
   battery: BatteryStatus;
   observedReportHz: number | null;
   /** Timestamp (`performance.now()`) of most recent button press on this slot */
@@ -751,6 +753,7 @@ interface SwitchPendingAck {
 export interface HidDeviceSession {
   id: string;
   kind: 'dualsense' | 'switch_pro';
+  dualSense?: typeof import('./dualSenseFeatures.js');
   switch1?: typeof import('./switchProInput.js');
   /** Only present on the second-generation USB protocol. Never send first-generation subcommands to this device. */
   switch2?: Switch2ProSession;
@@ -833,7 +836,10 @@ export class DualSenseControllerManager {
   private attachingDevices = new Map<HIDDevice, Promise<string>>();
   private nextHidSeq = 1;
   private nextGamepadSeq = 1;
-  private gamepadSessions = new Map<number, { id: string; signature: string; hidden?: boolean; reports?: JoyConReports }>();
+  private gamepadSessions = new Map<number, {
+    id: string; signature: string; hidden?: boolean; reports?: JoyConReports;
+    covered?: { mask: number; remaining: 'left' | 'right'; clear(out: UnifiedInputState): void };
+  }>();
 
   /** Invalidate even when disconnect and reconnect happen between adjacent polls. */
   public invalidateGamepad(index: number): void {
@@ -1162,12 +1168,13 @@ export class DualSenseControllerManager {
     return out;
   }
 
-  private pollGamepadActivity(pad: ExtendedGamepad, buttonLimit: number): number {
+  private pollGamepadActivity(pad: ExtendedGamepad, buttonLimit: number, covered = 0): number {
     let mask = 0;
     const len = Math.min(buttonLimit, pad.buttons.length);
     for (let i = 0; i < len; i++) {
       if (pad.buttons[i]?.pressed) mask |= 1 << i;
     }
+    mask &= ~covered;
     const prev = this.gamepadPrevBtnMask.get(pad.index) ?? 0;
     this.gamepadPrevBtnMask.set(pad.index, mask);
     if ((mask & ~prev) !== 0) {
@@ -1349,27 +1356,30 @@ export class DualSenseControllerManager {
       }
     }
 
+    const leftHid = hidByModel.get(0x2006), rightHid = hidByModel.get(0x2007);
+    const pair = (leftHid ?? rightHid)?.[0].switch1?.matchJoyConPairs(padEntries, leftHid, rightHid, suppressedPadIndices);
+
     for (const { pad, baseId } of padEntries) {
-      if (suppressedPadIndices.has(pad.index)) {
-        // A return to browser input after a HID session starts a fresh measurement.
-        const session = this.gamepadSessions.get(pad.index)!;
-        if (session.hidden) continue;
-        session.hidden = true;
+      const session = this.gamepadSessions.get(pad.index)!;
+      const hidden = suppressedPadIndices.has(pad.index);
+      const covered = pair?.index === pad.index ? pair.covered : undefined;
+      // Changing which controls belong to this slot starts a fresh measurement.
+      if (!!session.hidden !== hidden || session.covered !== covered) {
+        session.hidden = hidden;
+        session.covered = covered;
         this.gamepadPrevBtnMask.delete(pad.index);
         this.gamepadLastActivity.delete(pad.index);
         this.gamepadInputs.delete(pad.index);
-        continue;
+        if (!hidden) session.id = 'gp-' + pad.index + '#' + this.nextGamepadSeq++;
       }
-      const session = this.gamepadSessions.get(pad.index)!;
-      if (session.hidden) {
-        session.id = 'gp-' + pad.index + '#' + this.nextGamepadSeq++;
-        session.hidden = false;
-      }
-      // Joy-Con 2 (R) uses the second group of 16 buttons in report 0x05.
-      const lastActivityAt = this.pollGamepadActivity(pad, baseId.joyCon ? 32 : 20);
+      if (hidden) continue;
+      // Joy-Con 2 (R) can use the upper 16 bits. Switch 2 Pro has C at index 20.
+      const limit = baseId.joyCon ? 32 : baseId.model === 'switch2_pro' ? 21 : 20;
+      const lastActivityAt = this.pollGamepadActivity(pad, limit, covered?.mask);
       slots.push({
         id: `gp-${pad.index}`,
         sessionId: session.id,
+        pairedJoyConSide: covered?.remaining,
         playerNumber: slots.length + 1,
         source: 'gamepad',
         identity: {
@@ -1440,6 +1450,7 @@ export class DualSenseControllerManager {
     if (slotId !== undefined) {
       if (!slotId.startsWith('gp-')) return null;
       const idx = Number(slotId.slice(3));
+      if (this.gamepadSessions.get(idx)?.hidden) return null;
       const pad = this.readRawGamepadList()[idx];
       return pad && pad.connected && !this.isVirtualGamepad(pad) ? (pad as ExtendedGamepad) : null;
     }
@@ -1567,30 +1578,10 @@ export class DualSenseControllerManager {
     if (isSwitchPro) return this.attachSwitchProDevice(device);
     if (!device.opened) await device.open();
 
-    let hasUsb02 = false;
-    let hasBt31 = false;
-    let usbPayloadLength = 47;
-    let btPayloadLength = 77;
-    for (const col of device.collections || []) {
-      for (const rep of col.outputReports || []) {
-        const byteLen = Math.ceil(
-          (rep.items || []).reduce((acc, it) => acc + (it.reportSize || 0) * (it.reportCount || 0), 0) / 8
-        );
-        if (rep.reportId === 0x02) {
-          hasUsb02 = true;
-          if (byteLen >= 47) usbPayloadLength = byteLen;
-        }
-        if (rep.reportId === 0x31) {
-          hasBt31 = true;
-          if (byteLen >= 77) btPayloadLength = byteLen;
-        }
-      }
-    }
-
-    const transport: TransportType = hasUsb02 ? 'usb' : hasBt31 ? 'bluetooth' : 'usb';
     const isEdge = device.productId === 0x0df2;
-    // Only authorized DualSense connections need these feature report decoders.
+    // Only authorized DualSense connections need this report codec.
     const features = await import('./dualSenseFeatures.js');
+    const { transport, usbPayloadLength, btPayloadLength } = features.dualSenseTransport(device);
     const firmwareInfo = await features.readFirmwareInfoSafe(device);
     const { gyroScale, accelCal } = await features.readDualSenseCalibration(device);
 
@@ -1617,6 +1608,7 @@ export class DualSenseControllerManager {
     const session: HidDeviceSession = {
       id: slotId,
       kind: 'dualsense',
+      dualSense: features,
       device,
       transport,
       firmwareInfo,
@@ -1649,7 +1641,12 @@ export class DualSenseControllerManager {
       legacySeq: 0,
       lastActivityAt: performance.now(),
       prevBtnMask: 0,
-      boundInputReport: (e: HIDInputReportEvent) => this.handleInputReport(session, e),
+      boundInputReport: (event: HIDInputReportEvent) => {
+        const now = features.readDualSenseInput(session, event);
+        if (now === undefined) return;
+        this.recordReportTimestamp(session, now);
+        this.emitRawInput(session, now, event.reportId);
+      },
     };
 
     this.hidSessions.set(slotId, session);
@@ -1824,35 +1821,16 @@ export class DualSenseControllerManager {
 
   private handleSwitchProInputReport(session: HidDeviceSession, event: HIDInputReportEvent): void {
     const { reportId, data } = event;
-    if (session.switch2) {
-      const now = performance.now();
-      const changed = reportId !== session.lastInputId || now - session.lastReportAt > IMU_REPORT_STALE_MS;
-      const mask = session.switch2.read(reportId, data, session.input, changed);
-      if (mask === null) return;
-      if (changed) {
-        session.reportTimes.length = session.reportTimesHead = 0;
-        session.input.observedReportHz = null;
-      }
-      session.lastInputId = reportId;
-      if (mask & ~session.prevBtnMask) session.lastActivityAt = now;
-      session.prevBtnMask = mask;
-      this.recordReportTimestamp(session, now);
-      this.emitRawInput(session, now, reportId);
-      return;
-    }
-    const pro1 = session.switch1;
-    if (!pro1) return;
-    if (reportId === 0x21) pro1.readSwitchReply(session, data);
-    if (reportId !== 0x30 || data.byteLength < 11) {
-      return;
-    }
-
     const now = performance.now();
-
+    if (session.switch2) {
+      if (!session.switch2.read(session, event, now, IMU_REPORT_STALE_MS)) return;
+    } else {
+      if (reportId === 0x21) session.switch1?.readSwitchReply(session, data);
+      if (!session.switch1 || reportId !== 0x30 || data.byteLength < 11) return;
+    }
     this.recordReportTimestamp(session, now);
-
     session.lastInputId = reportId;
-    pro1.readSwitchProInput(session, data, now);
+    session.switch1?.readSwitchProInput(session, data, now);
     this.emitRawInput(session, now, reportId);
   }
 
@@ -1908,8 +1886,10 @@ export class DualSenseControllerManager {
       this.hidDisconnectAttached = false;
     }
 
-    if (this.activeSlotId === targetId) {
-      const remaining = this.getConnectedControllers();
+    // Recompute hidden and partially covered Gamepads before callbacks can read them.
+    const wasActive = this.activeSlotId === targetId;
+    const remaining = this.getConnectedControllers();
+    if (wasActive) {
       const fallback = session.input.identity.joyCon && remaining.find(slot =>
         slot.id === 'gp-' + session.matchedGamepadIndex && slot.identity.productId === session.device.productId);
       this.activeSlotId = fallback?.id ?? remaining[0]?.id ?? null;
@@ -1918,7 +1898,7 @@ export class DualSenseControllerManager {
     this.emit({ type: 'disconnected', slotId: targetId });
 
     if (options.forget) {
-      await session.switch2?.forgetUsb?.().catch(() => {});
+      await session.switch2?.forgetUsb().catch(() => {});
       const device = session.device as HIDDevice & { forget?: () => Promise<void> };
       if (typeof device.forget === 'function') await device.forget().catch(() => {});
     }
@@ -1939,10 +1919,7 @@ export class DualSenseControllerManager {
         this.clearSwitchRumbleTimers(session);
         session.device.removeEventListener('inputreport', session.boundInputReport);
         this.hidSessions.delete(slotId);
-        if (this.activeSlotId === slotId) {
-          const remaining = this.getConnectedControllers();
-          this.activeSlotId = remaining[0]?.id ?? null;
-        }
+        this.getConnectedControllers();
         this.emit({ type: 'disconnected', slotId });
       }
     }
@@ -1950,150 +1927,6 @@ export class DualSenseControllerManager {
       navigator.hid.removeEventListener('disconnect', this.boundDisconnect);
       this.hidDisconnectAttached = false;
     }
-  }
-
-  private handleInputReport(session: HidDeviceSession, event: HIDInputReportEvent): void {
-    const { reportId, data } = event;
-    // Bluetooth simple mode has buttons before triggers and no sensor payload.
-    const simple = reportId === 0x01 && session.transport === 'bluetooth' &&
-      (data.byteLength === 9 || data.byteLength === 77);
-    if (simple && session.lastInputId === 0x31) return;
-    let offset = 0;
-    if (reportId === 0x31 && data.byteLength >= 40) {
-      offset = 1;
-    } else if (!simple && (reportId !== 0x01 || data.byteLength < 27)) {
-      return;
-    }
-
-    const input = session.input;
-
-    if (session.lastInputId !== reportId) {
-      session.lastInputId = reportId;
-      session.reportTimes.length = 0;
-      session.reportTimesHead = 0;
-      input.observedReportHz = null;
-    }
-    // Track browser-observed WebHID report rate (time-windowed with gap & burst guards)
-    const now = performance.now();
-    this.recordReportTimestamp(session, now);
-
-    // Raw 8-bit axis normalization with ZERO hidden deadzone: 0 -> -1, 128 -> 0, 255 -> +1
-    const normRaw = (v: number) => {
-      const n = v >= 128 ? (v - 128) / 127 : (v - 128) / 128;
-      return Math.max(-1, Math.min(1, n));
-    };
-
-    input.lx = normRaw(data.getUint8(offset + 0));
-    input.ly = normRaw(data.getUint8(offset + 1));
-    input.rx = normRaw(data.getUint8(offset + 2));
-    input.ry = normRaw(data.getUint8(offset + 3));
-    input.l2 = data.getUint8(simple ? 7 : offset + 4) / 255;
-    input.r2 = data.getUint8(simple ? 8 : offset + 5) / 255;
-
-    const buttonOffset = simple ? 4 : offset + 7;
-    const btn0 = data.getUint8(buttonOffset);
-    const btn1 = data.getUint8(buttonOffset + 1);
-    const btn2 = data.getUint8(buttonOffset + 2) & (simple ? 3 : 255);
-
-    const dpad = btn0 & 0x0f;
-    input.buttons.up = dpad === 0 || dpad === 1 || dpad === 7;
-    input.buttons.right = dpad === 1 || dpad === 2 || dpad === 3;
-    input.buttons.down = dpad === 3 || dpad === 4 || dpad === 5;
-    input.buttons.left = dpad === 5 || dpad === 6 || dpad === 7;
-
-    input.buttons.square = Boolean(btn0 & 0x10);
-    input.buttons.cross = Boolean(btn0 & 0x20);
-    input.buttons.circle = Boolean(btn0 & 0x40);
-    input.buttons.triangle = Boolean(btn0 & 0x80);
-
-    input.buttons.l1 = Boolean(btn1 & 0x01);
-    input.buttons.r1 = Boolean(btn1 & 0x02);
-    input.buttons.l2Btn = Boolean(btn1 & 0x04);
-    input.buttons.r2Btn = Boolean(btn1 & 0x08);
-    input.buttons.create = Boolean(btn1 & 0x10);
-    input.buttons.options = Boolean(btn1 & 0x20);
-    input.buttons.l3 = Boolean(btn1 & 0x40);
-    input.buttons.r3 = Boolean(btn1 & 0x80);
-
-    input.buttons.ps = Boolean(btn2 & 0x01);
-    input.buttons.touchpadClick = Boolean(btn2 & 0x02);
-    input.buttons.mute = Boolean(btn2 & 0x04);
-    input.buttons.fnL = Boolean(btn2 & 0x10);
-    input.buttons.fnR = Boolean(btn2 & 0x20);
-    input.buttons.paddleL = Boolean(btn2 & 0x40);
-    input.buttons.paddleR = Boolean(btn2 & 0x80);
-
-    // Track fresh button edge press for multi-controller pill activity indicator
-    const btnMask = ((btn0 & 0xf0) | (dpad < 8 ? 1 : 0)) | (btn1 << 8) | ((btn2 & 0xf7) << 16);
-    if ((btnMask & ~session.prevBtnMask) !== 0) {
-      session.lastActivityAt = now;
-    }
-    session.prevBtnMask = btnMask;
-
-    if (simple) {
-      this.emitRawInput(session, now, reportId);
-      return;
-    }
-
-    // Gyroscope & Accelerometer (signed 16-bit LE, USB offsets 15..26).
-    // Gyro normalized to GYRO_NORM_DEG_PER_SEC (1.0 = 500 °/s, full scale ±2000 °/s = ±4.0, matching Switch Pro).
-    // Accel normalized to g (8192 LSB/g, ±4g hardware range without ±1g clipping).
-    if (data.byteLength > offset + 26) {
-      const clampGyro = (v: number) => Math.max(-4, Math.min(4, v)) + 0;
-      const clampAcc = (v: number) => Math.max(-4, Math.min(4, v)) + 0;
-      input.gyro.x = clampGyro((data.getInt16(offset + 15, true) - session.gyroBias.x) * session.gyroScale.x);
-      input.gyro.y = clampGyro((data.getInt16(offset + 17, true) - session.gyroBias.y) * session.gyroScale.y);
-      input.gyro.z = clampGyro((data.getInt16(offset + 19, true) - session.gyroBias.z) * session.gyroScale.z);
-      const acceleration = (axis: number) => {
-        const cal = session.accelCal?.[axis];
-        const raw = data.getInt16(offset + 21 + 2 * axis, true);
-        return clampAcc(cal ? (raw - cal.bias) * cal.scale : raw / 8192);
-      };
-      input.accel.x = acceleration(0);
-      input.accel.y = acceleration(1);
-      input.accel.z = acceleration(2);
-    }
-
-    // Touchpad finger 0 (offsets 32..35) & finger 1 (offsets 36..39)
-    const parseFinger = (base: number, target: TouchFinger) => {
-      if (data.byteLength <= base + 3) return;
-      const contact = data.getUint8(base);
-      const touching = (contact & 0x80) === 0;
-      target.active = touching;
-      if (touching) {
-        const b0 = data.getUint8(base + 1);
-        const b1 = data.getUint8(base + 2);
-        const b2 = data.getUint8(base + 3);
-        const tx = b0 | ((b1 & 0x0f) << 8);
-        const ty = ((b1 & 0xf0) >> 4) | (b2 << 4);
-        target.x = Math.max(0, Math.min(1, tx / 1919));
-        target.y = Math.max(0, Math.min(1, ty / 1079));
-      }
-    };
-    parseFinger(offset + 32, input.touch);
-    parseFinger(offset + 36, input.touch2);
-
-    // Battery telemetry (USB offset 52): state 0 = discharging, 1 = charging, 2 = full;
-    // error codes (0xa/0xb/0xf) mark battery status unknown rather than reporting bogus percentages.
-    if (data.byteLength > offset + 52) {
-      const battByte = data.getUint8(offset + 52);
-      const level = battByte & 0x0f; // 0..10
-      const state = (battByte >> 4) & 0x0f;
-      if (state <= 2) {
-        input.battery.charging = state === 1;
-        input.battery.full = state === 2;
-        input.battery.percent =
-          state === 2 ? 100 : Math.min(100, Math.round(((level + 0.5) / 10) * 100));
-        input.battery.known = true;
-      } else {
-        input.battery.percent = 0;
-        input.battery.charging = false;
-        input.battery.full = false;
-        input.battery.known = false;
-      }
-    }
-
-    this.emitRawInput(session, now, reportId);
   }
 
   private populateGamepadInput(pad: ExtendedGamepad, out: UnifiedInputState): UnifiedInputState {
@@ -2119,12 +1952,13 @@ export class DualSenseControllerManager {
     out.mapping = rule ? 'custom' : pad.mapping === '' ? 'nonstandard' : 'standard';
 
     out.sessionId = this.gamepadSession(pad);
+    const session = this.gamepadSessions.get(pad.index)!;
     out.gamepadButtonCount = pad.buttons.length;
     out.touch.active = false;
     out.touch2.active = false;
     out.battery.known = false;
     out.observedReportHz = null;
-    if (!rule && baseId.joyCon && readJoyConGamepad(pad, out, this.gamepadSessions.get(pad.index)!)) {
+    if (!rule && baseId.joyCon && readJoyConGamepad(pad, out, session)) {
       out.mapping = 'custom';
       out.rawButtons = undefined;
       return out;
@@ -2164,6 +1998,7 @@ export class DualSenseControllerManager {
     }
     if (rule?.triggers?.l2) out.buttons.l2Btn = out.buttons.l2Btn || out.l2 > 0.5;
     if (rule?.triggers?.r2) out.buttons.r2Btn = out.buttons.r2Btn || out.r2 > 0.5;
+    if (!rule) session.covered?.clear(out);
     return out;
   }
 
@@ -2343,8 +2178,7 @@ export class DualSenseControllerManager {
         inherent: true,
         availability: waiting ? 'configuration_required' : 'ready',
         reason:
-          waiting && id.joyCon ? 'Waiting for Joy-Con 2 input.' :
-          waiting ? 'Select the same Switch 2 Pro with startSwitch2ProUsb() to start USB input.' :
+          waiting ? pro2?.waitingReason :
           state.mapping === 'nonstandard'
             ? 'Browser reports a non-standard layout; buttons may be misnamed. Provide createGamepadly({ gamepadMappings }) or connect via WebHID.'
             : undefined,
@@ -2774,83 +2608,11 @@ export class DualSenseControllerManager {
     void this.playDualRumble(weakMagnitude, strongMagnitude, durationMs, slotId);
   }
 
-  private buildCommonPayload(
-    outState: HidOutState,
-    { includeAudioConfig = false, includeTriggers = false, includeLeds = false } = {}
-  ): Uint8Array {
-    const common = new Uint8Array(47);
-    let flag0 = 0x00;
-    let flag1 = 0x00;
-
-    if (outState.legacyRumbleActive) {
-      flag0 |= 0x01 | 0x02;
-      common[2] = Math.max(0, Math.min(255, Math.round(outState.legacyRight)));
-      common[3] = Math.max(0, Math.min(255, Math.round(outState.legacyLeft)));
-    }
-
-    if (includeTriggers) {
-      flag0 |= 0x04 | 0x08;
-      common.set(outState.rightTrigger.subarray(0, 11), 10);
-      common.set(outState.leftTrigger.subarray(0, 11), 21);
-    }
-
-    if (includeAudioConfig) {
-      flag0 |= 0x10 | 0x20 | 0x80;
-      flag1 |= 0x02 | 0x80;
-      common[4] = Math.max(0, Math.min(0x7f, outState.headphoneVolume));
-      common[5] = Math.max(0, Math.min(0xff, outState.speakerVolume));
-      common[6] = 0x00;
-      common[7] =
-        outState.audioRoute === 'speaker'
-          ? 0x30
-          : outState.audioRoute === 'both'
-            ? 0x20
-            : 0x00;
-      common[9] = 0x00; // power_save_control = unmuted
-      common[37] = outState.speakerPreamp & 0x07;
-    }
-
-    if (includeLeds) {
-      flag1 |= 0x01 | 0x04 | 0x10;
-      common[8] = outState.muteLed === 'on' ? 0x01 : outState.muteLed === 'pulse' ? 0x02 : 0x00;
-      common[38] = 0x02;
-      common[41] = 0x02;
-      common[42] = 0x00;
-      common[43] = outState.playerLeds & 0x1f;
-      common[44] = outState.lightbar[0] & 0xff;
-      common[45] = outState.lightbar[1] & 0xff;
-      common[46] = outState.lightbar[2] & 0xff;
-    }
-
-    common[0] = flag0;
-    common[1] = flag1;
-    return common;
-  }
-
-  private async flushSessionOutput(
+  private flushSessionOutput(
     session: HidDeviceSession,
     opts: { includeAudioConfig?: boolean; includeTriggers?: boolean; includeLeds?: boolean } = {}
   ): Promise<boolean> {
-    if (session.kind !== 'dualsense' || !session.device.opened) return false;
-    const common = this.buildCommonPayload(session.outState, opts);
-
-    if (session.transport === 'bluetooth') {
-      const payload = new Uint8Array(session.btPayloadLength);
-      payload[0] = (session.btSeq & 0x0f) << 4;
-      session.btSeq = (session.btSeq + 1) & 0x0f;
-      payload[1] = 0x10;
-      payload.set(common, 2);
-      const crcOffset = payload.length - 4;
-      const crc = crc32WithSeed(0xa2, 0x31, payload.subarray(0, crcOffset));
-      new DataView(payload.buffer).setUint32(crcOffset, crc, true);
-      await session.device.sendReport(0x31, payload);
-      return true;
-    }
-
-    const payload = new Uint8Array(session.usbPayloadLength);
-    payload.set(common, 0);
-    await session.device.sendReport(0x02, payload);
-    return true;
+    return session.dualSense?.sendDualSenseOutput(session, opts) ?? Promise.resolve(false);
   }
 
   public async flushOutput(opts: {

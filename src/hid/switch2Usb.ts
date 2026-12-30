@@ -23,6 +23,22 @@ interface SwitchUsbDevice {
 
 interface SwitchUsb {
   requestDevice(options: { filters: { vendorId: number; productId: number }[] }): Promise<SwitchUsbDevice>;
+  getDevices?(): Promise<SwitchUsbDevice[]>;
+}
+
+const filter = { vendorId: 0x057e, productId: SWITCH2_PRO_PID };
+const matchesPro = (device: typeof filter) =>
+  device.vendorId === filter.vendorId && device.productId === filter.productId;
+
+// Only on explicit removal after reconnect. HID has no serial number to
+// disambiguate multiple controllers, so never revoke an arbitrary grant.
+export async function forgetReconnectedUsb(device: HIDDevice): Promise<void> {
+  const usb = (navigator as Navigator & { usb?: SwitchUsb }).usb;
+  if (!usb?.getDevices) return;
+  const granted = (await usb.getDevices()).filter(matchesPro);
+  if (granted.length !== 1) return;
+  const hid = (await navigator.hid.getDevices()).filter(matchesPro);
+  if (hid.length === 1 && hid[0] === device) await granted[0].forget?.();
 }
 
 // Session-only feature selection, output setup and unified report streaming.
@@ -46,9 +62,8 @@ export async function startSwitch2Usb(
 ): Promise<boolean> {
   const usb = (navigator as Navigator & { usb?: SwitchUsb }).usb;
   if (!usb) throw new Error('WebUSB is unavailable');
-  const filter = { vendorId: 0x057e, productId: SWITCH2_PRO_PID };
   const device = await usb.requestDevice({ filters: [filter] });
-  if (device.vendorId !== filter.vendorId || device.productId !== filter.productId || !connected()) return false;
+  if (!matchesPro(device) || !connected()) return false;
   if (device.forget) registerForget(device.forget.bind(device));
 
   let expired = false;

@@ -2,14 +2,56 @@
 import {
   GYRO_NORM_DEG_PER_SEC,
   SWITCH_PRO_GYRO_DEFAULT_LSB_PER_NORM,
+  type ControllerIdentity,
   type DualSenseFirmwareInfo,
   type HidDeviceSession,
+  type UnifiedInputState,
 } from './index.js';
+import { leftButtons, rightButtons } from './joyCon.js';
 import { encodeSwitchHdRumbleSide } from './switchHdRumble.js';
 
 export { encodeSwitchHdRumbleSide as encode };
 const SWITCH_NEUTRAL_RUMBLE = encodeSwitchHdRumbleSide();
 const SWITCH_PLAYER_LED_PATTERNS = [0x01, 0x03, 0x07, 0x0f];
+
+// W3C standard button indices for the two sides of Chromium's L+R Gamepad.
+function coveredSide(left: boolean) {
+  const indices = left ? [4, 6, 8, 10, 12, 13, 14, 15, 17] : [0, 1, 2, 3, 5, 7, 9, 11, 16];
+  const remaining: 'left' | 'right' = left ? 'right' : 'left';
+  return {
+    remaining,
+    mask: indices.reduce((mask, i) => mask | (1 << i), 0),
+    clear(out: UnifiedInputState) {
+      if (left) out.lx = out.ly = out.l2 = 0;
+      else out.rx = out.ry = out.r2 = 0;
+      for (const name of left ? leftButtons : rightButtons) out.buttons[name] = false;
+    },
+  };
+}
+const coveredLeft = coveredSide(true);
+const coveredRight = coveredSide(false);
+
+export function matchJoyConPairs(
+  entries: { pad: Pick<Gamepad, 'mapping' | 'index'>; baseId: Pick<ControllerIdentity, 'model' | 'productId'> }[],
+  left: HidDeviceSession[] | undefined, right: HidDeviceSession[] | undefined, hidden: Set<number>,
+) {
+  const pairs = entries.filter(e => e.baseId.model === 'joycon' && e.baseId.productId === 0x200e);
+  if (!pairs.length) return;
+  // Count individual Gamepads first. Never pick an arbitrary pair among several.
+  const available = (sessions?: HidDeviceSession[]) => {
+    if (!sessions?.length) return 0;
+    const pid = sessions[0].device.productId;
+    const separate = entries.filter(e => e.baseId.model === 'joycon' && e.baseId.productId === pid).length;
+    const live = sessions.filter(s => !s.lostPair || s.lostPair.lastReportAt !== s.lastReportAt);
+    return Math.max(0, live.length - separate);
+  };
+  const leftCount = available(left), rightCount = available(right);
+  if (leftCount >= pairs.length && rightCount >= pairs.length) {
+    for (const { pad } of pairs) hidden.add(pad.index);
+  } else if (pairs.length === 1 && pairs[0].pad.mapping === 'standard' && leftCount + rightCount === 1) {
+    return { index: pairs[0].pad.index, covered: leftCount ? coveredLeft : coveredRight };
+  }
+}
 
 export function reportLengths(device: HIDDevice) {
   let switchSubcmdLength = 48;

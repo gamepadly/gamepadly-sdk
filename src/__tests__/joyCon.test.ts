@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createControllerTelemetry } from '../diagnostics/telemetry.js';
 import { DualSenseControllerManager, identifyGamepadFromId, type ButtonName } from '../hid/index.js';
 import { getButtonLabel } from '../input/buttons.js';
 
@@ -48,6 +49,142 @@ describe('separate Joy-Con outputs', () => {
     expect(identifyGamepadFromId('Xbox 360 Controller (XInput STANDARD GAMEPAD)').model).toBe('xbox_360');
     expect(getButtonLabel('sl', 'nintendo')).toBe('SL');
     expect(getButtonLabel('sr', 'nintendo')).toBe('SR');
+  });
+
+  it('replaces a combined first-generation Gamepad with both HID halves and restores it on disconnect', async () => {
+    const pair = pad(0x200e, 0, [0, 0, 0, 0], [0], 18, 'standard');
+    pair.id = 'Nintendo Joy-Con (L+R) (STANDARD GAMEPAD Vendor: 057e Product: 200e)';
+    const { device: left } = setup(0x2006);
+    const { manager, hid, device: right } = setup(0x2007, [pair]);
+    const original = manager.getConnectedControllers()[0];
+    expect(original.id).toBe('gp-0');
+    hid.getDevices = async () => [right, left];
+    await manager.reconnectAuthorized();
+    const slots = manager.getConnectedControllers();
+    expect(slots.map(s => [s.source, s.identity.joyCon?.side, s.playerNumber])).toEqual([
+      ['webhid', 'left', 1], ['webhid', 'right', 2],
+    ]);
+    expect(manager.getInputStateForSlot('gp-0').connected).toBe(false);
+    await manager.disconnect(slots[1].id);
+    const restored = manager.getConnectedControllers().find(s => s.id === 'gp-0');
+    expect(restored).toBeDefined();
+    expect(restored!.sessionId).not.toBe(original.sessionId);
+    expect(manager.getInputStateForSlot('gp-0').buttons.cross).toBe(true);
+    await manager.disconnectAll();
+    expect(manager.getConnectedControllers().map(s => s.id)).toEqual(['gp-0']);
+    expect(hid.requestDevice).not.toHaveBeenCalled();
+  });
+
+  it.each([0x2006, 0x2007])('keeps only the remaining side active on a standard pair after authorizing PID %i', async pid => {
+    const left = pid === 0x2006;
+    const pair = pad(0x200e, 0, [-0.5, 0.75, 0.25, -1], [], 18, 'standard');
+    const { manager } = setup(pid, [pair]);
+    await manager.connect();
+    pair.buttons[left ? 12 : 0] = { pressed: true, value: 1 };
+    const slots = manager.getConnectedControllers();
+    expect(slots.map(s => s.id)).toEqual(['hid-1', 'gp-0']);
+    expect(slots[1].pairedJoyConSide).toBe(left ? 'right' : 'left');
+    expect(slots[1].identity.joyCon).toBeUndefined();
+    expect(slots[1].lastActivityAt).toBe(0);
+    for (const i of [0, 6, 7, 12, 16, 17]) pair.buttons[i] = { pressed: true, value: 1 };
+    expect(manager.getConnectedControllers()[1].lastActivityAt).toBeGreaterThan(0);
+    expect(manager.getInputStateForSlot('gp-0')).toMatchObject({
+      lx: left ? 0 : -0.5, ly: left ? 0 : 0.75, rx: left ? 0.25 : 0, ry: left ? -1 : 0,
+      l2: Number(!left), r2: Number(left),
+      buttons: { up: !left, cross: left, l2Btn: !left, r2Btn: left, ps: left, touchpadClick: !left },
+    });
+    await manager.disconnect();
+    const restored = manager.getConnectedControllers()[0];
+    expect(restored.sessionId).not.toBe(slots[1].sessionId);
+    expect(restored.pairedJoyConSide).toBeUndefined();
+    expect(manager.getInputStateForSlot('gp-0')).toMatchObject({
+      lx: -0.5, rx: 0.25, l2: 1, r2: 1, buttons: { up: true, cross: true },
+    });
+  });
+
+  it.each([0x2006, 0x2007])('keeps switching after simultaneous input on a pair with only PID %i on HID', async pid => {
+    vi.useFakeTimers();
+    const left = pid === 0x2006;
+    const pair = pad(0x200e, 0, [0, 0, 0, 0], [], 18, 'standard');
+    const { manager, send } = setup(pid, [pair]);
+    await manager.connect();
+    const telemetry = createControllerTelemetry({ source: manager });
+    const frame = (delay: number, hidPressed: boolean, otherPressed: boolean) => {
+      vi.advanceTimersByTime(delay);
+      const data = new DataView(new ArrayBuffer(63));
+      for (const offset of [5, 8]) data.setUint16(offset + 1, 0x8008, true);
+      if (hidPressed) data.setUint8(left ? 4 : 2, left ? 2 : 4);
+      send(0x30, data);
+      pair.buttons[left ? 0 : 12] = { pressed: otherPressed, value: Number(otherPressed) };
+      return telemetry.update(performance.now()).activeSlotId;
+    };
+    expect(frame(0, false, false)).toBe('hid-1');
+    expect(frame(100, true, false)).toBe('hid-1');
+    expect(frame(50, true, true)).toBe('hid-1');
+    frame(50, false, false);
+    expect(frame(600, false, true)).toBe('gp-0');
+    frame(50, false, false);
+    expect(frame(600, true, false)).toBe('hid-1');
+    telemetry.dispose();
+    await manager.disconnectAll();
+  });
+
+  it.each(['disconnect', 'unplug'])('refreshes the paired slot before notifying listeners of an inactive HID %s', async action => {
+    const pair = pad(0x200e, 0, [0, 0, 0, 0], [0, 12], 18, 'standard');
+    const { device: left } = setup(0x2006);
+    const { manager, hid, device: right } = setup(0x2007, [pair]);
+    hid.getDevices = async () => [left, right];
+    await manager.reconnectAuthorized();
+    manager.setActiveSlot('hid-1');
+    expect(manager.getInputStateForSlot('gp-0').connected).toBe(false);
+    const observed: boolean[][] = [];
+    const unsubscribe = manager.onStatusChange(event => {
+      if (event.type !== 'disconnected') return;
+      const { connected, buttons } = manager.getInputStateForSlot('gp-0');
+      observed.push([connected, buttons.up, buttons.cross]);
+    });
+    if (action === 'disconnect') await manager.disconnect('hid-2');
+    else hid.dispatchEvent(Object.assign(new Event('disconnect'), { device: right }));
+    expect(observed).toEqual([[true, false, true]]);
+    expect(manager.getActiveSlotId()).toBe('hid-1');
+    manager.setActiveSlot('gp-0');
+    await manager.disconnect('hid-1');
+    expect(observed[1]).toEqual([true, true, true]);
+    unsubscribe();
+  });
+
+  it('does not hide another pair when HID halves already match individual Gamepads', async () => {
+    const pads = [
+      pad(0x200e, 0, [0, 0, 0, 0], [], 18, 'standard'),
+      pad(0x2006, 1, [0, 0], [], 17, 'standard'),
+      pad(0x2007, 2, [0, 0], [], 17, 'standard'),
+    ];
+    const { device: left } = setup(0x2006);
+    const { manager, hid, device: right } = setup(0x2007, pads);
+    hid.getDevices = async () => [left, right];
+    await manager.reconnectAuthorized();
+    expect(manager.getConnectedControllers().map(s => s.id)).toEqual(['hid-1', 'hid-2', 'gp-0']);
+    await manager.disconnectAll();
+  });
+
+  it('does not guess which of two combined Gamepads corresponds to one authorized pair', async () => {
+    const pairs = [0, 1].map(i => pad(0x200e, i, [0, 0, 0, 0], [0, 12], 18, 'standard'));
+    const { device: left } = setup(0x2006);
+    const { manager, hid, device: right } = setup(0x2007, pairs);
+    hid.getDevices = async () => [left, right];
+    await manager.reconnectAuthorized();
+    expect(manager.getConnectedControllers().map(s => s.id)).toEqual(['hid-1', 'hid-2', 'gp-0', 'gp-1']);
+    for (const slot of ['gp-0', 'gp-1']) {
+      expect(manager.getInputStateForSlot(slot).buttons).toMatchObject({ up: true, cross: true });
+    }
+    await manager.disconnectAll();
+  });
+
+  it('ignores the reserved C position on a left Joy-Con 2 without adding a phantom button', () => {
+    const { manager } = setup(0x2067, [pad(0x2067, 0, [0, 0], [12, 14, 15])]);
+    const { buttons } = manager.getInputStateForSlot('gp-0');
+    expect(buttons).not.toHaveProperty('undefined');
+    expect(buttons).toMatchObject({ c: false, sl: true, sr: true });
   });
 
   it('keeps each half visible without a picker and deduplicates only the authorized side', async () => {

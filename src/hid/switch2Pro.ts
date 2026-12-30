@@ -1,7 +1,7 @@
-import type { SwitchHdRumbleSide, UnifiedInputState } from './index.js';
+import type { HidDeviceSession, SwitchHdRumbleSide, UnifiedInputState } from './index.js';
 import { leftButtons, nativeBits, rightButtons, unifiedRight } from './joyCon.js';
 import { proButtons } from './switch2Layout.js';
-import { startSwitch2Usb } from './switch2Usb.js';
+import { forgetReconnectedUsb, startSwitch2Usb } from './switch2Usb.js';
 
 const unifiedLeft = [16, 18, 19, 17, 22, 23, 8, 11, 13, 20, 21];
 const unifiedBits = [2, 3, 0, 1, 6, 7, 9, 10, 16, 18, 19, 17, 22, 23, 8, 11, 12, 13, 24, 25, 14];
@@ -133,7 +133,7 @@ export class Switch2ProSession {
   private rumbling = false;
   private starting = false;
   rumble = false;
-  forgetUsb?: () => Promise<void>;
+  private forgetSelectedUsb?: () => Promise<void>;
   readonly encode = encodeSwitch2Side;
 
   constructor(private readonly device: HIDDevice, private readonly side?: 'left' | 'right') {
@@ -147,11 +147,24 @@ export class Switch2ProSession {
 
   get hasMotion(): boolean { return this.motion.valid; }
 
-  read(id: number, data: DataView, out: UnifiedInputState, changed: boolean): number | null {
+  get waitingReason(): string {
+    return this.side ? 'Waiting for Joy-Con 2 input.' : 'Select the same Switch 2 Pro with startSwitch2ProUsb() to start USB input.';
+  }
+
+  read(session: HidDeviceSession, event: HIDInputReportEvent, now: number, staleMs: number): boolean {
+    const { reportId: id, data } = event;
+    const changed = id !== session.lastInputId || now - session.lastReportAt > staleMs;
     if (changed) this.motion.sample = -1;
-    const mask = readSwitch2Report(id, data, out, this.motion);
-    if (mask !== null) this.rumble = this.outputLength > 0 && (id === 5 || Boolean(data.getUint8(this.side ? 8 : 11) & 8));
-    return mask;
+    const mask = readSwitch2Report(id, data, session.input, this.motion);
+    if (mask === null) return false;
+    this.rumble = this.outputLength > 0 && (id === 5 || Boolean(data.getUint8(this.side ? 8 : 11) & 8));
+    if (changed) {
+      session.reportTimes.length = session.reportTimesHead = 0;
+      session.input.observedReportHz = null;
+    }
+    if (mask & ~session.prevBtnMask) session.lastActivityAt = now;
+    session.prevBtnMask = mask;
+    return true;
   }
 
   resetInput(input: UnifiedInputState): void {
@@ -169,7 +182,7 @@ export class Switch2ProSession {
     if (streaming()) return true;
     this.starting = true;
     try {
-      if (!await startSwitch2Usb(connected, forget => { this.forgetUsb = forget; })) return false;
+      if (!await startSwitch2Usb(connected, forget => { this.forgetSelectedUsb = forget; })) return false;
       // The user may have selected a different controller in the second picker.
       for (let i = 0; i < 20 && connected() && !streaming(); i++) {
         await new Promise(resolve => setTimeout(resolve, 25));
@@ -180,18 +193,34 @@ export class Switch2ProSession {
     }
   }
 
+  async forgetUsb(): Promise<void> {
+    if (this.side) return;
+    if (this.forgetSelectedUsb) return this.forgetSelectedUsb();
+    await forgetReconnectedUsb(this.device);
+  }
+
   async sendRumble(left?: Uint8Array, right?: Uint8Array): Promise<boolean> {
     const stop = !left && !right;
     if (!this.outputLength || (stop ? !this.rumbling : !this.rumble)) return false;
     const payload = new Uint8Array(this.outputLength);
-    payload[0] = 0x50 | (this.sequence++ & 15);
+    const sequence = this.sequence++;
+    payload[0] = 0x50 | (sequence & 15);
     payload.set((this.side === 'right' ? right : left) ?? encodeSwitch2Side(), 1);
     if (!this.side) {
       payload[16] = payload[0];
       payload.set(right ?? encodeSwitch2Side(), 17);
     }
-    this.rumbling = !stop;
-    await this.device.sendReport(this.side ? 0x01 : 0x02, payload);
+    // Keep a pending stop eligible for emergency reset until the write succeeds.
+    // A delayed completion must never clear or interrupt a newer effect.
+    if (!stop) this.rumbling = true;
+    const report = this.side ? 0x01 : 0x02;
+    try {
+      await this.device.sendReport(report, payload);
+    } catch (error) {
+      if (!stop || this.sequence !== sequence + 1 || !this.device.opened) throw error;
+      await this.device.sendReport(report, payload);
+    }
+    if (stop && this.sequence === sequence + 1) this.rumbling = false;
     return true;
   }
 }

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createControllerTelemetry } from '../diagnostics/telemetry.js';
 import { DualSenseControllerManager, identifyGamepadFromId, type ButtonName } from '../hid/index.js';
 import { getButtonLabel } from '../input/buttons.js';
 
@@ -126,6 +127,21 @@ describe('Switch 2 Pro USB', () => {
     expect(raw.mock.calls.at(-1)![0]).toMatchObject({ reportId: report, buttons: { paddleL: false, c: false } });
   });
 
+  it('keeps unknown charge distinct from a full or empty battery in native input', async () => {
+    const { manager, send } = setup();
+    await manager.connect();
+    const data = packet(9);
+    for (const level of [9, 15, 0]) {
+      data.setUint8(1, (level << 2) | 3);
+      send(9, data);
+      expect(manager.getInputState().battery).toMatchObject({
+        known: level !== 15, full: level === 9, percent: level === 9 ? 100 : 0, charging: true,
+      });
+      expect(manager.getCapabilityMatrix().battery.availability).toBe(level === 15 ? 'unknown' : 'ready');
+    }
+    await manager.disconnect();
+  });
+
   it('does not mix battery, motion or rate across report formats', async () => {
     vi.useFakeTimers();
     const { manager, send } = setup();
@@ -183,6 +199,34 @@ describe('Switch 2 Pro USB', () => {
     expect(manager.getInputState().gyro.z).toBeCloseTo(0, 4);
   });
 
+  it('keeps pitch on the same axis after a 90-degree yaw and a pause', async () => {
+    const { manager, send } = setup();
+    await manager.connect();
+    const data = packet(9);
+    data.setUint8(14, 30);
+    // At 90 degrees the stored X/W ratio is -1. A subsequent pitch has
+    // [W, X, Y, Z] proportional to [1, -1, -tan(p/2), tan(p/2)].
+    const sample = (tick: number, pitch: number) => {
+      const t = Math.tan(pitch / 2);
+      const y = Math.round((1 - t) * 0x1ffffff / 2);
+      const z = Math.round((1 + t) * 0x1ffffff / 2);
+      data.setUint16(15, tick, true);
+      data.setUint8(19, 3);
+      data.setUint32(20, 0, true);
+      data.setUint32(24, y, true);
+      data.setUint32(27, (z << 7) | (y >>> 24), true);
+      send(9, data);
+    };
+    sample(80, 0);
+    sample(83, 0);
+    expect(manager.getInputState().gyro.x).toBeCloseTo(0, 4);
+    sample(86, 100 * Math.PI / 180 * 3 / 800);
+    const { gyro } = manager.getInputState();
+    expect(gyro.x).toBeCloseTo(0.2, 4);
+    expect(gyro.y).toBeCloseTo(0, 4);
+    expect(gyro.z).toBeCloseTo(0, 4);
+  });
+
   it('maps raw browser input only for the known layout and deduplicates it against WebHID', async () => {
     const { manager, pads } = setup();
     const pad = {
@@ -203,6 +247,25 @@ describe('Switch 2 Pro USB', () => {
     expect(manager.getConnectedControllers().map(s => s.source)).toEqual(['gamepad']);
   });
 
+  it('switches the active Gamepad when only C is pressed on another Switch 2 Pro', () => {
+    vi.useFakeTimers();
+    const { manager, pads } = setup();
+    const pad = (index: number) => ({
+      id, index, connected: true, mapping: '', axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 21 }, () => ({ pressed: false, value: 0 })),
+    });
+    const other = pad(1);
+    pads.push(pad(0), other);
+    const telemetry = createControllerTelemetry({ source: manager });
+    expect(telemetry.update(0).activeSlotId).toBe('gp-0');
+    vi.advanceTimersByTime(1000);
+    other.buttons[20] = { pressed: true, value: 1 };
+    const frame = telemetry.update(1000);
+    expect(frame.activeSlotId).toBe('gp-1');
+    expect(frame.input.buttons.c).toBe(true);
+    telemetry.dispose();
+  });
+
   it('uses only the vendor interface on explicit USB start and releases it after streaming', async () => {
     const { manager, usb, usbDevice } = setup();
     await manager.connect();
@@ -217,6 +280,42 @@ describe('Switch 2 Pro USB', () => {
     expect(usb.requestDevice).toHaveBeenCalledOnce();
     await manager.disconnect(undefined, { forget: true });
     expect(usbDevice.forget).toHaveBeenCalledOnce();
+  });
+
+  it('forgets a uniquely matching USB grant after reload only on explicit removal', async () => {
+    const { manager, usb, device, usbDevice } = setup();
+    const other = { ...usbDevice, vendorId: 0x1234, forget: vi.fn() };
+    const getDevices = vi.fn(async () => [other, usbDevice]);
+    Object.assign(usb, { getDevices });
+    await manager.connect();
+    await manager.startSwitch2ProUsb();
+    await manager.disconnectAll();
+    const reloaded = new DualSenseControllerManager();
+    await reloaded.reconnectAuthorized();
+    expect(getDevices).not.toHaveBeenCalled();
+    expect(usbDevice.forget).not.toHaveBeenCalled();
+    await reloaded.disconnect(undefined, { forget: true });
+    expect(usbDevice.forget).toHaveBeenCalledOnce();
+    expect(device.forget).toHaveBeenCalledOnce();
+    expect(other.forget).not.toHaveBeenCalled();
+    expect(usb.requestDevice).toHaveBeenCalledOnce();
+    expect(usbDevice.open).toHaveBeenCalledOnce();
+  });
+
+  it.each(['hid', 'usb'])('avoids guessing after reload with multiple matching %s devices', async source => {
+    const { manager, hid, usb, device, usbDevice } = setup();
+    const other = { ...usbDevice, forget: vi.fn() };
+    Object.assign(usb, { getDevices: async () => source === 'usb' ? [usbDevice, other] : [usbDevice] });
+    await manager.reconnectAuthorized();
+    if (source === 'hid') {
+      const second = Object.assign(new EventTarget(), { ...device, forget: vi.fn() });
+      hid.getDevices = async () => [device, second];
+    }
+    await manager.disconnect(undefined, { forget: true });
+    expect(device.forget).toHaveBeenCalledOnce();
+    expect(usbDevice.forget).not.toHaveBeenCalled();
+    expect(other.forget).not.toHaveBeenCalled();
+    expect(usb.requestDevice).not.toHaveBeenCalled();
   });
 
   it('aborts on rejected USB setup, releases the interface and allows retry', async () => {
@@ -255,6 +354,47 @@ describe('Switch 2 Pro USB', () => {
     send(5);
     expect(manager.hidDeviceCount).toBe(0);
     expect(manager.getInputState().connected).toBe(false);
+  });
+
+  it.each([1, 2])('retries a neutral packet after %i failed writes, then remains quiet', async failures => {
+    vi.useFakeTimers();
+    const { manager, device, send } = setup();
+    await manager.connect();
+    send(5);
+    const left = { highFreqHz: 320, lowFreqHz: 160, highAmp: 0.5, lowAmp: 0.2 };
+    await manager.playSwitchHdRumble({ left, durationMs: 60 });
+    for (let i = 0; i < failures; i++) device.sendReport.mockRejectedValueOnce(new Error('busy'));
+    await vi.advanceTimersByTimeAsync(60);
+    expect(device.sendReport).toHaveBeenCalledTimes(3);
+    manager.emergencyReset();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(device.sendReport).toHaveBeenCalledTimes(failures + 2);
+    const [id, neutral] = device.sendReport.mock.calls.at(-1)!;
+    expect(id).toBe(2);
+    for (const at of [0, 16]) expect([...neutral.slice(at + 1, at + 6)]).toEqual([0x87, 1, 0x20, 0x11, 0]);
+    await manager.disconnect();
+    expect(device.sendReport).toHaveBeenCalledTimes(failures + 2);
+  });
+
+  it.each(['resolve', 'reject'])('does not interrupt a newer effect when an old stop settles late (%s)', async result => {
+    vi.useFakeTimers();
+    const { manager, device, send } = setup();
+    await manager.connect();
+    send(9);
+    const right = { highFreqHz: 320, lowFreqHz: 160, highAmp: 0.5, lowAmp: 0.2 };
+    await manager.playSwitchHdRumble({ right });
+    let finish!: () => void;
+    device.sendReport.mockImplementationOnce(() => new Promise<void>((resolve, reject) => {
+      finish = result === 'resolve' ? resolve : () => reject(new Error('busy'));
+    }));
+    manager.stopSwitchHdRumble();
+    await manager.playSwitchHdRumble({ right });
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(device.sendReport).toHaveBeenCalledTimes(3);
+    await manager.disconnect();
+    expect(device.sendReport).toHaveBeenCalledTimes(4);
+    expect([...device.sendReport.mock.calls[3][1].slice(17, 22)]).toEqual([0x87, 1, 0x20, 0x11, 0]);
   });
 
   it('caps the drive and returns both 0x02 motor blocks to neutral on stop and exit', async () => {
