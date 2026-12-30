@@ -356,6 +356,21 @@ describe('SlotAutoSwitcher', () => {
     ).toEqual({ switchTo: 'sony-3', triggeredSlotId: 'sony-3' });
   });
 
+  it('keeps a mirrored copy suppressed without locking out the opposite Joy-Con', () => {
+    const switcher = new SlotAutoSwitcher();
+    const left = sample('hid-1', { joyConSide: 'left' });
+    const right = sample('gp-0', { joyConSide: 'right' });
+    const mirror = sample('gp-1');
+    const slots = [right, mirror, left];
+    switcher.evaluate(slots, left.id, 0);
+    for (const s of slots) s.lastActivityAt = 100;
+    expect(switcher.detectTargetSlot(slots, left.id, 100)).toBeNull();
+    mirror.lastActivityAt = 1000;
+    expect(switcher.detectTargetSlot(slots, left.id, 1000)).toBeNull();
+    right.lastActivityAt = 1016;
+    expect(switcher.detectTargetSlot(slots, left.id, 1016)).toBe(right.id);
+  });
+
   it('holds activeSlotId for the active-hold window and does not fire queued deltas after hold expires', () => {
     const switcher = new SlotAutoSwitcher();
     expect(

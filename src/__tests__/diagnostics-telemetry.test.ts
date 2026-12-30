@@ -67,6 +67,41 @@ describe('@gamepadly/sdk/diagnostics createControllerTelemetry', () => {
     expect(telemetry.getDiagnostics('a').tested.size).toBe(1);
   });
 
+  it.each(['gamepad', 'webhid'] as const)('keeps switching between %s Joy-Con halves after overlapping input', kind => {
+    const pair = (['left', 'right'] as const).map(side => {
+      const controller = slot(side, 'nintendo');
+      controller.source = kind;
+      controller.identity = { ...controller.identity, model: 'joycon', joyCon: { generation: 2, side }, source: kind };
+      return controller;
+    });
+    const source = makeSource(pair, 'left');
+    for (const { id, identity, source: inputSource } of pair) {
+      Object.assign(source.states.get(id)!, { identity, source: inputSource });
+    }
+    const telemetry = createControllerTelemetry({ source });
+    const move = (now: number, lx: number, rx: number) => {
+      source.states.get('left')!.lx = lx;
+      source.states.get('right')!.rx = rx;
+      return telemetry.update(now).activeSlotId;
+    };
+    expect(move(0, 0, 0)).toBe('left');
+    expect(move(100, 0, 0.8)).toBe('right');
+    expect(move(200, 0, 0)).toBe('right');
+    // The other stick moves 16 ms later. Both halves return to rest.
+    move(800, 0, 0.9);
+    move(816, 0.7, 0.9);
+    move(900, 0, 0);
+    for (let i = 0; i < 10; i++) {
+      const time = 1500 + i * 650;
+      const left = i % 2 === 0;
+      expect(move(time, left ? 0.8 : 0, left ? 0 : 0.8)).toBe(left ? 'left' : 'right');
+      move(time + 100, 0, 0);
+    }
+    pair[0].lastActivityAt = 9000;
+    expect(move(9000, 0, 0)).toBe('left');
+    telemetry.dispose();
+  });
+
   it('scopes to brandFilter, binds the first matching controller and reports others', () => {
     const source = makeSource([slot('x', 'xbox'), slot('n', 'nintendo')], 'x');
     const setActiveSlot = vi.fn();

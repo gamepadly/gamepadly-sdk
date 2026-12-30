@@ -1,5 +1,7 @@
 export interface SlotMotionSample {
   id: string;
+  /** Opposite Joy-Con halves are independent even when operated together. */
+  joyConSide?: 'left' | 'right';
   lastActivityAt: number;
   lx: number;
   ly: number;
@@ -115,17 +117,19 @@ export class SlotAutoSwitcher {
     }
 
     // Record intentional input timestamps and flag pairs firing within MIRROR_CORRELATION_MS.
-    for (const item of evaluated) {
-      if (!item.hasIntentionalInput) continue;
-      const id = item.sample.id;
-      for (const [otherId, otherTime] of this.lastIntentionalInputAt) {
-        if (otherId === id) continue;
+    for (const { sample, hasIntentionalInput } of evaluated) {
+      if (!hasIntentionalInput) continue;
+      for (const other of samples) {
+        if (other.id === sample.id) continue;
+        if (sample.joyConSide && other.joyConSide && sample.joyConSide !== other.joyConSide) continue;
+        const otherTime = this.lastIntentionalInputAt.get(other.id);
+        if (otherTime === undefined) continue;
         const dt = now - otherTime;
         if (dt >= 0 && dt <= MIRROR_CORRELATION_MS) {
-          this.markCorrelated(id, otherId, now);
+          this.markCorrelated(sample.id, other.id, now);
         }
       }
-      this.lastIntentionalInputAt.set(id, now);
+      this.lastIntentionalInputAt.set(sample.id, now);
     }
 
     let activeHadInput = false;
