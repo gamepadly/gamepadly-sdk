@@ -6,6 +6,21 @@ and tooling changes are not listed.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). While the SDK is at `0.x`, a minor
 version (`0.x.0`) can change behavior, always with migration notes here; a patch version (`0.x.y`) only fixes bugs.
 
+## [0.17.0] - 2026-12-31
+
+### Added
+- Added Nintendo Switch 2 Pro (`057E:2069`) support over WebHID (`0x05` and `0x09` input, motion, battery, `0x02` dual-band HD Rumble capped at `0.85`) and raw 21-button Gamepad API layout, plus explicit user-gesture WebUSB initialization via `startSwitch2ProUsb(slotId?)` and `disconnect(slotId?, { forget: true })` USB grant cleanup.
+- Added individual Joy-Con (`057E:2006` / `057E:2007`) and Joy-Con 2 (`057E:2067` / `057E:2066`) support over Gamepad API (including Chromium single-controller horizontal-to-upright normalization and right Joy-Con 2 dual-report `0x08`/`0x05` tracking) and per-side WebHID (`0x30`/`0x10` for Gen 1, `0x07`/`0x08`/`0x05`/`0x01` for Gen 2).
+- Added `ControllerIdentity.joyCon` (`{ generation: 1 | 2; side: 'left' | 'right' }`), `ControllerSlotInfo.pairedJoyConSide`, `ConnectWebHidOptions.productId`, `SlotMotionSample.joyConSide`, and `'sl' | 'sr' | 'c'` button names (`getButtonLabel` maps `'paddleL'` / `'paddleR'` to `'GL'` / `'GR'` and `'c'` to `'C'` for Nintendo).
+
+### Changed
+- Lazy-loaded Switch Pro (`switchProInput.ts`), Switch 2 (`switch2Pro.ts`), and DualSense (`dualSenseFeatures.ts`) WebHID report codecs on connection to keep core bundle size compact.
+- Deduplicated combined first-generation Joy-Con Gamepads (`057E:200E`) cleanly against per-side WebHID authorizations, masking the authorized side while one half is on WebHID and hiding the combined slot once both halves are authorized.
+
+### Fixed
+- Prevented `SlotAutoSwitcher` mirror correlation from suppressing opposite Joy-Con halves (including partially authorized `057E:200E` pairs) during simultaneous input.
+- Retried neutral Switch 2 HD Rumble stop writes once on transient HID write failure without letting delayed stop settlements interrupt newer rumble effects.
+
 ## [0.16.0] - 2026-12-30
 
 ### Added
