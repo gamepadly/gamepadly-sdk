@@ -3,7 +3,7 @@
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="https://gamepadly.com/brand/gamepadly-sdk-lockup-dark.svg" />
       <source media="(prefers-color-scheme: light)" srcset="https://gamepadly.com/brand/gamepadly-sdk-lockup-light.svg" />
-      <img src="https://gamepadly.com/brand/gamepadly-sdk-lockup-light.svg" alt="Gamepadly / SDK" height="44" />
+      <img src="https://gamepadly.com/brand/gamepadly-sdk-lockup-light.svg" alt="Gamepadly / SDK" height="40" />
     </picture>
   </a>
 </p>

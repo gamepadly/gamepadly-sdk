@@ -8,7 +8,7 @@ const label = isZh ? 'Gamepadly SDK 文档首页' : 'Gamepadly SDK docs home';
 ---
 
 <a href={siteTitleHref} class="site-title" aria-label={label}>
-  <img alt="Gamepadly" src="https://gamepadly.com/brand/gamepadly-lockup-light.svg" width="1200" height="360" />
+  <img alt="Gamepadly" src="https://gamepadly.com/brand/gamepadly-lockup-light.svg" width="1341" height="360" />
   <span class="sep" aria-hidden="true">/</span>
   <span class="section" translate="no">SDK</span>
 </a>
@@ -27,15 +27,15 @@ const label = isZh ? 'Gamepadly SDK 文档首页' : 'Gamepadly SDK docs home';
     display: block;
     height: 40px;
     width: auto;
-    /* Compensate the lockup SVG's built-in right clear space (35/1200 of its width) so "/" sits optically centered. */
-    margin-inline-end: -3.5px;
+    /* Compensate the lockup SVG's built-in right clear space (36/1341 of its width = 4px at 40px tall) so "/" sits optically centered. */
+    margin-inline-end: -4px;
   }
   .sep,
   .section {
     line-height: 1;
-    /* The wordmark's cap-height center sits at y=182 of the lockup's 360 units, 2 units below the image's
-       center: 2/360 × 40px ≈ 0.25px. */
-    transform: translateY(0.25px);
+    /* The wordmark's cap-height center sits at y=184.5 of the lockup's 360 units, 4.5 units below the image's
+       center: 4.5/360 × 40px = 0.5px. */
+    transform: translateY(0.5px);
   }
   .sep {
     color: var(--sl-color-gray-4);
